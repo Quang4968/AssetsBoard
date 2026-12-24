@@ -47,7 +47,8 @@ await w.step('a picture is touched up: a new version takes its place, the old on
   await edit(old.id);
   check(await page.isOff('Lưu thành bản mới', '.edit'), 'there is something to save before anything was done');
   await page.key('b');
-  await stroke([0.35, 0.5], [0.65, 0.5]);
+  // From side to side: the thing the agent drew may have a hole in its middle.
+  await stroke([0.05, 0.5], [0.95, 0.5]);
   await page.press('Lưu thành bản mới', '.edit');
   await page.gone('.edit');
   await w.becomes(() => versions('Gấu bông').map(({ state }) => state), ['new', 'new', 'picked'], 'the new version is settled in its place');
