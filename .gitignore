@@ -1,0 +1,6 @@
+dist/
+node_modules/
+.DS_Store
+/tmp/
+# boards made by trying the tool in this folder
+/asset-board/

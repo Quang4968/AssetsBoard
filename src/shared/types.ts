@@ -1,0 +1,519 @@
+/**
+ * Everything the parts of Asset Board agree on: the files on disk, the HTTP protocol between page and server,
+ * the messages between page and host, and the store the screens read. Data only, no logic.
+ */
+
+/** Version of the files on disk. A newer number is refused, never rewritten. */
+export const FORMAT = 1;
+/** Version of the contract between the module and the app that hosts it. */
+export const CONTRACT = 1;
+
+/** All files live under this folder of the project. */
+export const HOME = 'asset-board';
+export const BOARD_EXT = '.assetboard';
+/** Pictures the image tool takes along with one call: those of the style, and those of the board a new one is drawn from. */
+export const MAX_PICTURES = 4;
+/** Reference pictures of one style. One of the four stays free for the picture a new version starts from. */
+export const MAX_REFS = 3;
+/** Items drawn on one sheet. */
+export const SHEET_ITEMS = 6;
+/** Minutes one picture takes on a sharing machine (measured 41 to 61 s). */
+export const MINUTES_PER_SHOT = 1;
+
+export type Id = string;
+
+// ---------------------------------------------------------------- files on disk
+
+/** `asset-board/styles/<id>/style.json`, pictures beside it in `refs/`. */
+export interface StyleSet {
+  format: number;
+  id: Id;
+  name: string;
+  /** English sentence(s) added to every prompt. */
+  rules: string;
+  /** File names inside `refs/`, at most MAX_REFS. A file that is taken off this list stays on the disk: a request may still name it. */
+  refs: string[];
+}
+
+/** `asset-board/boards/<slug>/<slug>.assetboard` */
+export interface Board {
+  format: number;
+  id: Id;
+  name: string;
+  styleId: Id | null;
+  /** Pictures asked for per item and request. */
+  variants: number;
+  mode: ShotMode;
+  /** Sentence with `<ten>`, `<mo_ta>` marks that starts every prompt. */
+  template: string;
+  export: ExportPreset;
+}
+
+export interface ExportPreset {
+  /** File name without extension: `{ma}`, `{ten}`, `{bo}` (the board's name), `{so}` (item.start + slot - 1), `{so2}` (the same with two digits). */
+  pattern: string;
+  /** true: shrink each picture so its longest side is the item's `size`. A smaller picture stays as it is. */
+  useSize: boolean;
+  /** true: centre the picture on a square canvas. */
+  square: boolean;
+  /** Empty border of the square canvas, in percent of its side. */
+  margin: number;
+  /** Also write one overview picture with every exported item. */
+  overview: boolean;
+}
+
+/** `asset-board/boards/<slug>/items/<id>.json`: one small file per item keeps merges small. */
+export interface Item {
+  format: number;
+  id: Id;
+  /** Place on the board, see core/rank.ts. Two people can add and move rows without touching a file in common. */
+  rank: string;
+  /** The game's own code or number for the item, may be empty. */
+  code: string;
+  name: string;
+  /** What makes this item different: colour, material, pose. */
+  note: string;
+  /** How many pictures the game needs of it. */
+  wanted: number;
+  /** Longest side in px when exported; null keeps the picture's own size. */
+  size: number | null;
+  /** Number of its first exported picture: 1, or higher when the game already has pictures of this item. */
+  start: number;
+  variants: Variant[];
+}
+
+/** `asset-board/boards/<slug>/layout.json`: where the pictures lie on the canvas. A file of its own, so that moving them touches no item. */
+export interface Layout {
+  format: number;
+  /** The id of its board. */
+  id: Id;
+  /**
+   * By the id of the picture, which it has already while it is being drawn. One that left the board keeps its place: it may
+   * come back with an undo.
+   */
+  places: Record<Id, Spot>;
+}
+/** Left top corner of a picture's frame, in whole px of the canvas. */
+export type Spot = [x: number, y: number];
+
+/** picked: settled on, it will be exported. rejected: turned down, the canvas hides it. */
+export type VariantState = 'new' | 'picked' | 'rejected';
+
+export interface Variant {
+  id: Id;
+  /** File name in `images/`, same name in `thumbs/`. */
+  file: string;
+  width: number;
+  height: number;
+  state: VariantState;
+  /**
+   * Number of a picked picture, null for others: the lowest one that no picked picture of the item has, so that a picture
+   * picked instead of another takes its place and its file name. When a picked picture goes and no more are left than the
+   * item needs, one with a number above `wanted` moves down too, so it does not matter which of the two was clicked first.
+   * Exported number = item.start + slot - 1.
+   */
+  slot: number | null;
+  /** Request that made it; null for a picture dropped in by hand. */
+  requestId: Id | null;
+  /** Model the tool reported, when known. */
+  model: string | null;
+  /** The variant it was redone from. */
+  parent: Id | null;
+  /** The cut was uncertain (no transparency, or a sheet that did not split into the expected number). */
+  check: boolean;
+  /** For a picture from the inbox the time of its file, so that two windows that take it in write the same. */
+  createdAt: string;
+}
+
+/** sheet: up to SHEET_ITEMS items on one picture. single: one item per picture. */
+export type ShotMode = 'sheet' | 'single';
+/** failed: the tool refused or the picture was unusable, can be asked for again. cancelled: the person gave up on it. */
+export type ShotState = 'waiting' | 'done' | 'failed' | 'cancelled';
+
+/** `asset-board/boards/<slug>/requests/R001kqvm.json`, with the text for the agent beside it in `R001kqvm.md`. */
+export interface Request {
+  format: number;
+  /** R001 and up per board, with four letters behind it (R001kqvm): two people may both make the next one before they share their work. People see R001. */
+  id: Id;
+  mode: ShotMode;
+  /** The style it was made with. Its rules are in the prompts, so its pictures go with them even when the board changes its style meanwhile. */
+  styleId: Id | null;
+  createdAt: string;
+  shots: Shot[];
+}
+
+/** One call of the image tool. */
+export interface Shot {
+  /** File name the agent must write in `inbox/`, e.g. `R001kqvm-s01.png`. */
+  file: string;
+  /** Item per cell, left to right then top to bottom. */
+  items: Id[];
+  columns: number;
+  rows: number;
+  width: number;
+  height: number;
+  prompt: string;
+  /** The variant it is a new version of. Its picture is sent along. */
+  from: Id | null;
+  /** More variants whose pictures are sent along, behind the one of `from`: one new picture is made out of all of them. */
+  also: Id[];
+  /** What the person typed for this very picture. Empty when it was asked for in the words of the board's template. */
+  wish: string;
+  /** An item on it had all the settled pictures it needs when this one was asked for: the person wants to see another all the same. */
+  extra: boolean;
+  state: ShotState;
+  /** Why it failed, in the tool's own words. */
+  reason: string | null;
+}
+
+// ---------------------------------------------------------------- HTTP, page to server
+
+export interface BoardSummary { slug: string; name: string; items: number }
+
+export interface BoardFull {
+  slug: string;
+  board: Board;
+  /** From top to bottom: by rank, then by id. */
+  items: Item[];
+  requests: Request[];
+  layout: Layout;
+  /** Files that could not be read (e.g. a Git conflict), as sentences for the person. */
+  problems: string[];
+  /** Items whose file cannot be read for now. Their pictures wait. The id of the board among them stands for the file of its layout. */
+  unreadable: Id[];
+  /** Requests made on another machine: their text is not here, and their pictures come to that machine. */
+  elsewhere: Id[];
+}
+
+/** GET /api/project */
+export interface Project {
+  /** Absolute path of the project folder, with forward slashes. */
+  root: string;
+  name: string;
+  boards: BoardSummary[];
+  styles: StyleSet[];
+  /** false: another window writes this project, everything here is read only. */
+  writer: boolean;
+  /** Key that only reads: used in the address of pictures and events. */
+  readKey: string;
+  /** This server can open a folder of the project in Finder or Explorer by itself. */
+  opens: boolean;
+}
+
+export interface InboxFile {
+  file: string;
+  size: number;
+  modified: number;
+  /** Nobody can use it: for 45 s it has been no whole picture or an empty text, or it is larger than 40 MB. */
+  broken?: true;
+}
+
+/** Lines of GET /api/events (server-sent events, one JSON object per message). */
+export type ServerEvent =
+  /** `program`: the build whose pages the server hands out. A page that hears of another one is out of date. */
+  | { type: 'hello'; writer: boolean; program?: string }
+  /** A finished picture or a status text arrived in a board's inbox. */
+  | { type: 'inbox'; slug: string; file: InboxFile }
+  /** Files changed outside the page (Git, another window), or the style the board uses: load the board and the project again. An empty slug: only the project. */
+  | { type: 'changed'; slug: string }
+  | { type: 'writer'; writer: boolean };
+
+/**
+ * The page's only way to the server. Every call throws ApiError when the server says no.
+ *
+ * GET    /api/project
+ * GET    /api/events?k=<read key>&page=<page id>
+ * POST   /api/boards                         {name, styleId}           -> BoardFull
+ * GET    /api/boards/:slug                                             -> BoardFull
+ * PUT    /api/boards/:slug                   Board
+ * DELETE /api/boards/:slug                                             (moved to asset-board/trash/)
+ * PUT    /api/boards/:slug/items             Item[]                    (one file each)
+ * DELETE /api/boards/:slug/items             Id[]
+ * PUT    /api/boards/:slug/layout            Layout
+ * PUT    /api/boards/:slug/requests/:id      {request, text}
+ * GET    /api/boards/:slug/inbox                                       -> InboxFile[]
+ * GET    /api/boards/:slug/inbox/:file                                 -> bytes
+ * DELETE /api/boards/:slug/inbox/:file                                 (after it was taken in)
+ * PUT    /api/boards/:slug/images/:file      PNG bytes
+ * PUT    /api/boards/:slug/thumbs/:file      PNG bytes
+ * PUT    /api/boards/:slug/exports/:file?from=<what it shows>  PNG bytes  -> {changed: boolean, kept: boolean, path: string}
+ * GET    /api/boards/:slug/exports                                     -> string[], the PNG files there
+ * DELETE /api/boards/:slug/exports/:file                               (moved to asset-board/trash/)
+ * PUT    /api/styles/:id                     StyleSet
+ * PUT    /api/styles/:id/refs/:file          PNG bytes
+ * POST   /api/open                           {path}                    (opens a folder, only where Project.opens is true)
+ * GET    /img/<path under asset-board/>?k=<read key>                   -> picture, for <img>
+ *
+ * Every /api call carries `Authorization: Bearer <token>` and `X-Page: <page id>`; a write is announced as `changed`
+ * to every other page. An error answers {error: string} with a sentence the person can read.
+ *
+ * Status 412: the board, layout, item, request or style file is not the one this page read or wrote last, and it was left alone.
+ * The page reads again, joins both (core/merge.ts) and saves what is still different; an answer once received counts as read.
+ * Status 409: the file cannot be read.
+ */
+export interface Api {
+  project(): Promise<Project>;
+  createBoard(name: string, styleId: Id | null): Promise<BoardFull>;
+  loadBoard(slug: string): Promise<BoardFull>;
+  saveBoard(slug: string, board: Board): Promise<void>;
+  deleteBoard(slug: string): Promise<void>;
+  saveItems(slug: string, items: Item[]): Promise<void>;
+  deleteItems(slug: string, ids: Id[]): Promise<void>;
+  saveLayout(slug: string, layout: Layout): Promise<void>;
+  saveRequest(slug: string, request: Request, text: string): Promise<void>;
+  inbox(slug: string): Promise<InboxFile[]>;
+  readInbox(slug: string, file: string): Promise<Blob>;
+  clearInbox(slug: string, file: string): Promise<void>;
+  putPicture(slug: string, folder: 'images' | 'thumbs', file: string, png: Blob): Promise<void>;
+  /**
+   * `from` names the picture and the way it was exported. A file that a person changed by hand since the board wrote it stays
+   * as it is (`kept`) while `from` is the same; when another picture takes its name, the old file goes to the trash first.
+   */
+  putExport(slug: string, file: string, png: Blob, from: string): Promise<{ changed: boolean; kept: boolean; path: string }>;
+  exported(slug: string): Promise<string[]>;
+  dropExport(slug: string, file: string): Promise<void>;
+  saveStyle(style: StyleSet): Promise<void>;
+  putRef(styleId: Id, file: string, png: Blob): Promise<void>;
+  /** The path is relative to the project folder, like in the message `reveal`. */
+  openFolder(path: string): Promise<void>;
+  /** Address for an <img>. */
+  pictureUrl(slug: string, folder: 'images' | 'thumbs', file: string): string;
+  refUrl(styleId: Id, file: string): string;
+  events(listen: (event: ServerEvent) => void): () => void;
+}
+
+// ---------------------------------------------------------------- pictures
+
+/** One object cut out of a picture, trimmed to its pixels. */
+export interface Cut { png: Blob; thumb: Blob; width: number; height: number }
+
+export interface TakenIn {
+  /** One entry per cell, null where nothing was found. */
+  cuts: (Cut | null)[];
+  /** The file had real transparency. */
+  transparent: boolean;
+  /** True when someone should look at the cut. */
+  check: boolean;
+}
+
+export interface OverviewEntry { png: Blob; label: string; width: number; height: number }
+
+/** Runs in a worker, never blocks the page. */
+export interface Pictures {
+  /** Splits a finished picture into its objects. cells = columns x rows, used = how many of them hold an item. */
+  takeIn(picture: Blob, columns: number, rows: number, used: number): Promise<TakenIn>;
+  /** A picture dropped in by hand, or a style reference: decoded, trimmed when it has transparency, re-encoded as PNG. */
+  normalise(picture: Blob, longest: number): Promise<Cut>;
+  /** The picture as it is exported. */
+  exportPicture(png: Blob, options: { size: number | null; square: boolean; margin: number }): Promise<Blob>;
+  /** One PNG with every item in the right relative size and its name below. */
+  overview(entries: OverviewEntry[], title: string): Promise<Blob>;
+}
+
+// ---------------------------------------------------------------- host
+
+/** What the hosting app puts in the address as `#ikame=<base64url JSON>`; read once, then removed. */
+export interface HostStart {
+  token: string;
+  theme?: 'light' | 'dark';
+  /** Slug of the board to open, e.g. when the person opened a .assetboard file. */
+  board?: string;
+}
+
+/** window.parent.postMessage from the page. `source` is always 'ikame-asset-board'. */
+export type PageMessage =
+  | { source: 'ikame-asset-board'; type: 'ready'; contract: number }
+  | { source: 'ikame-asset-board'; type: 'dirty'; dirty: boolean }
+  /** Put this text (and files) in the chat box. */
+  | { source: 'ikame-asset-board'; type: 'askAgent'; text: string; files: string[] }
+  /** Show a file in Finder or Explorer. The path is relative to the project folder. */
+  | { source: 'ikame-asset-board'; type: 'reveal'; path: string };
+
+/** From the host. `source` is always 'ikame-host', anything else is ignored. */
+export type HostMessage =
+  | { source: 'ikame-host'; type: 'theme'; theme: 'light' | 'dark' }
+  /** What this host can do, sent after 'ready'. Without it the page offers the copy button only. */
+  | { source: 'ikame-host'; type: 'can'; askAgent?: boolean; reveal?: boolean };
+
+export interface Host {
+  start: HostStart;
+  can: { askAgent: boolean; reveal: boolean };
+  post(message: PageMessage): void;
+  listen(on: (message: HostMessage) => void): () => void;
+  /** Loads the page anew, once everything is saved. */
+  renew(): void;
+}
+
+// ---------------------------------------------------------------- store, what the screens see
+
+/** Items of the list: all / not enough settled pictures / pictures to come or failed / a picture that may be cut wrong. */
+export type Filter = 'all' | 'todo' | 'waiting' | 'check';
+/** What lies behind the pictures, to see how they stand out. */
+export type Backdrop = 'theme' | 'white' | 'grey' | 'dark' | 'warm';
+export type LeftCard = 'items' | 'boards';
+export type RightCard = 'style' | 'export' | 'waiting';
+
+export interface ViewState {
+  /** The list of items: which of them, and the text typed in its search box. */
+  filter: Filter;
+  search: string;
+  /** Pictures chosen on the canvas, by their ids. Those that are still to come can be chosen as well. */
+  chosen: Id[];
+  /** What the canvas shows beside the pictures: names, arrows from a picture to its new versions, the dotted ground. */
+  names: boolean;
+  arrows: boolean;
+  dots: boolean;
+  backdrop: Backdrop;
+  /** Pictures that were turned down are there too. */
+  rejected: boolean;
+  /** Cards at the sides. On a small window one of them at most. */
+  left: LeftCard | null;
+  right: RightCard | null;
+  /** The item whose form stands in the left card in place of the list. */
+  item: Id | null;
+  /** Text in the paste-a-table window, null while it is closed. */
+  pasting: string | null;
+}
+
+export interface Notice {
+  id: number;
+  kind: 'info' | 'done' | 'error';
+  text: string;
+  /** The notice has a button that hands over every open request of this machine at once. */
+  offersAll?: true;
+  /** The notice has a button that takes back the last step. It goes with the next step. */
+  undoes?: true;
+}
+
+export interface AppState {
+  /** False until the project is loaded. */
+  ready: boolean;
+  /** Set when the project could not be loaded. */
+  failure: string | null;
+  theme: 'light' | 'dark';
+  /** What the hosting app does for the page. */
+  can: Host['can'];
+  /** False when the server has not been heard for some seconds: nothing new comes in until it is back. */
+  connected: boolean;
+  project: Project | null;
+  open: BoardFull | null;
+  view: ViewState;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** What the module is doing in the background, e.g. taking in pictures. */
+  working: string | null;
+  notices: Notice[];
+}
+
+/** One line of a pasted table. */
+export interface TableRow { code: string; name: string; note: string; wanted: number; size: number | null; start: number }
+
+export interface ExportLine {
+  itemId: Id;
+  variantId: Id;
+  file: string;
+  /** What the item asks for, null when its size is not used. */
+  size: number | null;
+  /** Longest side the picture will really have: less than `size` when it was drawn smaller. In a square: the side it fills together with its margin. */
+  longest: number;
+}
+/** What stands in the way of an export. `itemId`: the item to go to, null when it is not about one. */
+export interface ExportProblem { text: string; itemId: Id | null }
+export interface ExportPlan {
+  lines: ExportLine[];
+  /** Nothing is written while there is one. */
+  problems: ExportProblem[];
+  /** Worth a look, e.g. more pictures picked than wanted, pictures smaller than their size. */
+  hints: ExportProblem[];
+}
+/** Counted without the overview: written, same and kept together are all pictures of the export. */
+export interface ExportResult {
+  written: number;
+  same: number;
+  folder: string;
+  /** Files that somebody changed by hand after an earlier export. They were left as they are. */
+  kept: string[];
+  /** Other pictures in the folder: of earlier exports, or put there by somebody. */
+  old: string[];
+}
+
+/** What the person asks for in the box at the bottom. */
+export type Ask =
+  /** Pictures of these items, in the words of the board's template. */
+  | { kind: 'items'; items: Id[] }
+  /** New versions of pictures on the canvas, `wish` says what shall be different. `together`: one new picture out of all of them, for the item of the first. */
+  | { kind: 'again'; pictures: Id[]; wish: string; together: boolean }
+  /** An item that is not on the board yet, in the person's own words. */
+  | { kind: 'new'; text: string };
+/** `line`: the sentence for the chat. */
+export interface Asked { line: string; request: Id }
+
+/** What a request would do, shown before it is made. */
+export interface RequestPlan { items: Id[]; shots: number; pictures: number; minutes: number; problem: string | null }
+
+export interface Store {
+  /** Loads the project; again after a failure. */
+  start(): Promise<void>;
+  get(): AppState;
+  /** Called after every change, at most once per microtask. */
+  subscribe(listen: (state: AppState) => void): () => void;
+  api: Pick<Api, 'pictureUrl' | 'refUrl'>;
+
+  // boards
+  openBoard(slug: string): Promise<void>;
+  createBoard(name: string): Promise<void>;
+  renameBoard(name: string): void;
+  deleteBoard(slug: string): Promise<void>;
+  /** variants, mode, template, export, styleId */
+  setBoard(patch: Partial<Pick<Board, 'variants' | 'mode' | 'template' | 'styleId'>> & { export?: Partial<ExportPreset> }): void;
+
+  // items and pictures, all undoable. Pictures are named by their ids.
+  /** Returns the ids of the new items. */
+  addItems(rows: TableRow[]): Id[];
+  editItem(id: Id, patch: Partial<Pick<Item, 'code' | 'name' | 'note' | 'wanted' | 'size' | 'start'>>): void;
+  removeItems(ids: Id[]): void;
+  moveItem(id: Id, toIndex: number): void;
+  /** Settles on these pictures, or frees them when they all are settled. An item that needs one picture lets go of the one it had. */
+  togglePick(pictures: Id[]): void;
+  /** Turns these pictures down, or takes them back when they all are. */
+  toggleReject(pictures: Id[]): void;
+  /** Gives pictures to another item: on a sheet the model may have drawn things in another order. */
+  movePictures(pictures: Id[], toItemId: Id): void;
+  /** Puts pictures elsewhere on the canvas. `joins`: a small step that follows the last one is one with it, as with the arrow keys. */
+  place(places: Record<Id, Spot>, joins?: boolean): void;
+  /** `last`: the very last step or nothing, for a notice that names it. Otherwise one that has nothing left to take back is passed over. */
+  undo(last?: boolean): void;
+  redo(): void;
+
+  // making pictures
+  planRequest(ask: Ask): RequestPlan;
+  /** Writes the request files. The places for its pictures are on the canvas from then on. */
+  makeRequest(ask: Ask): Promise<Asked>;
+  /** Asks again for the pictures of these requests that failed or never came, in the words the items have now. What no item needs any more is given up. One line for all of them. */
+  resumeRequests(ids: Id[]): Promise<string>;
+  /** Give up on the pictures of a request that have not come. */
+  stopRequest(id: Id): void;
+  /** Add pictures by hand to an item; null: each becomes a new one, called like its file. `at`: where on the canvas, otherwise beside its other pictures. */
+  dropPictures(itemId: Id | null, files: File[], at?: Spot): Promise<void>;
+
+  // style
+  createStyle(name: string): Promise<void>;
+  editStyle(id: Id, patch: Partial<Pick<StyleSet, 'name' | 'rules'>>): void;
+  addRefs(id: Id, files: File[]): Promise<void>;
+  removeRef(id: Id, file: string): Promise<void>;
+
+  // export
+  planExport(): ExportPlan;
+  runExport(onStep: (done: number, all: number) => void): Promise<ExportResult>;
+  /** Moves files of the export folder to the trash: old ones, or ones changed by hand that the board shall write again. */
+  dropOldExports(files: string[]): Promise<void>;
+
+  // view
+  setView(patch: Partial<ViewState>): void;
+  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes'>): void;
+  dismiss(id: number): void;
+  /** Send text to the chat when the host can, otherwise copy it. Resolves to what happened. */
+  sendToChat(text: string): Promise<'sent' | 'copied'>;
+  /** Opens a folder of the project. Only where `can.reveal` or `project.opens` is true. */
+  reveal(path: string): void;
+}

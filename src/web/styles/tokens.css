@@ -1,0 +1,26 @@
+/* Two palettes, close to iVisual's own light and dark theme; data-theme on <html> picks one. The host only says light or dark:
+   its --vscode-* variables do not reach a page in a frame. */
+:root {
+  /* Ground of the canvas, its dots, floating cards, frames of pictures, fields, menus, sunken areas. */
+  --bg: #f4f4f4; --dot: #d2d2d2; --card: #ffffff; --tile: #ffffff; --field: #ffffff; --pop: #ffffff; --well: #f1f1f1;
+  --line: #dedede; --edge: #a9a9a9; --field-line: #cecece; --text: #333333; --muted: #666666;
+  --main: #005fb8; --main-hover: #0258a8; --main-text: #ffffff; --second: #0000000f; --second-hover: #0000001c;
+  --focus: #0b74d1; --hover: #0000000f; --on: #e4eefb; --on-text: #0a5aa6; --ok: #2b7727; --warn: #8a5d00; --bad: #c72e0f;
+  --token: #e6e1ff; --shadow: 0 8px 28px #00000026; --veil: #00000066;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --bg: #1b1b1b; --dot: #373737; --card: #262626; --tile: #212121; --field: #1f1f1f; --pop: #2a2a2a; --well: #1f1f1f;
+  --line: #3b3b3b; --edge: #6f6f6f; --field-line: #4a4a4a; --text: #d6d6d6; --muted: #a2a2a2;
+  --main: #0078d4; --main-hover: #006cbe; --main-text: #ffffff; --second: #ffffff14; --second-hover: #ffffff24;
+  --focus: #3aa0ff; --hover: #ffffff14; --on: #0078d433; --on-text: #7cc0ff; --ok: #86d07f; --warn: #d9b23c; --bad: #f48771;
+  --token: #3b3566; --shadow: 0 10px 34px #000000a0; --veil: #00000099;
+  color-scheme: dark;
+}
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --r-s: 6px; --r-m: 8px; --r-l: 12px;
+  /* Lines that show which pictures are in line, seen on both grounds. */
+  --guide: #ff5fa2;
+}

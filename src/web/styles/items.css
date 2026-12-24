@@ -1,0 +1,77 @@
+/* The card on the left: the items of the board, the form of one of them, and the boards of the project. */
+.left-tabs { display: flex; align-items: center; gap: 4px; flex: none; padding: 10px 8px 8px 10px; }
+.left-tabs .seg { flex: 1; gap: 2px; padding: 3px; border-radius: var(--r-m); }
+.left-tabs .seg button { flex: 1; height: 27px; border-radius: var(--r-s); font-size: 13px; }
+.left-tabs .seg button:hover { color: var(--text); }
+
+/* List */
+.items-all { display: flex; flex-direction: column; min-height: 0; }
+.items-head, .items-foot { flex: none; padding: 0 10px 8px; }
+.items-head .chips { margin-top: 8px; }
+.items-foot { padding: 6px 10px 10px; }
+.item-scroll { position: relative; flex: 0 1 auto; min-height: 0; padding: 2px 6px; overflow: auto; overscroll-behavior: contain; }
+.item-row { position: relative; content-visibility: auto; height: 42px; border-radius: 7px; }
+.item-row:hover { background: var(--hover); }
+.item-row.on { background: var(--on); }
+.item-go { display: flex; align-items: center; gap: 9px; width: 100%; height: 100%; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; text-align: left; }
+.item-go:focus-visible { outline-offset: -2px; }
+.item-face { display: grid; flex: none; width: 32px; height: 32px; border-radius: 5px; background: var(--well); overflow: hidden; }
+.item-face img { width: 32px; height: 32px; object-fit: contain; }
+.item-text { display: grid; flex: 1; min-width: 0; }
+.item-text .muted { font-size: 11.5px; }
+.item-word { flex: none; font-size: 11.5px; }
+/* The pencil stands where the word stood. The word keeps its room, so that no text jumps under the pointer. */
+.item-pencil { position: absolute; top: 7px; right: 6px; opacity: 0; }
+.item-row:hover .item-pencil, .item-go:focus-visible ~ .item-pencil { opacity: 1; }
+.item-row:hover .item-word, .item-go:focus-visible .item-word { opacity: 0; }
+/* Two columns of dots in the margin of the row, which can be taken hold of anywhere. */
+.item-grip { position: absolute; top: 0; left: 0; width: 8px; height: 100%; padding: 13px 0; opacity: 0; cursor: grab; touch-action: none;
+  background: radial-gradient(circle, var(--muted) 1px, transparent 1.3px) content-box 0 0 / 4px 4px; }
+.item-row:hover .item-grip { opacity: 1; }
+.still .item-grip { cursor: default; }
+.still .item-row:hover .item-grip { opacity: .35; }
+.item-none { padding: 8px; }
+
+/* A row that is carried to another place */
+.carrying { cursor: grabbing; }
+.carrying .item-list { pointer-events: none; }
+.item-row.carried { opacity: .35; }
+.item-line { position: absolute; left: 8px; right: 8px; z-index: 1; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--focus); pointer-events: none; }
+.item-carried { position: fixed; top: 0; left: 0; z-index: 70; max-width: 220px; padding: 3px 10px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--pop);
+  box-shadow: var(--shadow); pointer-events: none; }
+
+/* Form */
+.item-form { display: flex; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.item-back { position: sticky; top: 0; z-index: 1; flex: none; padding: 10px 8px 6px; background: var(--card); }
+.item-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 8px; flex: none; padding: 2px 12px 12px; }
+.item-fields .label { margin-bottom: 3px; font-size: 11.5px; }
+.item-fields > :is(.item-name, .item-note, .item-problem) { grid-column: 1 / -1; }
+/* The description: a copy of its text behind the field gives it its height. */
+.grows { display: grid; max-height: 150px; border: 1px solid var(--field-line); border-radius: 7px; background: var(--field); overflow: auto; }
+.grows:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.grows::after, .grows > textarea { grid-area: 1 / 1; min-width: 0; padding: 5px 10px; border: 0; font: inherit; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.grows::after { content: attr(data-text) ' '; visibility: hidden; }
+.grows > textarea { width: 100%; height: 100%; background: transparent; resize: none; overflow: hidden; outline: none; }
+.grows > textarea:read-only { color: var(--muted); }
+.item-made { display: grid; gap: 6px; flex: none; padding: 0 12px 12px; }
+.item-shots { display: flex; flex-wrap: wrap; gap: 6px; }
+.item-shots + .btn { margin-top: 6px; }
+.item-shot { width: 62px; height: 62px; padding: 5px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--tile); }
+.item-shot:hover { border-color: var(--edge); }
+.item-shot.picked { border-color: var(--ok); }
+.item-shot img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.item-shot.rejected img { opacity: .28; filter: grayscale(.6); }
+
+/* Boards */
+.board-project { display: flex; align-items: center; gap: 9px; flex: none; min-height: 34px; padding: 0 14px; font-size: 13px; font-weight: 600; }
+.board-list { flex: 0 1 auto; min-height: 0; padding: 0 6px; overflow: auto; overscroll-behavior: contain; }
+.board-row { display: flex; align-items: center; border-radius: 7px; }
+.board-row:hover { background: var(--hover); }
+.board-row.on { background: var(--on); }
+.board-row .icon-btn { margin-right: 3px; }
+.board-go { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; min-height: 34px; padding: 3px 8px 3px 24px; border: 0; border-radius: 7px; background: transparent; text-align: left; }
+.board-go:focus-visible { outline-offset: -2px; }
+.board-go:disabled { opacity: .45; cursor: default; }
+.board-new { flex: none; padding: 0 6px 8px; }
+.board-new .board-go { width: 100%; }
+.board-new .board-go:hover:not(:disabled) { background: var(--hover); }

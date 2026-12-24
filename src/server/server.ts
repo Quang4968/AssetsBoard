@@ -1,0 +1,189 @@
+/** The local server of Asset Board: serves the page and reads and writes the files of one project. */
+import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join, resolve } from 'node:path';
+import type { HostStart } from '../shared/types.ts';
+import { createApi, isFile } from './api.ts';
+import { answerTo, broken, Refusal } from './errors.ts';
+import { readAddress, readBody, sendBytes, sendJson, type Address } from './http.ts';
+import { JSON_LIMIT } from './json.ts';
+import { createKeys } from './keys.ts';
+import { PICTURE_LIMIT, pictureType } from './pictures.ts';
+import { openProject } from './project.ts';
+import { programOf, readPage } from './static.ts';
+import { sleep } from './tasks.ts';
+
+export interface ServerOptions {
+  /** Absolute path of the project folder. The server never touches a file outside its `asset-board/` folder. */
+  project: string;
+  /** Folder the build made. Default: the one this file is in. Only web/, core/ and shared/ of it are served; the page is /web/index.html. */
+  dist?: string;
+  /** Default: the same one for a project each time, or any free one when another program has that. 0: any free one. */
+  port?: number;
+  /** `token` of an earlier run on this project, so that a page that is still open goes on. Default: a new one. */
+  token?: string;
+  /** Who may show the page in a frame, for the header `frame-ancestors`, e.g. ['vscode-webview:']. Default: nobody but the page itself. */
+  frameAncestors?: string[];
+  /** Opens a folder in Finder or Explorer. Leave it out when the host does that itself after the message `reveal`. */
+  openFolder?: (path: string) => void;
+  log?: (line: string) => void;
+}
+
+export interface RunningServer {
+  /** http://127.0.0.1:<port> */
+  origin: string;
+  /** Needed for every call. Never written to a file or a log. */
+  token: string;
+  /** Address for the frame, token included in the part after `#`. */
+  address(start?: { theme?: 'light' | 'dark'; board?: string }): string;
+  /** Lets a page that is closing right now save its last changes, then gives the project free for others. */
+  stop(): Promise<void>;
+}
+
+const PAGE = '/web/index.html';
+/** A page that is closed together with the server sends its last changes in this time, in ms. */
+const LAST_WORDS = 300;
+const TOO_MUCH = 'Có quá nhiều thay đổi cùng lúc (hơn 5 MB) nên chưa lưu được. Hãy chia bớt món sang board khác.';
+const TOO_LARGE = 'Ảnh lớn hơn 40 MB nên chưa lưu được. Hãy thu nhỏ ảnh rồi thử lại.';
+const NO_ENTRY = 'Asset Board không nhận ra cửa sổ này nữa. Hãy đóng Asset Board rồi mở lại.';
+const NOT_HERE = 'Asset Board chỉ mở được từ phần mềm đã khởi động nó.';
+
+/** With its port a page keeps its address, and with that whatever the browser remembers for it. Below the ports that systems hand out by themselves. */
+const usualPort = (folder: string): number => 20_000 + createHash('sha256').update(folder).digest().readUInt32BE() % 10_000;
+
+export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  const folder = resolve(options.project);
+  if (!(await stat(folder).catch(() => null))?.isDirectory()) throw new Error(`Không thấy thư mục project: ${folder}`);
+  const dist = resolve(options.dist ?? join(import.meta.dirname, '..'));
+  const headers = rules(options.frameAncestors);
+  const program = await programOf(dist);
+  const keys = createKeys(options.token);
+  const log = (line: string) => options.log?.(keys.hide(line));
+  const project = openProject(folder, { readKey: keys.readKey, opens: Boolean(options.openFolder) }, log);
+  const api = createApi(project, options.openFolder);
+
+  let names: string[] = [];
+  let ending = false;
+
+  /** Only this machine's own page may ask: a foreign site can reach 127.0.0.1 through the person's browser, but not with these headers. */
+  function checkSource({ headers: { host = '', origin } }: IncomingMessage): void {
+    if (!names.includes(host.toLowerCase())) throw new Refusal(403, NOT_HERE);
+    if (origin !== undefined && !names.some((name) => origin === `http://${name}`)) throw new Refusal(403, NOT_HERE);
+  }
+
+  async function answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    checkSource(request);
+    if (ending) throw new Refusal(503, 'Asset Board đang đóng.');
+    const address = readAddress(request.url);
+    const [area, ...rest] = address.parts;
+    if (area === 'api') { await answerCall(request, response, { ...address, parts: rest }); return; }
+    if (request.method !== 'GET') throw new Refusal(405, NOT_HERE);
+    if (area === 'img') { await sendPicture(request, response, { ...address, parts: rest }); return; }
+    if (!area) { response.writeHead(302, { location: PAGE }).end(); return; }
+    const file = await readPage(dist, address.parts);
+    if (!file) throw new Refusal(404, 'Không có trang này.');
+    sendBytes(response, file.type, file.data, { 'cache-control': 'no-cache' });
+  }
+
+  async function answerCall(request: IncomingMessage, response: ServerResponse, { parts, query }: Address): Promise<void> {
+    const { method = '', headers: { authorization, 'x-page': page } } = request;
+    const mayAll = keys.isToken(authorization);
+    if (method === 'GET' && parts.join('/') === 'events' && (mayAll || keys.isReadKey(query.get('k')))) {
+      project.events.join(query.get('page') ?? '', response, { type: 'hello', writer: await project.writer(), program });
+      project.inbox.look();
+      return;
+    }
+    if (!mayAll) throw new Refusal(401, NO_ENTRY);
+    const result = await api(method, parts, {
+      page: String(page ?? ''), query,
+      sent: (then) => { response.once('finish', () => { if (response.statusCode === 200) then(); }); },
+      json: async () => parse(await readBody(request, JSON_LIMIT, TOO_MUCH)),
+      png: async () => {
+        const data = await readBody(request, PICTURE_LIMIT, TOO_LARGE);
+        if (pictureType(data) !== 'image/png') throw new Refusal(415, 'File này không phải ảnh PNG nên chưa lưu được.');
+        return data;
+      },
+    });
+    if (isFile(result)) sendBytes(response, result.type, result.data); else sendJson(response, 200, result ?? {});
+  }
+
+  /** Any picture below `asset-board/`. The browser may keep it but asks each time whether it is still the same. */
+  async function sendPicture(request: IncomingMessage, response: ServerResponse, { parts, query }: Address): Promise<void> {
+    if (!keys.isReadKey(query.get('k')) && !keys.isToken(request.headers.authorization)) throw new Refusal(401, NO_ENTRY);
+    const found = /\.(png|jpe?g|webp)$/i.test(parts.at(-1) ?? '') ? await project.disk.find(parts) : null;
+    if (!found) throw new Refusal(404, 'Không thấy ảnh này nữa.');
+    const caching = { 'cache-control': 'private, no-cache', etag: `"${found.mark.size}-${found.mark.modified}"` };
+    if (request.headers['if-none-match'] === caching.etag) { response.writeHead(304, caching).end(); return; }
+    const data = await project.disk.read(parts, PICTURE_LIMIT);
+    const type = data && pictureType(data);
+    if (!type) throw new Refusal(404, 'File này không phải ảnh.');
+    sendBytes(response, type, data, caching);
+  }
+
+  const server = createServer((request, response) => {
+    for (const [name, value] of Object.entries(headers)) response.setHeader(name, value);
+    answer(request, response).catch((error: unknown) => {
+      const { status, sentence, expected } = answerTo(error);
+      // The path only: the part after `?` may hold a key.
+      log(`${request.method} ${request.url?.split('?')[0]} ${status}${expected ? '' : ` ${error instanceof Error ? error.stack : error}`}`);
+      if (response.headersSent) response.destroy(); else sendJson(response, status, { error: sentence });
+    });
+  });
+  // A line that is closed just when the page wants to use it again would look like a server that is gone.
+  server.keepAliveTimeout = 60_000;
+  const listen = (port: number) => new Promise<void>((done, fail) => {
+    server.once('error', fail).listen(port, '127.0.0.1', () => { server.off('error', fail); done(); });
+  });
+  try { await (options.port === undefined ? listen(usualPort(folder)).catch(() => listen(0)) : listen(options.port)); }
+  catch (error) { await project.stop(); throw error; }
+  server.on('error', (error) => log(`server: ${error.stack}`));
+  const { port } = server.address() as AddressInfo;
+  names = [`127.0.0.1:${port}`, `localhost:${port}`];
+  const origin = `http://${names[0]}`;
+  log(`serving ${folder} on ${origin}`);
+
+  let stopping: Promise<void> | null = null;
+  return {
+    origin, token: keys.token,
+    address(start = {}) {
+      const data: HostStart = { token: keys.token, ...start };
+      return `${origin}${PAGE}#ikame=${Buffer.from(JSON.stringify(data)).toString('base64url')}`;
+    },
+    stop() {
+      stopping ??= (async () => {
+        log('stopping');
+        if (project.events.recently(1000)) await sleep(LAST_WORDS);
+        ending = true;
+        const closed = new Promise<void>((done) => { server.close(() => done()); });
+        try { await project.stop(); } finally {
+          // Answers on their way get a moment, then every line is cut.
+          const idle = setInterval(() => server.closeIdleConnections(), 20);
+          const cut = setTimeout(() => server.closeAllConnections(), 500);
+          await closed;
+          clearInterval(idle); clearTimeout(cut);
+        }
+        log('stopped');
+      })();
+      return stopping;
+    },
+  };
+}
+
+function parse(body: Buffer): unknown {
+  try { return JSON.parse(body.toString('utf8')); } catch { throw broken(); }
+}
+
+/** Sent with every answer. No CORS header anywhere: other sites have no business here. */
+function rules(ancestors: string[] = []): Record<string, string> {
+  for (const one of ancestors) if (!/^[\w.:/*'-]+$/.test(one)) throw new Error(`Not a source for frame-ancestors: ${one}`);
+  return {
+    'content-security-policy': [
+      "default-src 'none'", "script-src 'self'", "worker-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "connect-src 'self'",
+      "base-uri 'none'", "form-action 'none'", `frame-ancestors ${ancestors.join(' ') || "'self'"}`,
+    ].join('; '),
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+  };
+}

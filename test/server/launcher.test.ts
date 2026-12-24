@@ -1,0 +1,74 @@
+/** `mo-board.mjs`, what a double click starts: one board per project, and after an update the new one takes over. */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFileSync, cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { later, listen, tempFolder } from './help.ts';
+
+const ROOT = join(import.meta.dirname, '../..');
+const RUNS = 'Asset Board đang chạy cho';
+
+/** A copy of the program, since a start builds it, and a project with nothing in it. */
+function installed(t: TestContext) {
+  const [home, folder] = [tempFolder(t), tempFolder(t)];
+  for (const name of ['src', 'build.mjs', 'mo-board.mjs', 'package.json']) cpSync(join(ROOT, name), join(home, name), { recursive: true });
+  const project = realpathSync(folder);
+  const note = join(tmpdir(), `asset-board-${createHash('sha256').update(project).digest('hex').slice(0, 16)}.json`);
+  later(t, () => rmSync(note, { force: true }));
+  const read = () => JSON.parse(readFileSync(note, 'utf8')) as { origin: string; token: string; pid?: number; stamp?: string };
+  /** `said` comes with the first words that say how it went. */
+  const start = () => {
+    const child = spawn(process.execPath, [join(home, 'mo-board.mjs'), project, '--quiet'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '';
+    const ended = new Promise<number | null>((done) => { child.on('close', done); });
+    const said = new Promise<string>((done) => {
+      const hear = (part: Buffer) => { text += part; if (text.includes(RUNS)) done(text); };
+      child.stdout.on('data', hear);
+      child.stderr.on('data', hear);
+      void ended.then(() => done(text));
+    });
+    later(t, async () => { child.kill(); await ended; });
+    return { child, said, ended };
+  };
+  const answers = async ({ origin, token }: { origin: string; token: string }) =>
+    fetch(`${origin}/api/project`, { headers: { authorization: `Bearer ${token}` } }).then(({ ok }) => ok, () => false);
+  return { home, note, read, start, answers };
+}
+
+test('a second double click goes back to the board that runs; after an update the new one takes its place', async (t) => {
+  const { home, note, read, start, answers } = installed(t);
+  const first = start();
+  assert.match(await first.said, new RegExp(RUNS));
+  const before = read();
+  assert.ok(await answers(before));
+  const page = await listen(t, before as Parameters<typeof listen>[1]);
+  const { program } = await page.next('hello');
+
+  writeFileSync(join(home, 'src/.DS_Store'), 'Finder was here');
+  const second = start();
+  assert.match(await second.said, /đang chạy rồi/);
+  assert.deepEqual([await second.ended, read(), first.child.exitCode], [0, before, null]);
+
+  appendFileSync(join(home, 'src/web/app/dom.ts'), '\nexport const news = 1;\n');
+  const third = start();
+  assert.match(await third.said, new RegExp(`Có bản mới nên đang thay bản cũ\\.\\n${RUNS}`));
+  if (process.platform !== 'win32') assert.equal(await first.ended, 0, 'the old one ended as it should');
+  const after = read();
+  assert.deepEqual([after.origin, after.token], [before.origin, before.token], 'a page that is open finds the new one');
+  assert.notEqual(after.stamp, before.stamp);
+  const again = await listen(t, after as Parameters<typeof listen>[1]);
+  assert.notEqual((await again.next('hello')).program, program, 'and hears that it is another one');
+
+  // One that was started before the note had a number.
+  writeFileSync(note, JSON.stringify({ origin: after.origin, token: after.token }));
+  const fourth = start();
+  assert.match(await fourth.said, /Bản cũ của Asset Board vẫn đang chạy\. Hãy đóng cửa sổ Terminal của nó/);
+  assert.deepEqual([await fourth.ended, await answers(after)], [1, true]);
+  third.child.kill();
+  await third.ended;
+  assert.match(await start().said, new RegExp(RUNS));
+  assert.deepEqual([read().origin, read().token === after.token], [after.origin, false], 'its pages cannot follow, so they are shut out');
+});

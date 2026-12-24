@@ -1,0 +1,100 @@
+/* What every part of the page is made of. Canvas, box, items and panels each have a file of their own. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; }
+button, input, textarea, select { font: inherit; color: inherit; margin: 0; }
+input, textarea { user-select: text; }
+button { cursor: pointer; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: 400; }
+ul { list-style: none; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+::placeholder { color: var(--muted); opacity: 1; }
+* { scrollbar-width: thin; scrollbar-color: var(--field-line) transparent; }
+#app { position: relative; height: 100%; overflow: hidden; }
+
+/* Words */
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.title { font-size: 14px; font-weight: 600; }
+.label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+.cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.grow { flex: 1 1 0; min-width: 0; }
+.stack { display: grid; gap: 14px; align-content: start; }
+.stack > * { min-width: 0; }
+.ok-text { color: var(--ok); }
+.warn-text { color: var(--warn); }
+.bad-text { color: var(--bad); }
+
+/* Buttons: one .main at most in a card. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 12px; border: 0; border-radius: var(--r-m);
+  background: var(--second); color: var(--text); line-height: 18px; white-space: nowrap; }
+.btn:hover { background: var(--second-hover); }
+.btn.main { background: var(--main); color: var(--main-text); }
+.btn.main:hover { background: var(--main-hover); }
+.btn.big { min-height: 36px; padding: 8px 15px; font-size: 14px; }
+.btn.small { min-height: 26px; padding: 3px 10px; border-radius: var(--r-s); font-size: 12px; }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:disabled:not(.main):hover { background: var(--second); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-s);
+  background: transparent; white-space: nowrap; }
+.icon-btn:hover { background: var(--hover); }
+.icon-btn[aria-pressed='true'], .icon-btn[aria-expanded='true'] { background: var(--on); color: var(--on-text); }
+.icon-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+.icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+/* Opens a menu that says which of several holds. */
+.dd { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 9px; border: 1px solid var(--field-line); border-radius: 7px; background: var(--field); white-space: nowrap; }
+.dd:hover { border-color: var(--edge); }
+.dd:disabled { opacity: .5; cursor: default; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.chip:hover { color: var(--text); }
+.chip[aria-pressed='true'] { border-color: transparent; background: var(--on); color: var(--on-text); }
+.seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--well); }
+.seg button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.seg button[aria-pressed='true'], .seg button[aria-selected='true'] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px #0003; }
+.badge { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--hover); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.badge.ok { background: var(--ok); color: var(--card); font-weight: 600; }
+
+/* Fields */
+.field { width: 100%; min-height: 30px; padding: 4px 10px; border: 1px solid var(--field-line); border-radius: 7px; background: var(--field); }
+.field:focus { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); outline: none; }
+.field:read-only { color: var(--muted); }
+textarea.field { padding: 7px 10px; resize: vertical; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+input[type='checkbox'] { width: 15px; height: 15px; margin: 0; accent-color: var(--main); cursor: pointer; }
+
+/* Bars and cards float over the canvas. */
+.bar { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); box-shadow: 0 2px 8px #0002; }
+.sep { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
+.card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--card); box-shadow: var(--shadow); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding: 10px 10px 8px 14px; }
+.card-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 14px 14px; }
+.card-foot { display: grid; gap: 8px; flex: none; padding: 12px 14px; border-top: 1px solid var(--line); }
+
+/* The menu, see app/menu.ts */
+.menu { position: absolute; z-index: 70; min-width: 226px; max-width: min(360px, calc(100% - 16px)); overflow: auto; padding: 6px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--pop); box-shadow: var(--shadow); }
+.menu:focus { outline: none; }
+.menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 4px 9px; border: 0; border-radius: var(--r-s); background: transparent; text-align: left; }
+.menu button:is(:hover, :focus-visible):not(:disabled) { background: var(--on); outline: none; }
+.menu button:disabled { opacity: .42; cursor: default; }
+.menu hr { height: 1px; margin: 5px 4px; border: 0; background: var(--line); }
+.menu-mark { display: grid; flex: none; width: 16px; }
+.menu kbd, .menu-note { margin-left: 14px; color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.menu-note { font: 11px var(--font); }
+
+/* Windows */
+dialog { padding: 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--card); color: inherit; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+dialog::backdrop { background: var(--veil); }
+.choose { width: 340px; }
+.choose-body { display: flex; flex-direction: column; gap: 10px; max-height: min(560px, calc(100vh - 64px)); padding: 16px 16px 10px; }
+.choose-list { flex: 0 1 auto; min-height: 0; margin: 0 -8px; overflow: auto; }
+.choose-list > li { display: grid; padding: 5px 8px; border-radius: var(--r-s); cursor: pointer; }
+.choose-list > li:hover { background: var(--hover); }
+.choose-list > li[aria-selected='true'] { background: var(--on); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

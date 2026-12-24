@@ -1,0 +1,171 @@
+/** What a person does with pictures, items and requests, from the canvas, a menu, a key or a card. The store says no by itself while the project is read only. */
+import { called, isShown, picks } from '../../core/board.ts';
+import { tilesOf } from '../../core/places.ts';
+import { coming, pictureOf, wordsOf } from '../../core/request.ts';
+import { isLeftOut } from '../../core/tally.ts';
+import type { BoardFull, Id, Item, Spot } from '../../shared/types.ts';
+import { readPicture } from './api.ts';
+import { chooseItem } from './choose.ts';
+import type { Actions, Desk } from './desk.ts';
+import { sentence, styleOf } from './state.ts';
+
+export function createActions(desk: Desk): Actions {
+  const { store } = desk;
+  /** What is being asked for right now. Pressed twice, its line goes to the chat once. */
+  const asking = new Set<string>();
+  const now = () => store.get().open;
+  const writes = () => store.get().project?.writer === true;
+  const there = (open: BoardFull, ids: Id[]) => ids.flatMap((id) => pictureOf(open, id) ?? []);
+  const itemsOf = (open: BoardFull, ids: Id[]): Item[] => [...new Set(there(open, ids).map(({ item }) => item))];
+  const fail = (error: unknown) => store.notify('error', sentence(error));
+
+  /** Hands a line over and says how. `what`: how the person is told of it. */
+  async function hand(line: string, what: string): Promise<void> {
+    const how = await store.sendToChat(line);
+    const left = isLeftOut(now(), line);
+    // With all of them in the line there is nothing more to offer.
+    if (!left) for (const { id, offersAll } of store.get().notices) if (offersAll) store.dismiss(id);
+    if (how === 'sent') store.notify('done', `Đã đưa ${what} vào ô chat. Bấm gửi ở đó, ảnh sẽ về đúng các ô chờ.`);
+    // The chat box keeps every line it was given, the clipboard only this one.
+    else store.notify('done', `Đã chép ${what}. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ.`, left ? { offersAll: true } : undefined);
+  }
+
+  return {
+    settle(pictures) {
+      const open = now();
+      if (!open) return;
+      // An item that needs one picture lets go of the one it had: the person did not touch that one, so they are told.
+      const settles = !there(open, pictures).every(({ variant }) => variant.state === 'picked');
+      const single = settles && writes() ? itemsOf(open, pictures).filter(({ wanted }) => wanted === 1) : [];
+      const traded = single.filter((item) => picks(item).some(({ id }) => !pictures.includes(id)));
+      // Of several versions only the last one named is settled on.
+      const crowded = single.filter(({ variants }) => variants.filter(({ id }) => pictures.includes(id)).length > 1);
+      store.togglePick(pictures);
+      const tell = (items: Item[], what: string) => {
+        if (items.length) store.notify('info', `${items.length > 1 ? `${items.length} món` : called(open, items[0]!)} chỉ cần một ảnh nên ${what}.`, { undoes: true });
+      };
+      if (crowded.length) tell(crowded, `chỉ chốt một bản${crowded.length > 1 ? ' cho mỗi món' : ''}`);
+      else tell(traded, `${traded.length > 1 ? 'các ' : ''}bản chốt trước được bỏ chốt`);
+    },
+    turnDown(pictures) {
+      const { open, view } = store.get();
+      if (!open) return;
+      const gone = there(open, pictures).filter(({ variant }) => variant.state !== 'rejected').length;
+      store.toggleReject(pictures);
+      if (gone && !view.rejected && writes()) store.notify('info', `Đã bỏ ${gone} ảnh khỏi canvas.`, { undoes: true });
+    },
+    again(pictures) {
+      store.setView({ chosen: pictures });
+      desk.prompt.open();
+      desk.canvas.reveal(pictures);
+    },
+    more(pictures) { const open = now(); if (open) desk.prompt.many(itemsOf(open, pictures).map(({ id }) => id)); },
+    words(picture) {
+      const open = now();
+      if (!open) return;
+      store.setView({ chosen: [picture] });
+      desk.prompt.open(wordsOf(open, picture));
+      desk.canvas.reveal([picture]);
+    },
+    async asModel(pictures) {
+      const { open } = store.get();
+      const style = styleOf(store.get());
+      if (!open) return;
+      store.setView({ right: 'style' });
+      if (!style) { store.notify('info', 'Board chưa dùng bộ phong cách nào. Tạo một bộ trước rồi thêm ảnh mẫu.'); return; }
+      try {
+        const files = await Promise.all(there(open, pictures).map(async ({ variant: { file } }) =>
+          new File([await readPicture(store.api.pictureUrl(open.slug, 'images', file))], file, { type: 'image/png' })));
+        await store.addRefs(style.id, files);
+      } catch (error) { fail(error); }
+    },
+    give(pictures, to) {
+      const open = now();
+      if (!open || !writes()) return;
+      const [first, ...others] = itemsOf(open, pictures);
+      const count = (n: number) => (n > 1 ? `${n} ảnh` : 'ảnh');
+      const give = (id: Id) => {
+        const before = now();
+        // Some may be with that item already, or gone by now.
+        const moved = before ? there(before, pictures).filter(({ item }) => item.id !== id).length : 0;
+        store.movePictures(pictures, id);
+        const item = now()?.items.find((one) => one.id === id);
+        if (item && now() !== before) store.notify('info', `Đã chuyển ${count(moved)} sang ${called(now()!, item)}.`, { undoes: true });
+      };
+      if (to) give(to);
+      else chooseItem(desk.root, store, { title: `Chuyển ${count(there(open, pictures).length)} sang món nào?`, except: others.length ? undefined : first?.id }, give);
+    },
+    family(picture) {
+      const open = now();
+      const tiles = open ? tilesOf(open) : [];
+      const found = new Set([picture]);
+      for (let before = 0; before < found.size;) {
+        before = found.size;
+        for (const { id, from } of tiles) {
+          if (from.some((one) => found.has(one))) found.add(id);
+          if (found.has(id)) for (const one of from) found.add(one);
+        }
+      }
+      return tiles.filter(({ id }) => found.has(id)).map(({ id }) => id);
+    },
+    async bring(files, at, onto) {
+      const open = now();
+      if (!open || !files.length) return;
+      const item = onto && (pictureOf(open, onto)?.item.id ?? coming(open).find(({ id }) => id === onto)?.itemId);
+      const own = () => now()?.items.flatMap(({ variants }) => variants.filter(({ requestId }) => requestId === null).map(({ id }) => id)) ?? [];
+      const drop = async (to: Id | null, where?: Spot) => {
+        const before = new Set(own());
+        const { chosen } = store.get().view;
+        try { await store.dropPictures(to, files, where); } catch (error) { fail(error); }
+        const came = own().filter((id) => !before.has(id));
+        // Another board may be open by now, or the person has gone on with other pictures.
+        if (!came.length || now()?.slug !== open.slug || store.get().view.chosen !== chosen) return;
+        // The words in the open box are about the pictures that are chosen, and an empty one would fold under the hands.
+        if (!desk.prompt.isOpen()) store.setView({ chosen: came });
+        desk.canvas.reveal(came);
+      };
+      if (item) { await drop(item); return; }
+      if (!open.items.length || !writes()) { await drop(null, at); return; }
+      const many = files.length > 1;
+      chooseItem(desk.root, store, {
+        title: many ? `${files.length} ảnh này là của món nào?` : 'Ảnh này là của món nào?',
+        other: { text: many ? 'Mỗi ảnh là một món mới' : 'Thêm thành món mới', act: () => void drop(null, at) },
+      }, (to) => void drop(to, at));
+    },
+    async ask(ask) {
+      const key = JSON.stringify(ask);
+      if (asking.has(key)) return false;
+      asking.add(key);
+      try {
+        const { line, request } = await store.makeRequest(ask);
+        const made = coming(now()!).filter((one) => one.request.id === request).map(({ id }) => id);
+        // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
+        if (ask.kind === 'again') for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);
+        // The request is there now. When its line gets nowhere the person is told that, and asking once more would make another one.
+        await hand(line, 'yêu cầu').catch(fail);
+        return true;
+      } catch (error) { fail(error); return false; } finally { asking.delete(key); }
+    },
+    async askAgain(requests) {
+      const key = requests.join();
+      if (asking.has(key)) return;
+      asking.add(key);
+      try { await hand(await store.resumeRequests(requests), requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu'); } catch (error) { fail(error); } finally { asking.delete(key); }
+    },
+    show(id) {
+      const open = now();
+      const { view } = store.get();
+      const mine = open ? tilesOf(open).filter(({ item, variant }) => item.id === id && isShown(variant, view.rejected)).map((tile) => tile.id) : [];
+      if (!mine.length) { store.setView({ left: 'items', item: id }); return; }
+      store.setView({ chosen: mine });
+      desk.canvas.look(mine);
+    },
+    remove(id) {
+      const open = now();
+      const item = open?.items.find((one) => one.id === id);
+      if (!open || !item) return;
+      store.removeItems([id]);
+      if (writes()) store.notify('info', `Đã xoá ${called(open, item)}.`, { undoes: true });
+    },
+  };
+}

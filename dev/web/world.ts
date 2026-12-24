@@ -1,0 +1,247 @@
+/** A project in memory with its server, for the tests of the store and for looking at the screens alone. It checks what a page sends the way the real one does. */
+import { newBoard } from '../../src/core/board.ts';
+import { readBoard, readItem, readLayout, readRequest, readStyle } from '../../src/core/files.ts';
+import { withPlaces } from '../../src/core/places.ts';
+import { between, byRank } from '../../src/core/rank.ts';
+import { byNumber } from '../../src/core/request.ts';
+import { FORMAT } from '../../src/shared/types.ts';
+import type { Board, BoardFull, Id, InboxFile, Item, Layout, Request, ServerEvent, Shot, StyleSet, Variant } from '../../src/shared/types.ts';
+import { ApiError, type Connection } from '../../src/web/app/api.ts';
+
+export const NOW = '2026-12-23T09:00:00.000Z';
+
+export const item = (id: Id, patch: Partial<Item> = {}): Item =>
+  ({ format: FORMAT, id, rank: '', code: id, name: `Món ${id}`, note: '', wanted: 1, size: null, start: 1, variants: [], ...patch });
+export const variant = (id: Id, patch: Partial<Variant> = {}): Variant => ({
+  id, file: `${id}.png`, width: 400, height: 200, state: 'new', slot: null, requestId: null, model: null, parent: null, check: false, createdAt: NOW, ...patch,
+});
+export const shot = (file: string, items: Id[], patch: Partial<Shot> = {}): Shot => ({
+  file: `${file}.png`, items, columns: items.length, rows: 1, width: 1024, height: 1024, prompt: 'p', from: null, also: [], wish: '', extra: false, state: 'waiting', reason: null, ...patch,
+});
+export const request = (id: Id, shots: Shot[]): Request => ({ format: FORMAT, id, mode: 'sheet', styleId: null, createdAt: NOW, shots });
+export const style = (id: Id, patch: Partial<StyleSet> = {}): StyleSet => ({ format: FORMAT, id, name: id, rules: 'soft', refs: [], ...patch });
+
+interface Folder {
+  board: Board;
+  items: Map<Id, Item>;
+  requests: Map<Id, { request: Request; text: string }>;
+  layout: Layout;
+  /** `images/x.png` and `thumbs/x.png` */
+  pictures: Map<string, Blob>;
+  inbox: Map<string, { data: Blob; modified: number; broken?: true }>;
+  elsewhere: Id[];
+}
+/** `places`: only these are known; without it every picture has a place already. */
+interface Start { slug: string; name?: string; items?: Item[]; requests?: Request[]; board?: Partial<Board>; elsewhere?: Id[]; places?: Layout['places'] }
+
+export interface World {
+  boards: Map<string, Folder>;
+  styles: Map<Id, StyleSet>;
+  refs: Map<string, Blob>;
+  exports: Map<string, string>;
+  /** What the board wrote last under each of these names, and what it showed. */
+  origins: Map<string, { text: string; from: string }>;
+  /** Files with a conflict in them: `boards/a`, `boards/a/layout`, `boards/a/items/i1`, `boards/a/requests/R001` or `styles/mem`. */
+  torn: Set<string>;
+  writer: boolean;
+  /** Whether a new line is greeted at once. */
+  greets: boolean;
+  /** Every call that reached the server, in order. */
+  log: string[];
+  /** Sees each call before it is answered: throw to refuse it, return a promise to keep it waiting. */
+  before: (call: string) => unknown;
+  /** The same when the work is done and only the answer is missing. */
+  after: (call: string) => unknown;
+  emit(event: ServerEvent): void;
+  /** Tells each page what the others changed since the last time. */
+  tell(): void;
+  /** No page has had a line to the server for a while. */
+  lose(): void;
+  /** Puts a file in an inbox without a word to any page. */
+  drop(slug: string, file: string, content: string, broken?: true): InboxFile;
+  /** One page's way to this project. */
+  api(): Connection;
+}
+
+export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
+  /** A picture keeps its address, as it does on the real server. */
+  const addresses = new WeakMap<Blob, string>();
+  /** The open lines of the pages, and the boards that others changed. */
+  const lines = new Map<(event: ServerEvent) => void, { page: object; news: Set<string>; lost?: () => void }>();
+  let clock = 1000;
+  const folder = ({ slug, name = slug, items = [], requests = [], board: own = {}, elsewhere = [], places }: Start): [string, Folder] => {
+    const board: Board = { ...newBoard(name, null), id: `id-${slug}`, variants: 3, ...own };
+    let last: string | null = null;
+    const rows = items.map((one) => { last = one.rank || between(last, null); return { ...one, rank: last }; });
+    const full: BoardFull = { slug, board, items: rows, requests, layout: { format: FORMAT, id: board.id, places: places ?? {} }, problems: [], unreadable: [], elsewhere };
+    return [slug, {
+      board, items: new Map(rows.map((one) => [one.id, one])), requests: new Map(requests.map((one) => [one.id, { request: one, text: '' }])),
+      layout: places ? full.layout : withPlaces(full).layout, pictures: new Map(), inbox: new Map(), elsewhere,
+    }];
+  };
+
+  const at = (slug: string) => { const found = it.boards.get(slug); if (!found) throw new ApiError(404, 'Không thấy board này nữa.'); return found; };
+  const conflict = (what: string) => `${what} đang có xung đột Git.`;
+
+  const call = async <T>(name: string, write: boolean, run: () => T): Promise<T> => {
+    it.log.push(name);
+    await it.before(name);
+    if (write && !it.writer) throw new ApiError(423, 'Một cửa sổ khác đang sửa project này.');
+    const result = run();
+    await it.after(name);
+    return result;
+  };
+
+  /** What a page sends is checked and copied, as the server does it. */
+  function api(): Connection {
+    const page = {};
+    /** Each file as this page read or wrote it last. */
+    const seen = new Map<string, unknown>();
+
+    /** The page reads all there is below a place. From then on it knows these files and no other. */
+    function reading(place: string): (path: string, file: unknown) => boolean {
+      for (const path of seen.keys()) if (`${path}/`.startsWith(`${place}/`)) seen.delete(path);
+      return (path, file) => { const can = !it.torn.has(path); if (can) seen.set(path, file); return can; };
+    }
+
+    function full(slug: string): BoardFull {
+      const place = `boards/${slug}`;
+      const { board, items, requests, layout, elsewhere } = at(slug);
+      const reads = reading(place);
+      if (!reads(place, board)) throw new ApiError(409, conflict(`Board “${board.name}”`));
+      const problems: string[] = [];
+      const readable = <T>(kind: string, files: Map<Id, T>): T[] => [...files].flatMap(([id, file]) => {
+        const path = `${place}/${kind}/${id}`;
+        if (reads(path, file)) return [file];
+        problems.push(conflict(`File ${path}`));
+        return [];
+      });
+      const whole = readable('requests', requests).map(({ request: one }) => one).sort(byNumber);
+      const isRead = reads(`${place}/layout`, layout);
+      if (!isRead) problems.push(conflict(`File ${place}/layout`));
+      return structuredClone({
+        slug, board, items: readable('items', items).sort(byRank), requests: whole, problems, elsewhere,
+        layout: isRead ? layout : { format: FORMAT, id: board.id, places: {} },
+        unreadable: [...[...items.keys()].filter((id) => it.torn.has(`${place}/items/${id}`)), ...(isRead ? [] : [board.id])],
+      });
+    }
+
+    /** Nothing is written over a file this page does not know as it is. */
+    function check(path: string, now: unknown): void {
+      if (it.torn.has(path)) throw new ApiError(409, conflict(`File ${path}`));
+      if (seen.get(path) !== now) throw new ApiError(412, 'File này vừa được sửa ở chỗ khác.');
+    }
+    function put<T>(path: string, files: Map<Id, T>, id: Id, value: T): void {
+      check(path, files.get(id));
+      files.set(id, value);
+      seen.set(path, value);
+    }
+    /** Every one that fits is done, then the call fails: first of all with what the page can settle by itself. */
+    function each<T>(list: T[], run: (one: T) => void): void {
+      const failures: ApiError[] = [];
+      for (const one of list) try { run(one); } catch (error) { failures.push(error as ApiError); }
+      if (failures.length) throw failures.find(({ status }) => status === 412) ?? failures[0]!;
+    }
+    const news = (slugs: string[]) => { for (const line of lines.values()) if (line.page !== page) for (const slug of slugs) line.news.add(slug); };
+    const change = <T>(name: string, slug: string, run: () => T) => call(name, true, () => { try { return run(); } finally { news([slug]); } });
+
+    return {
+      project: () => call('project', false, () => {
+        const reads = reading('styles');
+        const usable = [...it.styles.values()].filter((one) => reads(`styles/${one.id}`, one));
+        return {
+          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, styles: structuredClone(usable),
+          boards: [...it.boards].map(([slug, { board, items }]) => ({ slug, name: board.name, items: items.size })),
+        };
+      }),
+      createBoard: (name, styleId) => call(`createBoard ${name} ${styleId}`, true, () => {
+        const [slug, made] = folder({ slug: name.toLowerCase().replace(/\W+/g, '-'), name, board: { styleId } });
+        it.boards.set(slug, made);
+        news([slug]);
+        return full(slug);
+      }),
+      loadBoard: (slug) => call(`loadBoard ${slug}`, false, () => full(slug)),
+      saveBoard: (slug, board) => change(`saveBoard ${slug}`, slug, () => {
+        const folder = at(slug);
+        if (folder.board.id !== board.id) throw new ApiError(404, 'Không thấy board này nữa.');
+        check(`boards/${slug}`, folder.board);
+        folder.board = readBoard(structuredClone(board));
+        seen.set(`boards/${slug}`, folder.board);
+      }),
+      deleteBoard: (slug) => change(`deleteBoard ${slug}`, slug, () => { at(slug); it.boards.delete(slug); }),
+      saveItems: (slug, items) => change(`saveItems ${items.map(({ id }) => id).join()}`, slug, () => {
+        each(items, (one) => put(`boards/${slug}/items/${one.id}`, at(slug).items, one.id, readItem(structuredClone(one))));
+      }),
+      deleteItems: (slug, ids) => change(`deleteItems ${ids.join()}`, slug, () => each(ids, (id) => {
+        const { items } = at(slug);
+        if (items.has(id)) check(`boards/${slug}/items/${id}`, items.get(id));
+        items.delete(id);
+        seen.delete(`boards/${slug}/items/${id}`);
+      })),
+      saveRequest: (slug, value, text) => change(`saveRequest ${value.id}`, slug, () => {
+        put(`boards/${slug}/requests/${value.id}`, at(slug).requests, value.id, { request: readRequest(structuredClone(value)), text });
+      }),
+      saveLayout: (slug, value) => change(`saveLayout ${slug}`, slug, () => {
+        const folder = at(slug);
+        if (folder.board.id !== value.id) throw new ApiError(404, 'Không thấy board này nữa.');
+        check(`boards/${slug}/layout`, folder.layout);
+        folder.layout = readLayout(structuredClone(value));
+        seen.set(`boards/${slug}/layout`, folder.layout);
+      }),
+      inbox: (slug) => call('inbox', false, () => [...at(slug).inbox].map(([file, { data, ...rest }]) => ({ file, size: data.size, ...rest }))),
+      readInbox: (slug, file) => call(`readInbox ${file}`, false, () => {
+        const found = at(slug).inbox.get(file);
+        if (!found) throw new ApiError(404, 'Không thấy file này nữa.');
+        return found.data;
+      }),
+      clearInbox: (slug, file) => call(`clearInbox ${file}`, true, () => { at(slug).inbox.delete(file); }),
+      putPicture: (slug, where, file, png) => call(`putPicture ${where} ${file}`, true, () => { at(slug).pictures.set(`${where}/${file}`, png); }),
+      putExport: async (slug, file, png, from) => {
+        const text = await png.text();
+        const path = `asset-board/exports/${slug}/${file}`;
+        return call(`putExport ${file}`, true, () => {
+          const [now, last] = [it.exports.get(path), it.origins.get(path)];
+          // Somebody changed it by hand: it stays, unless another picture takes its name.
+          const kept = now !== undefined && now !== text && now !== last?.text && from === last?.from;
+          if (!kept) { it.exports.set(path, text); it.origins.set(path, { text, from }); }
+          return { changed: !kept && now !== text, kept, path };
+        });
+      },
+      exported: (slug) => call(`exported ${slug}`, false, () => [...it.exports.keys()].flatMap((path) => path.split(`/exports/${slug}/`)[1] ?? [])),
+      dropExport: (slug, file) => call(`dropExport ${slug} ${file}`, true, () => { for (const list of [it.exports, it.origins]) list.delete(`asset-board/exports/${slug}/${file}`); }),
+      saveStyle: (value) => call(`saveStyle ${value.id}`, true, () => {
+        put(`styles/${value.id}`, it.styles, value.id, readStyle(structuredClone(value)));
+        news([...it.boards].filter(([, { board }]) => board.styleId === value.id).map(([slug]) => slug));
+      }),
+      putRef: (styleId, file, png) => call(`putRef ${styleId}`, true, () => { it.refs.set(`${styleId}/${file}`, png); }),
+      openFolder: (path) => call(`openFolder ${path}`, false, () => undefined),
+      pictureUrl(slug, where, file) {
+        const data = it.boards.get(slug)?.pictures.get(`${where}/${file}`);
+        if (!data) return 'blob:nodedata:gone';
+        if (!addresses.has(data)) addresses.set(data, URL.createObjectURL(data));
+        return addresses.get(data)!;
+      },
+      refUrl: (styleId, file) => `/${styleId}/${file}`,
+      events(listen, lost) {
+        lines.set(listen, { page, news: new Set(), lost });
+        void Promise.resolve().then(() => { if (it.greets && lines.has(listen)) listen({ type: 'hello', writer: it.writer }); });
+        return () => { lines.delete(listen); };
+      },
+    };
+  }
+
+  const it: World = {
+    boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), origins: new Map(), torn: new Set(),
+    writer: true, greets: true, log: [], before: () => undefined, after: () => undefined, api,
+    emit(event) { for (const listen of [...lines.keys()]) listen(event); },
+    tell() { for (const [listen, { news }] of [...lines]) for (const slug of news) { news.delete(slug); listen({ type: 'changed', slug }); } },
+    lose() { for (const { lost } of [...lines.values()]) lost?.(); },
+    drop(slug, file, content, broken) {
+      const data = new Blob([content]);
+      const about = { modified: ++clock, ...(broken && { broken }) };
+      at(slug).inbox.set(file, { data, ...about });
+      return { file, size: data.size, ...about };
+    },
+  };
+  return it;
+}

@@ -1,0 +1,72 @@
+/** The store of the product: puts the parts together. What each of them does stands in its own file. */
+import type { Backdrop, Host, Pictures, Store, ViewState } from '../../shared/types.ts';
+import type { Connection } from './api.ts';
+import { createBoards } from './boards.ts';
+import { createByHand } from './byhand.ts';
+import { createChat } from './chat.ts';
+import { createDisk } from './disk.ts';
+import { createEdits } from './edits.ts';
+import { createExporting } from './exporting.ts';
+import { createIntake } from './intake.ts';
+import { recall, remember } from './prefs.ts';
+import { createRequests } from './requests.ts';
+import { createSaving } from './saving.ts';
+import { createState, refusal, type Tastes } from './state.ts';
+import { followTheme } from './theme.ts';
+
+export interface StoreParts { api: Connection; pictures: Pictures; host: Host; now?: () => string }
+
+const BACKDROPS: readonly Backdrop[] = ['theme', 'white', 'grey', 'dark', 'warm'];
+/** What the canvas shows beside the pictures outlives the page. */
+const TASTES = ['backdrop', 'names', 'arrows', 'dots'] as const satisfies (keyof ViewState)[];
+const tastes = (): Tastes => ({
+  backdrop: BACKDROPS.find((one) => one === recall('backdrop')) ?? 'theme',
+  names: recall('names') !== 'false', arrows: recall('arrows') !== 'false', dots: recall('dots') !== 'false',
+});
+
+/** Whatever goes wrong inside, a screen gets an ApiError with a sentence it can show. */
+const told = <A extends unknown[], T>(act: (...args: A) => Promise<T>) => (...args: A): Promise<T> =>
+  act(...args).catch((error: unknown) => { throw refusal(error); });
+
+export function createStore(parts: StoreParts): Store & { flush(): Promise<void>; stop(): void } {
+  const { api, pictures, host, now = () => new Date().toISOString() } = parts;
+  const theme = followTheme(host, (next) => state.set({ theme: next }));
+  const state = createState({ theme: theme.theme, can: host.can }, tastes());
+  const disk = createDisk(state, api);
+  const saving = createSaving({ state, disk, api, host, renewed: () => boards.renewed(), lost: (error) => boards.lost(error) });
+  const edits = createEdits(state, saving);
+  const intake = createIntake({ state, disk, saving, edits, api, pictures });
+  const boards = createBoards({ state, disk, saving, edits, intake, api, host });
+  const requests = createRequests({ state, disk, saving, edits, intake, now });
+  const byHand = createByHand({ state, saving, edits, api, pictures, now });
+  const exporting = createExporting({ state, api, pictures });
+  const chat = createChat(state, host, api);
+
+  return {
+    get: state.get, subscribe: state.subscribe, notify: state.notify, dismiss: state.dismiss,
+    api: { pictureUrl: api.pictureUrl, refUrl: api.refUrl },
+
+    start: boards.start, flush: saving.flush,
+    stop() { boards.stop(); intake.stop(); saving.stop(); theme.stop(); chat.stop(); state.stop(); },
+
+    openBoard: told(boards.openBoard), createBoard: told(boards.createBoard), deleteBoard: told(boards.deleteBoard),
+    renameBoard: boards.renameBoard, setBoard: boards.setBoard,
+
+    addItems: edits.addItems, editItem: edits.editItem, removeItems: edits.removeItems, moveItem: edits.moveItem,
+    togglePick: edits.togglePick, toggleReject: edits.toggleReject, movePictures: edits.movePictures, place: edits.place, undo: edits.undo, redo: edits.redo,
+
+    planRequest: requests.planRequest, stopRequest: requests.stopRequest,
+    makeRequest: told(requests.makeRequest), resumeRequests: told(requests.resumeRequests),
+
+    dropPictures: told(byHand.dropPictures),
+    createStyle: told(byHand.createStyle), editStyle: byHand.editStyle, addRefs: told(byHand.addRefs), removeRef: told(byHand.removeRef),
+
+    planExport: exporting.planExport, runExport: told(exporting.runExport), dropOldExports: told(exporting.dropOldExports),
+
+    setView(patch) {
+      state.look(patch);
+      for (const name of TASTES) if (patch[name] !== undefined) remember(name, String(patch[name]));
+    },
+    sendToChat: chat.sendToChat, reveal: chat.reveal,
+  };
+}

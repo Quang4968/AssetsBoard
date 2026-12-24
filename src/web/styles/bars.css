@@ -1,0 +1,28 @@
+/* The two bars at the top. On a small window their words go first (data-room, see panels/room.ts), then what a key does as well; the way back stays longest. */
+.top { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 20; display: flex; justify-content: space-between; gap: 8px; pointer-events: none;
+  container: top / inline-size; }
+.top > .bar { pointer-events: auto; }
+.top > nav { min-width: 0; }
+.top > nav + .bar { flex: none; }
+.crumb { min-width: 0; padding: 0 8px 0 4px; }
+/* A long project name gives way before the name of the board does. */
+.crumb-project { display: flex; flex: 0 9 auto; gap: 5px; min-width: 28px; }
+.crumb b { flex: 0 1 auto; font-weight: 600; }
+.steps { display: flex; align-items: center; gap: 2px; }
+.percent { min-width: 46px; font-variant-numeric: tabular-nums; }
+.waiting-number { display: none; }
+.panels[data-room='small'] :is(.crumb-project, .waiting-words) { display: none; }
+.panels[data-room='small'] .waiting-number { display: inline; }
+@container top (max-width: 470px) { .percent, .help-button { display: none; } }
+@container top (max-width: 340px) { .steps { display: none; } }
+
+/* The window that lists the keys */
+.help { width: 860px; }
+.help-body { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.help .card-head { padding: 14px 14px 10px 18px; }
+.help .title { font-size: 15px; }
+.help-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 34px; min-height: 0; margin: 0; padding: 2px 18px 18px; overflow: auto; }
+.help-keys > div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.help-keys dd { margin: 0; text-align: right; }
+.help-keys kbd { color: var(--muted); font: 12px var(--mono); }
+@media (max-width: 700px) { .help-keys { grid-template-columns: 1fr; } }

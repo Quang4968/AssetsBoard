@@ -1,0 +1,16 @@
+/* Choosing and moving pictures by hand, see canvas/hands.ts */
+/* Pictures show through the rectangle in both palettes. */
+.marquee { position: absolute; border: 1px solid var(--focus); pointer-events: none; }
+.marquee::before { position: absolute; inset: 0; background: var(--main); opacity: .18; content: ''; }
+/* One px, stretched by its transform: a line that is thinner than a px of the canvas would not be drawn as thin as that. Above the chosen pictures. */
+.guide { position: absolute; z-index: 2; left: 0; top: 0; width: 1px; height: 1px; transform-origin: 0 0; background: var(--guide); pointer-events: none; }
+/* A file or pictures hang over this picture or this row of the list: its item would get them. */
+.tile.receiving { z-index: 1; box-shadow: 0 0 0 calc(3px * var(--inv)) var(--focus); }
+.tile.receiving::after { position: absolute; inset: 0; background: var(--focus); opacity: .16; content: ''; pointer-events: none; }
+.item-row.receiving { background: var(--on); outline: 2px solid var(--focus); outline-offset: -2px; }
+/* What is carried, beside the pointer while it is over a card */
+.hand { position: fixed; z-index: 70; top: 0; left: 0; width: 56px; height: 56px; padding: 4px; border: 2px solid var(--focus); border-radius: var(--r-m); background: var(--tile);
+  box-shadow: var(--shadow); pointer-events: none; }
+.hand img { width: 100%; height: 100%; object-fit: contain; }
+.hand span { position: absolute; top: -9px; right: -9px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--main); color: var(--main-text); font-size: 11px;
+  line-height: 18px; text-align: center; }

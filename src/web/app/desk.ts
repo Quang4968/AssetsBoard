@@ -1,0 +1,103 @@
+/** What the parts of the page can ask of each other: canvas, box, cards and bars. Each puts itself in when it is mounted. */
+import type { Arrangement } from '../../core/arrange.ts';
+import type { Ask, Id, Spot, Store } from '../../shared/types.ts';
+import { createActions } from './actions.ts';
+import { createMenus, type Menus } from './menu.ts';
+
+/** wide: cards stand beside the free canvas. narrow: they lie over it, one at a time. small: bars and the box shrink too. */
+export type Room = 'wide' | 'narrow' | 'small';
+const WIDE = 1100;
+const SMALL = 760;
+
+export interface CanvasView {
+  /** Everything that lies there, whole in the free space, at most at its own size. */
+  fit(): void;
+  /** These pictures whole in the free space, as large as that allows but at most `most` times their size (1). */
+  look(pictures: Id[], most?: number): void;
+  /** Moves only as far as needed to show these pictures. */
+  reveal(pictures: Id[]): void;
+  zoomTo(scale: number): void;
+  /** One step in (1) or out (-1), around the middle of the free space. */
+  zoomBy(steps: 1 | -1): void;
+  scale(): number;
+  onScale(listen: (scale: number) => void): void;
+  /** Puts the chosen pictures in order, or all of them when fewer than two are chosen. Without a kind: straightened, or as the last time. */
+  arrange(kind?: Arrangement): void;
+  /** How all pictures were put in order the last time. */
+  arranged(): Arrangement;
+  /** The point of the canvas in the middle of the free space. */
+  middle(): Spot;
+  /** The point of the canvas under a point of the window. */
+  spotAt(point: { clientX: number; clientY: number }): Spot;
+  /** The keyboard goes back to the canvas. */
+  focus(): void;
+}
+
+/** The box at the bottom that says what shall be drawn. */
+export interface PromptView {
+  isOpen(): boolean;
+  /** Opens it with the keyboard in the text. `text` takes the place of what stands there. */
+  open(text?: string): void;
+  fold(): void;
+  /** Opens it with the table of items: of these, or of those that have no picture yet. */
+  many(items?: Id[]): void;
+}
+
+/** What a person does with pictures, items and requests, from wherever. Each says what came of it where that cannot be seen. */
+export interface Actions {
+  /** Settles on these pictures, or frees them when they all are settled. */
+  settle(pictures: Id[]): void;
+  /** Turns these pictures down, or takes them back when they all are. */
+  turnDown(pictures: Id[]): void;
+  /** Chooses these pictures and opens the box, to say what shall be different. */
+  again(pictures: Id[]): void;
+  /** Opens the table with the items of these pictures, for more versions. */
+  more(pictures: Id[]): void;
+  /** Puts the words this picture was asked for with into the box. */
+  words(picture: Id): void;
+  /** Makes these pictures reference pictures of the board's style. */
+  asModel(pictures: Id[]): Promise<void>;
+  /** Gives these pictures to an item. Without `to` it asks which one. */
+  give(pictures: Id[], to?: Id): void;
+  /** All pictures that arrows tie to this one, itself among them. */
+  family(picture: Id): Id[];
+  /** Files a person brings, put down at a point of the canvas, or onto a picture: then they go to its item. */
+  bring(files: File[], at: Spot, onto?: Id): Promise<void>;
+  /** Makes the request and hands its line to the chat or the clipboard. False when nothing came of it; the person knows why. */
+  ask(ask: Ask): Promise<boolean>;
+  /** Hands these open requests over in one line. */
+  askAgain(requests: Id[]): Promise<void>;
+  /** Takes an item off the board. */
+  remove(item: Id): void;
+  /** Goes to an item: chooses its pictures and shows them, or opens its form while it has none. */
+  show(item: Id): void;
+}
+
+export interface Desk {
+  readonly store: Store;
+  /** Holds the canvas, the bars and cards, every menu and window. */
+  readonly root: HTMLElement;
+  readonly menus: Menus;
+  readonly act: Actions;
+  canvas: CanvasView;
+  prompt: PromptView;
+  room(): Room;
+}
+
+export function createDesk(root: HTMLElement, store: Store): Desk {
+  const absent = (part: string) => new Proxy({}, { get() { throw new Error(`the ${part} is not mounted yet`); } });
+  let last: Room = 'wide';
+  const desk: Desk = {
+    store, root, menus: createMenus(root),
+    canvas: absent('canvas') as CanvasView, prompt: absent('box') as PromptView,
+    get act() { return act; },
+    room() {
+      const { clientWidth: width } = root;
+      // The tab is hidden: as it was.
+      if (width) last = width >= WIDE ? 'wide' : width >= SMALL ? 'narrow' : 'small';
+      return last;
+    },
+  };
+  const act = createActions(desk);
+  return desk;
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Asset Board, thử cắt ảnh</title>
+<link rel="stylesheet" href="../styles/tokens.css">
+<link rel="stylesheet" href="../styles/base.css">
+<style>
+#app { overflow: auto; padding: 16px 20px 40px; }
+.bar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.bar .field { width: 72px; }
+.sheet { margin-bottom: 28px; }
+.sheet h2 { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.cells { display: flex; flex-wrap: wrap; gap: 12px; }
+.cell { width: 390px; }
+.looks { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden; }
+.looks div { display: grid; place-items: center; height: 150px; padding: 6px; }
+.looks img { max-width: 100%; max-height: 138px; }
+.none { display: grid; place-items: center; height: 152px; border: 1px dashed var(--field-line); border-radius: var(--r-s); color: var(--muted); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.large img { max-width: 100%; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="./pictures.js"></script>
+</body>
+</html>

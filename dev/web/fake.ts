@@ -1,0 +1,122 @@
+/** The real store on a project in memory, with drawn pictures and an agent that answers: for looking at the screens alone. Not part of the product. */
+import { newLetters } from '../../src/core/ids.ts';
+import type { Item, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
+import { createStore } from '../../src/web/app/store.ts';
+import type { Host } from '../../src/shared/types.ts';
+import { createPictures } from '../../src/web/image/pictures.ts';
+import { item, request, shot, style, variant, world, type World } from './world.ts';
+
+const THINGS: [name: string, note: string, shape: [number, number]][] = [
+  ['Gấu bông', 'nâu, đeo nơ xanh, ngồi', [310, 400]], ['Lọ thuỷ tinh', 'trong, hơi xanh', [250, 380]], ['Tách sứ', 'trắng, viền vàng', [400, 300]], ['Phới đánh trứng', 'dây thép, cán gỗ', [380, 400]],
+  ['Khăn len', 'kem, có tua', [400, 370]], ['Giày vải', 'trắng, dây màu kem', [400, 340]], ['Kính mắt', 'gọng đồi mồi', [400, 220]], ['Đèn bàn', 'chụp vàng, chân gỗ', [300, 400]],
+  ['Xe gỗ', 'cam, thùng xanh', [400, 280]], ['Chùm chìa khoá', 'đồng thau, bốn chiếc', [320, 400]], ['Máy ảnh cũ', 'bọc da xanh', [400, 330]], ['Ấm nước', 'men xanh lá, quai gỗ', [390, 400]],
+];
+const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', 'Ô gấp', 'Vali da', 'Lồng đèn'];
+
+export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean }
+export interface Fake {
+  store: Store & { flush(): Promise<void>; stop(): void };
+  disk: World;
+  /** Draws every picture that is waited for. `fail`: so many of them are refused. */
+  agent(options?: { fail?: number; pause?: number }): Promise<void>;
+  emit(event: ServerEvent): void;
+}
+
+/** A thing with a light and a dark side, on nothing. */
+function drawThing(g: OffscreenCanvasRenderingContext2D, seed: number, x: number, y: number, w: number, h: number): void {
+  const hue = (seed * 67) % 360;
+  g.save();
+  g.translate(x + w / 2, y + h / 2);
+  const paint = g.createLinearGradient(-w / 3, -h / 2, w / 3, h / 2);
+  paint.addColorStop(0, `hsl(${hue} 52% 68%)`);
+  paint.addColorStop(1, `hsl(${hue} 48% 40%)`);
+  g.fillStyle = paint;
+  g.strokeStyle = `hsl(${hue} 45% 28%)`;
+  g.lineWidth = Math.max(2, w / 60);
+  g.beginPath();
+  const kind = seed % 4;
+  if (kind === 0) { g.ellipse(0, h * 0.1, w * 0.46, h * 0.38, 0, 0, 7); g.moveTo(-w * 0.1, -h * 0.34); g.ellipse(-w * 0.26, -h * 0.34, w * 0.16, h * 0.14, 0, 0, 7); g.moveTo(w * 0.42, -h * 0.34); g.ellipse(w * 0.26, -h * 0.34, w * 0.16, h * 0.14, 0, 0, 7); }
+  if (kind === 1) { g.moveTo(-w * 0.2, -h * 0.48); g.lineTo(w * 0.2, -h * 0.48); g.bezierCurveTo(w * 0.14, -h * 0.2, w * 0.48, -h * 0.1, w * 0.46, h * 0.2); g.bezierCurveTo(w * 0.42, h * 0.52, -w * 0.42, h * 0.52, -w * 0.46, h * 0.2); g.bezierCurveTo(-w * 0.48, -h * 0.1, -w * 0.14, -h * 0.2, -w * 0.2, -h * 0.48); }
+  if (kind === 2) g.roundRect(-w * 0.48, -h * 0.46, w * 0.96, h * 0.92, Math.min(w, h) * 0.18);
+  if (kind === 3) { g.moveTo(0, -h * 0.48); g.lineTo(w * 0.47, h * 0.3); g.quadraticCurveTo(w * 0.4, h * 0.5, 0, h * 0.47); g.quadraticCurveTo(-w * 0.4, h * 0.5, -w * 0.47, h * 0.3); g.closePath(); }
+  g.fill('evenodd');
+  g.stroke();
+  g.fillStyle = '#ffffff55';
+  g.beginPath();
+  g.ellipse(-w * 0.16, -h * 0.04, w * 0.09, h * 0.12, 0.5, 0, 7);
+  g.fill();
+  g.restore();
+}
+const drawn = async (w: number, h: number, draw: (g: OffscreenCanvasRenderingContext2D) => void): Promise<Blob> => {
+  const canvas = new OffscreenCanvas(w, h);
+  draw(canvas.getContext('2d')!);
+  return canvas.convertToBlob({ type: 'image/png' });
+};
+
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false }: FakeOptions = {}): Promise<Fake> {
+  const pictures = new Map<string, Blob>();
+  const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
+    const [, , [w, h]] = THINGS[n % THINGS.length]!;
+    const one = variant(`v${n}x${k}`, { width: w * 2, height: h * 2, ...patch });
+    // A few dozen drawings are enough also for a very large board.
+    const seed = (n % THINGS.length) + 12 * (k % 3);
+    const known = pictures.get(`seed ${seed}`) ?? await drawn(w, h, (g) => drawThing(g, seed, 4, 4, w - 8, h - 8));
+    pictures.set(`seed ${seed}`, known);
+    for (const folder of ['images', 'thumbs']) pictures.set(`${folder}/${one.file}`, known);
+    return one;
+  };
+
+  const items: Item[] = [];
+  const requests: Request[] = [];
+  if (board === 'some') {
+    for (let n = 0; n < count; n++) {
+      const [name, note] = n < 12 || count > 18 ? THINGS[n % THINGS.length]! : [NEW[n - 12]!, ['đồng, dây xích', 'chậu đất', 'vỏ gỗ, núm đồng', 'xanh rêu', 'nâu, khoá đồng', 'giấy đỏ'][n - 12]!];
+      const isNew = count <= 18 && n >= 12;
+      const variants = isNew ? [] : [await thing(n, 0, n % 3 ? { state: 'picked', slot: 1 } : {}), ...(n < 4 ? [await thing(n, 1, { parent: `v${n}x0` })] : []), ...(n === 10 ? [await thing(n, 1, { check: true }), await thing(n, 2, { state: 'rejected' })] : [])];
+      items.push(item(`i${n}`, { code: n % 7 === 6 ? '' : String(501 + n), name: count > 18 && n >= 12 ? `${name} ${n}` : name, note, wanted: n === 4 ? 2 : 1, size: 224, variants }));
+    }
+    if (count <= 18) requests.push(request('R002kqvm', [
+      shot('R002kqvm-s01', ['i12', 'i13'], { columns: 2 }), shot('R002kqvm-s02', ['i12', 'i13'], { columns: 2, state: 'failed', reason: 'Hết lượt tạo ảnh, thử lại sau 13:00' }) as Shot,
+    ]));
+  }
+  const refs = ['a.png', 'b.png', 'c.png'];
+  const styles = board === 'some' ? [style('mem-abcd', { name: 'TidySort', rules: 'Soft painterly illustration, warm cozy palette, light from the upper left, no heavy outline, three-quarter view.', refs }), style('phang-abcd', { name: 'Phẳng, viền mảnh', refs: [] })] : [];
+  const boards = board === 'none' ? [] : [
+    { slug: 'do-choi', name: board === 'empty' ? 'Nhà bếp' : 'Đồ chơi', items, requests, board: { styleId: styles[0]?.id ?? null, variants: 2 } },
+    ...(board === 'some' ? [{ slug: 'phong-ngu', name: 'Phòng ngủ', items: Array.from({ length: 5 }, (_, n) => item(`p${n}`, { name: `Món ${n + 1}` })) }] : []),
+  ];
+  const disk = world(boards, styles);
+  for (const [path, blob] of pictures) if (path.includes('/')) disk.boards.get('do-choi')?.pictures.set(path, blob);
+  for (const [n, file] of refs.entries()) disk.refs.set(`mem-abcd/${file}`, await drawn(200, 200, (g) => drawThing(g, n + 3, 10, 10, 180, 180)));
+  disk.writer = !reading;
+
+  const api = disk.api();
+  const refUrls = new Map<string, string>();
+  api.refUrl = (styleId, file) => {
+    const path = `${styleId}/${file}`;
+    const data = disk.refs.get(path);
+    if (data && !refUrls.has(path)) refUrls.set(path, URL.createObjectURL(data));
+    return refUrls.get(path) ?? '';
+  };
+  const host: Host = { start: { token: 't', theme }, can: { askAgent: false, reveal: false }, post() {}, listen: () => () => {}, renew() { location.reload(); } };
+  const store = createStore({ api, pictures: createPictures(), host });
+
+  return {
+    store, disk, emit: disk.emit,
+    async agent({ fail = 0, pause = 120 } = {}) {
+      let left = fail;
+      for (const [slug, folder] of disk.boards) for (const { request: { shots } } of [...folder.requests.values()]) for (const { file, items: ids, columns, rows, width, height, state } of shots) {
+        if (state !== 'waiting') continue;
+        await new Promise((done) => { setTimeout(done, pause); });
+        if (left-- > 0) { disk.emit({ type: 'inbox', slug, file: disk.drop(slug, file.replace('.png', '.error.txt'), 'Hết lượt tạo ảnh, thử lại sau 13:00') }); continue; }
+        const [w, h] = [width / columns, height / rows];
+        const turn = file.charCodeAt(file.length - 5);
+        const sheet = await drawn(width, height, (g) => ids.forEach((id, n) => drawThing(g, (parseInt(id.replace(/\D/g, ''), 10) || newLetters(1).charCodeAt(0)) + turn,
+          (n % columns) * w + w * 0.16, Math.floor(n / columns) * h + h * 0.16, w * 0.68, h * 0.68)));
+        const found = disk.drop(slug, file, '');
+        disk.boards.get(slug)!.inbox.set(file, { data: sheet, modified: found.modified });
+        disk.emit({ type: 'inbox', slug, file: { ...found, size: sheet.size } });
+      }
+    },
+  };
+}

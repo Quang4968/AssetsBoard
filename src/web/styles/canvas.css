@@ -1,0 +1,91 @@
+/* The canvas: a dotted ground, the frames of the pictures, the arrows between them. --inv is 1 / zoom, set by zoom.ts: a length times
+   --inv is the same on the screen at every zoom. */
+.canvas { position: absolute; inset: 0; overflow: clip; isolation: isolate; background: var(--bg); cursor: default; touch-action: none; }
+/* A frame around the whole page is for whoever came with Tab, until a picture has a ring that says where the keyboard is. */
+.canvas:focus-visible { outline: none; }
+.canvas.tabbed:not([aria-activedescendant]) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.canvas-dots { position: absolute; inset: 0 -34px -34px 0; background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px); }
+.canvas-shield { position: absolute; z-index: 2; inset: 0; cursor: grab; }
+.canvas-shield.moving { cursor: grabbing; }
+.world, .tiles { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+.world { --inv: 1; --cut: 1; transform-origin: 0 0; }
+
+/* What the pictures lie on, to see how they stand out. Not colours of the page, so they are the same in both themes. */
+.canvas[data-backdrop='white'] { --back: #ffffff; }
+.canvas[data-backdrop='grey'] { --back: #8c8c8c; }
+.canvas[data-backdrop='dark'] { --back: #17171a; }
+.canvas[data-backdrop='warm'] { --back: #c79f74; }
+
+/* Arrows */
+.arrows { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.arrow { fill: none; stroke: var(--edge); stroke-width: calc(1.4px * var(--inv)); opacity: .75; }
+.arrow.lit { stroke: var(--focus); stroke-width: calc(1.8px * var(--inv)); opacity: 1; }
+.arrow-ends { fill: var(--edge); }
+.arrow-ends.lit { fill: var(--focus); }
+.far .arrow-ends { display: none; }
+
+/* Frames */
+.tile { position: absolute; z-index: 0; contain: layout style; background: var(--back, var(--tile)); box-shadow: 0 0 0 calc(1px * var(--inv)) var(--line); }
+.tile.hovered { z-index: 1; box-shadow: 0 0 0 calc(1px * var(--inv)) var(--edge); }
+.tile > img { position: absolute; inset: 0; width: 100%; height: 100%; padding: 10px; object-fit: contain; pointer-events: none; }
+.tile.rejected { z-index: -1; }
+.tile.rejected > img { opacity: .28; }
+/* Their words are as large as others on the screen, from afar a little smaller. */
+.tile.waiting, .tile.failed { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 0 8px; font-size: min(12px * var(--inv), 28px); line-height: 1.4; text-align: center;
+  outline: calc(1px * var(--inv)) dashed var(--edge); outline-offset: calc(-1px * var(--inv)); box-shadow: none; }
+.tile.waiting { background: var(--tile); color: var(--muted); }
+.tile.failed { background: transparent; color: var(--bad); outline-color: var(--bad); }
+.tile.missing { background: var(--tile); }
+.tile.chosen { z-index: 1; box-shadow: 0 0 0 calc(2px * var(--inv)) var(--focus); }
+.tile-words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.tile-gone { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.tile.missing > img { visibility: hidden; }
+.tile-spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: tile-spin 1s linear infinite; }
+@keyframes tile-spin { to { transform: rotate(1turn); } }
+.tile .btn { transform: scale(min(var(--inv), 1.6)); }
+.far :is(.tile-words, .tile-spin, .tile-gone), .tight .tile .btn { display: none; }
+
+/* Marks at the corners: as large as they are on the screen, but smaller with small frames */
+.tile-tick, .tile-doubt { position: absolute; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--card);
+  transform: scale(min(var(--inv), 1.35)); }
+.tile-tick { top: -9px; right: -9px; background: var(--ok); }
+/* The tick: two sides of a box, turned. A sign of its own would cost a thousand frames two elements each. */
+.tile-tick::before { content: ''; width: 5.5px; height: 10px; margin-top: -3px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(42deg); }
+.tile-doubt { bottom: -9px; left: -9px; background: var(--warn); font-weight: 700; line-height: 20px; }
+
+/* Words around a frame keep their size on the screen and end where the frame ends. What has no room there falls onto a second line, which is cut off. */
+.tile-name { position: absolute; bottom: 100%; left: 0; display: flex; flex-wrap: wrap; column-gap: 4px; width: calc(100% / var(--cut) + 6px); height: 22px;
+  overflow: hidden; border-bottom: 5px solid transparent; transform: scale(var(--inv)); transform-origin: 0 100%; color: var(--muted);
+  font-size: 12px; line-height: 17px; white-space: nowrap; }
+/* Clear of the tick, which is smaller from afar. */
+.tile.picked .tile-name { height: 27px; border-bottom-width: 10px; transform: scale(var(--inv)) translateY(calc(10px - clamp(5px, 14px / var(--inv), 10px))); }
+.tile-name > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 600; }
+.tile-name > .muted { color: inherit; }
+/* It may lie over the name of the next frame, so it has a ground of its own. */
+.tile-foot { position: absolute; top: 100%; left: 0; display: none; margin: 0 0 0 -4px; padding: 0 4px; border-top: 5px solid transparent; border-radius: 4px;
+  background: var(--bg) padding-box; transform: scale(var(--inv)); transform-origin: 4px 0; color: var(--muted); font-size: 11px; line-height: 16px;
+  white-space: nowrap; pointer-events: none; }
+.tile.chosen :is(.tile-name, .tile-name > b, .tile-foot) { color: var(--on-text); }
+/* Which version it is shows with the pointer on it, and while it is chosen. There the name gives way, not the number: it is cut short, and where
+   that would leave a letter or two it falls onto the second line. */
+.tile-name.other, .tile-version { display: none; }
+:is(.world:not(.far) .tile.chosen, .world:not(.far, .nameless) .tile.hovered) .tile-name.other { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; }
+.tile-name.other > b { flex: 1 1 40px; max-width: max-content; }
+.tile-name.other > .tile-version { order: -1; }
+.tile-name.other > b::after { content: ' ·'; }
+.tile-name:not(.other) > .tile-version::before { content: '· '; }
+.tile:is(.hovered, .chosen) .tile-version, .near .tile:is(.hovered, .chosen) .tile-foot { display: block; }
+.nameless .tile:not(.chosen) .tile-name, .far :is(.tile-name, .tile-foot) { display: none; }
+/* While a new name is typed */
+.tile .tile-name.editing { display: flex; width: max-content; overflow: visible; }
+.tile-name.editing > :not(.tile-field) { display: none; }
+.tile-field { width: 180px; height: 22px; margin-top: -4px; padding: 0 5px; border: 1px solid var(--focus); border-radius: 4px; background: var(--field);
+  box-shadow: 0 0 0 1px var(--focus); color: var(--text); font-size: 12px; outline: none; }
+
+/* What the canvas says while it is empty, in the middle of what is free of it */
+.canvas-hint { position: absolute; top: 38%; left: calc((100% + var(--inset-left, 12px) - var(--inset-right, 12px)) / 2); width: min(400px, calc(100% - 48px));
+  transform: translate(-50%, -50%); color: var(--muted); font-size: 14px; text-align: center; }
+/* The table of the open box would lie over half of it, and says itself what can be done. */
+#app:has(.prompt[data-open] .many:not([hidden])) .canvas-hint { visibility: hidden; }
+.canvas-hint h2 { margin-bottom: 6px; color: var(--text); font-size: 17px; font-weight: 600; }
+.canvas-hint p { margin-bottom: 16px; }
