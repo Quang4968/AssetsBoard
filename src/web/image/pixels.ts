@@ -1,10 +1,8 @@
-/** A picture in memory. Everything that works on it is a pure function, so tests run without a browser. */
+/** Pictures in memory. Everything that works on them is a pure function, so tests run without a browser. */
+import type { Frame, Pixels } from '../../shared/types.ts';
 
-/** Four bytes per pixel: red, green, blue, alpha. Colours are not multiplied with alpha. */
-export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
-
-/** `right` and `bottom` are the first column and row outside. */
-export interface Box { left: number; top: number; right: number; bottom: number }
+export type { Pixels };
+export type Box = Frame;
 
 /** Alpha up to here is nothing: image tools leave a haze of 1 to 2 on an empty background and up to 4 around an item. */
 export const HAZE = 4;

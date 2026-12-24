@@ -20,7 +20,7 @@ export function fewPictures({ api, get }: Store, most: number): Few {
   const list = h('span', { class: 'few-list' });
   const more = h('span', { class: 'few-more' });
   const picture = (): Part<Found> => {
-    const el = h('img', { draggable: 'false' });
+    const el = h('img', { draggable: 'false', onload: () => el.classList.remove('gone'), onerror: () => el.classList.add('gone') });
     return {
       el,
       update({ item, variant }) {

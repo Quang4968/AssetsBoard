@@ -3,11 +3,14 @@ import { called, isShown, picks } from '../../core/board.ts';
 import { tilesOf } from '../../core/places.ts';
 import { coming, pictureOf, wordsOf } from '../../core/request.ts';
 import { isLeftOut } from '../../core/tally.ts';
+import { listed } from '../../core/text.ts';
 import type { BoardFull, Id, Item, Spot } from '../../shared/types.ts';
+import { openEditor } from '../edit/window.ts';
+import { openCompare } from '../panels/compare.ts';
 import { readPicture } from './api.ts';
 import { chooseItem } from './choose.ts';
 import type { Actions, Desk } from './desk.ts';
-import { sentence, styleOf } from './state.ts';
+import { READ_ONLY, sentence, styleOf } from './state.ts';
 
 export function createActions(desk: Desk): Actions {
   const { store } = desk;
@@ -15,9 +18,17 @@ export function createActions(desk: Desk): Actions {
   const asking = new Set<string>();
   const now = () => store.get().open;
   const writes = () => store.get().project?.writer === true;
+  /** For what begins with looking and ends with a change: the store is only asked at the end, and the work would be in vain. */
+  const mayBegin = () => { if (!writes()) store.notify('info', READ_ONLY); return writes(); };
   const there = (open: BoardFull, ids: Id[]) => ids.flatMap((id) => pictureOf(open, id) ?? []);
   const itemsOf = (open: BoardFull, ids: Id[]): Item[] => [...new Set(there(open, ids).map(({ item }) => item))];
   const fail = (error: unknown) => store.notify('error', sentence(error));
+
+  const tellSaved = ({ folder, files }: { folder: string; files: string[] }) => {
+    const { can, project } = store.get();
+    const opens = can.reveal || project?.opens === true;
+    store.notify('done', `Đã lưu ${listed(files, 'ảnh khác', 3)}${opens ? '' : ` vào ${folder}`}.`, { folder });
+  };
 
   /** Hands a line over and says how. `what`: how the person is told of it. */
   async function hand(line: string, what: string): Promise<void> {
@@ -79,6 +90,21 @@ export function createActions(desk: Desk): Actions {
         await store.addRefs(style.id, files);
       } catch (error) { fail(error); }
     },
+    edit(picture, ready) { if (mayBegin()) { store.setView({ chosen: [picture] }); void openEditor(desk, picture, ready); } },
+    crop(picture) { if (mayBegin()) { store.setView({ chosen: [picture] }); desk.crop.start(picture); } },
+    compare(pictures) {
+      const open = now();
+      if (!open) return;
+      const [one, other] = there(open, pictures);
+      const parent = one && !other ? pictureOf(open, one.variant.parent ?? '') : null;
+      const pair = other ? [one!, other] : one && parent ? [parent, one] : null;
+      if (pair) openCompare(desk, pair[0]!.variant.id, pair[1]!.variant.id);
+      else store.notify('info', 'Ảnh này không có ảnh gốc để so. Chọn hai ảnh rồi nhấn V.');
+    },
+    async savePngs(pictures) {
+      try { tellSaved(await store.savePngs(pictures)); } catch (error) { fail(error); }
+    },
+    async saveFile(slug, name, picture) { tellSaved(await store.saveFile(slug, name, picture)); },
     give(pictures, to) {
       const open = now();
       if (!open || !writes()) return;
@@ -132,12 +158,16 @@ export function createActions(desk: Desk): Actions {
         other: { text: many ? 'Mỗi ảnh là một món mới' : 'Thêm thành món mới', act: () => void drop(null, at) },
       }, (to) => void drop(to, at));
     },
-    async ask(ask) {
+    async ask(ask, stands) {
       const key = JSON.stringify(ask);
       if (asking.has(key)) return false;
       asking.add(key);
       try {
         const { line, request } = await store.makeRequest(ask);
+        stands?.(request);
+        // An undo that waited for it comes right behind it, and then the chat shall draw nothing.
+        await Promise.resolve();
+        if (!now()?.requests.some(({ id, shots }) => id === request && shots.some(({ state }) => state === 'waiting'))) return true;
         const made = coming(now()!).filter((one) => one.request.id === request).map(({ id }) => id);
         // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
         if (ask.kind === 'again') for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);

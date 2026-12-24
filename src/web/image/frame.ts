@@ -1,17 +1,23 @@
 /** A picture that comes in by hand, and a picture that leaves for the game. */
-import type { Pixels } from './pixels.ts';
+import type { Box, Pixels } from './pixels.ts';
 import { bounds, crop, hasTransparency, withAir } from './pixels.ts';
 import { fit, resize } from './resize.ts';
 
-/** Trimmed when its background is see-through, then at most `longest` px. Null when there is nothing to see on it. */
+/** What is left of a picture that is trimmed: all of it when its background is not see-through. Null when there is nothing to see on it. */
+export function trimmed(picture: Pixels): Box | null {
+  const { width, height } = picture;
+  if (!hasTransparency(picture)) return { left: 0, top: 0, right: width, bottom: height };
+  const found = bounds(picture);
+  if (!found) return null;
+  const { left, top, right, bottom } = withAir(found);
+  return { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(width, right), bottom: Math.min(height, bottom) };
+}
+
+/** Trimmed, then at most `longest` px. Null when there is nothing to see on it. */
 export function tidy(picture: Pixels, longest: number): Pixels | null {
-  let cut = picture;
-  if (hasTransparency(picture)) {
-    const found = bounds(picture);
-    if (!found) return null;
-    const { left, top, right, bottom } = withAir(found);
-    cut = crop(picture, { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(picture.width, right), bottom: Math.min(picture.height, bottom) });
-  }
+  const box = trimmed(picture);
+  if (!box) return null;
+  const cut = crop(picture, box);
   const { width, height } = fit(cut.width, cut.height, longest);
   return resize(cut, width, height);
 }

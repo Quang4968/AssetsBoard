@@ -1,10 +1,11 @@
 /** Runs beside the page: opens pictures, hands them to the pure functions, writes PNG files. One call after another. */
 import type { Cut, Pictures } from '../../shared/types.ts';
 import { framed, tidy } from './frame.ts';
+import { graft } from './graft.ts';
 import type { Words } from './overview.ts';
 import { layOver, place, planOverview } from './overview.ts';
 import type { Pixels } from './pixels.ts';
-import { blank } from './pixels.ts';
+import { blank, bounds, crop } from './pixels.ts';
 import { encodePng } from './png.ts';
 import { fit, resize } from './resize.ts';
 import { takeApart } from './takein.ts';
@@ -33,6 +34,21 @@ const work: Pictures = {
     const cut = tidy(await decode(picture), longest);
     if (!cut) throw new PictureError('Ảnh này trống, không có gì để dùng.');
     return asCut(cut);
+  },
+  open: decode,
+  async cut(picture, frame) {
+    const part = crop(await decode(picture), frame);
+    if (!bounds(part)) throw new PictureError('Trong khung cắt không có gì. Kéo khung vào chỗ có hình rồi cắt lại.');
+    return asCut(part);
+  },
+  async finish(picture, whole) {
+    const cut = whole ? picture : tidy(picture, LARGEST);
+    if (!cut) throw new PictureError('Ảnh đã xoá hết, không còn gì để lưu.');
+    return asCut(cut);
+  },
+  async graft(original, came, inside) {
+    const made = graft(await decode(original), await decode(came), await decode(inside));
+    return made && asCut(made);
   },
   async exportPicture(png, options) {
     if (options.size && options.size > LARGEST) throw new PictureError(`Cỡ ${options.size} px lớn quá, tối đa ${LARGEST} px.`);
@@ -143,6 +159,8 @@ self.onmessage = ({ data: { id, name, args } }: MessageEvent<Call>) => {
       if (error instanceof PictureError) answer.error = error.message;
       else { console.error(error); answer.error = 'Không xử lý được ảnh này. Hãy thử lại, nếu vẫn không được thì dùng ảnh khác.'; }
     }
-    self.postMessage(answer);
+    // The pixels of a picture move over, they are not copied.
+    const { data } = name === 'open' && !answer.error ? answer.value as Pixels : {};
+    self.postMessage(answer, { transfer: data ? [data.buffer] : [] });
   });
 };

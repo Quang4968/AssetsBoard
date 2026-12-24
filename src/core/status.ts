@@ -21,6 +21,8 @@ export function pictureOf({ items }: Pick<BoardFull, 'items'>, id: Id): { item: 
 
 /** The pictures of the board that go along with a call of the tool, the one that a new version starts from first. */
 export const sourcesOf = ({ from, also }: Pick<Shot, 'from' | 'also'>): Id[] => (from === null ? [] : [from, ...also]);
+/** Those, and behind them the ones that only its words name. */
+export const sentWith = (shot: Pick<Shot, 'from' | 'also' | 'named'>): Id[] => [...sourcesOf(shot), ...shot.named];
 
 /**
  * Whether one of its items still needs the picture: one on the board without all the settled pictures it needs, and that got no picture
@@ -31,7 +33,7 @@ export function isNeeded({ items, unreadable }: Pick<BoardFull, 'items' | 'unrea
   const { from, extra } = shot;
   const cameSince = ({ requestId, createdAt }: Variant) => requestId === request.id || createdAt > request.createdAt;
   // While some file cannot be read, a picture may be in there.
-  const canStart = unreadable.length > 0 || sourcesOf(shot).every((id) => pictureOf({ items }, id));
+  const canStart = unreadable.length > 0 || sentWith(shot).every((id) => pictureOf({ items }, id));
   return shot.items.some((id) => {
     const item = items.find((one) => one.id === id);
     // While its file cannot be read, the item has not left the board.

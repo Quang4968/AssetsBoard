@@ -1,9 +1,10 @@
 import { createApi } from './app/api.ts';
-import { createDesk } from './app/desk.ts';
+import { createDesk, isInHand } from './app/desk.ts';
 import { h } from './app/dom.ts';
 import { createStore } from './app/store.ts';
 import { followTheme } from './app/theme.ts';
 import { mountCanvas } from './canvas/canvas.ts';
+import { isAnyKept } from './edit/windowkept.ts';
 import { connectHost } from './host/host.ts';
 import { createPictures } from './image/pictures.ts';
 import { mountPanels } from './panels/panels.ts';
@@ -20,6 +21,7 @@ if (host.start.token) {
   const desk = createDesk(root, store);
   mountCanvas(desk);
   mountPanels(desk);
+  host.waitFor(() => isInHand(desk) || isAnyKept());
   await store.start();
 } else {
   // Opened by its bare address: without the token the server answers nothing.

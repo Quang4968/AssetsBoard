@@ -1,5 +1,5 @@
 /** Reading and writing the JSON files of a project. Used by the server for every file it reads and every body it accepts. */
-import { FORMAT, MAX_REFS } from '../shared/types.ts';
+import { FORMAT, MAX_REFS, REQUEST_FORMAT } from '../shared/types.ts';
 import type { Board, ExportPreset, Id, Item, Layout, Request, Shot, Spot, StyleSet, Variant } from '../shared/types.ts';
 import { DEFAULT_EXPORT, DEFAULT_TEMPLATE, DEFAULT_VARIANTS, LIMITS } from './defaults.ts';
 import { isSafeName } from './ids.ts';
@@ -26,6 +26,8 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, otherwise = ''): string => (typeof value === 'string' ? value : otherwise);
 const filled = (value: unknown, otherwise: string): string => (typeof value === 'string' && value.trim() ? value : otherwise);
 const flag = (value: unknown, otherwise: boolean): boolean => (typeof value === 'boolean' ? value : otherwise);
+const words = (value: unknown): Record<string, string> =>
+  Object.fromEntries(Object.entries(isObject(value) ? value : {}).filter((one): one is [string, string] => typeof one[1] === 'string'));
 const time = (value: unknown): string => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : NEVER);
 const oneOf = <T extends string>(value: unknown, known: readonly T[], otherwise: T): T => known.find((one) => one === value) ?? otherwise;
 const whole = <T>(value: unknown, [least, most]: Range, otherwise: T): number | T =>
@@ -34,7 +36,8 @@ const whole = <T>(value: unknown, [least, most]: Range, otherwise: T): number | 
 const isId = (value: unknown): value is Id => typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value) && isSafeName(value) && !(value in Object.prototype);
 const isRequestId = (value: unknown): value is Id => typeof value === 'string' && /^R\d{3,}[a-z]{0,4}$/.test(value);
 const isShotFile = (value: unknown): value is string => typeof value === 'string' && /^R\d{3,}[a-z]{0,4}-s\d{2,}\.png$/.test(value);
-const isPicture = (value: unknown): value is string => typeof value === 'string' && isSafeName(value) && value.endsWith('.png');
+/** A back tick would end the name in the text for the agent, and what stands behind it would read like an order. */
+const isPicture = (value: unknown): value is string => typeof value === 'string' && isSafeName(value) && value.endsWith('.png') && !value.includes('`');
 const isSpot = (value: unknown): value is Spot => Array.isArray(value) && value.length === 2 && value.every((n) => Number.isFinite(n) && Math.abs(n) <= FARTHEST);
 
 const broken = (what: string): FormatError => new FormatError(`${what} Lấy lại bản cũ của file rồi mở lại.`);
@@ -44,11 +47,11 @@ function must<T>(value: unknown, fits: (value: unknown) => value is T, what: str
   throw broken(value === undefined ? `File thiếu ${what}.` : `File có ${what} không dùng được: ${JSON.stringify(value).slice(0, 60)}.`);
 }
 
-function unpack(json: unknown): Raw {
+function unpack(json: unknown, newest = FORMAT): Raw {
   if (!isObject(json)) throw broken('File hỏng hoặc không phải của Asset Board.');
   const { format } = json;
   if (typeof format !== 'number' || !Number.isInteger(format) || format < 1) throw broken('File hỏng hoặc không phải của Asset Board.');
-  if (format > FORMAT) throw new FormatError('File được lưu bằng Asset Board bản mới hơn. Cập nhật Asset Board rồi mở lại.', true);
+  if (format > newest) throw new FormatError('File được lưu bằng Asset Board bản mới hơn. Cập nhật Asset Board rồi mở lại.', true);
   return json;
 }
 
@@ -118,15 +121,20 @@ function readVariant(json: unknown): Variant {
   };
 }
 
+/** Most requests can still be read by a version from before there were named pictures, filled marks and outlined parts. */
+export const formatOf = (shots: Shot[]): number =>
+  (shots.some(({ named, fill, area }) => named.length || Object.keys(fill).length || area) ? REQUEST_FORMAT : FORMAT);
+
 export function readRequest(json: unknown): Request {
-  const raw = unpack(json);
+  const raw = unpack(json, REQUEST_FORMAT);
+  const shots = once(list(raw.shots).map(readShot), (shot) => shot.file);
   return {
-    format: FORMAT,
+    format: formatOf(shots),
     id: must(raw.id, isRequestId, 'số yêu cầu'),
     mode: oneOf(raw.mode, ['sheet', 'single'], 'sheet'),
     styleId: isId(raw.styleId) ? raw.styleId : null,
     createdAt: time(raw.createdAt),
-    shots: once(list(raw.shots).map(readShot), (shot) => shot.file),
+    shots,
   };
 }
 
@@ -149,7 +157,10 @@ function readShot(json: unknown): Shot {
     prompt: text(raw.prompt),
     from: isId(raw.from) ? raw.from : null,
     also: once(list(raw.also).filter(isId), (id) => id),
+    named: once(list(raw.named).filter(isId), (id) => id),
     wish: text(raw.wish),
+    fill: words(raw.fill),
+    area: isPicture(raw.area) ? raw.area : null,
     extra: flag(raw.extra, false),
     state: oneOf(raw.state, ['waiting', 'done', 'failed', 'cancelled'], 'waiting'),
     reason: typeof raw.reason === 'string' ? raw.reason : null,

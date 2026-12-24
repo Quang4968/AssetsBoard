@@ -6,11 +6,14 @@ import type { AppState, Notice } from '../../shared/types.ts';
 import { BY_HAND } from '../app/chat.ts';
 import { h, icon, iconButton, keyed, setText, type Part } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
+import { folderLine } from './folder.ts';
 import { toCopy, type Panel } from './kit.ts';
 import { offerAll } from './offer.ts';
 
 /** On screen at once. An older one comes back when a later one goes. */
 const MOST = 4;
+/** Buttons in one of them, with the one that closes it. What is left out can be done with a key, or in the folder itself. */
+const BUTTONS = 2;
 
 export function noticesPanel(desk: Desk): Panel {
   const { store, act } = desk;
@@ -18,19 +21,35 @@ export function noticesPanel(desk: Desk): Panel {
   const working = h('span');
   const line = h('p', { class: 'working small', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), working);
 
-  /** The newest one of all, and the one that was it when a card was opened or put away. */
+  /**
+   * The newest one of all, and the one that was it when the card that is there now was opened: up to that one they lie under the card. Without a
+   * card none of them lies under anything, also not under the open box.
+   */
   let [last, before] = [0, 0];
   let cards = '';
 
-  const make = ({ id, kind, text, offersAll, undoes }: Notice): Part<Notice> => {
+  const button = (label: string, onclick: () => void) => h('button', { type: 'button', class: 'btn small', onclick }, label);
+  /** Opens the folder, or gives its path to take along where nothing can open one. */
+  const wayTo = (folder: string): { button?: HTMLElement; line?: HTMLElement } => {
+    const { can, project } = store.get();
+    if (can.reveal || project?.opens) return { button: button('Mở thư mục', () => store.reveal(folder)) };
+    const line = folderLine(desk);
+    line.update(folder);
+    return { line: line.el };
+  };
+
+  const make = ({ id, kind, text, offersAll, undoes, folder }: Notice): Part<Notice> => {
+    const stays = kind === 'error' || offersAll === true;
     const all = offersAll ? offerAll((ids) => void act.askAgain(ids)) : null;
+    const room = BUTTONS - Number(stays) - Number(all !== null);
+    const undo = undoes && room > 0 && button('Hoàn tác', () => store.undo(true));
+    const way = folder && room > (undo ? 1 : 0) ? wayTo(folder) : {};
     // A line that the clipboard did not take stands by itself, to be taken by hand.
     const [words, byHand] = text.startsWith(BY_HAND) ? [BY_HAND.trim(), text.slice(BY_HAND.length)] : [text, null];
     const el = h('div', { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : undefined },
       kind === 'error' && icon('alert'),
-      h('div', { class: 'notice-text' }, words, byHand && toCopy(byHand), all?.el),
-      undoes && h('button', { type: 'button', class: 'btn small', onclick: () => store.undo(true) }, 'Hoàn tác'),
-      (kind === 'error' || offersAll) && iconButton('close', 'Đóng thông báo', () => store.dismiss(id)));
+      h('div', { class: 'notice-text' }, words, byHand && toCopy(byHand), all?.el, way.line), undo, way.button,
+      stays && iconButton('close', 'Đóng thông báo', () => store.dismiss(id)));
     // The mouse leaves the keyboard where it is, e.g. in the text of the box.
     el.addEventListener('mousedown', (event) => { if ((event.target as Element).closest('button')) event.preventDefault(); });
     return {
@@ -47,7 +66,7 @@ export function noticesPanel(desk: Desk): Panel {
   return {
     el: h('div', { class: 'notices' }, list, line),
     update({ notices, working: what, view: { left, right } }: AppState) {
-      if (cards !== `${left} ${right}`) { cards = `${left} ${right}`; before = last; }
+      if (cards !== `${left} ${right}`) { cards = `${left} ${right}`; before = left || right ? last : 0; }
       const shown = notices.slice(-MOST);
       keyed(list, shown, ({ id }) => String(id), make);
       const newest = shown.at(-1)?.id ?? 0;

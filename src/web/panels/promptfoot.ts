@@ -7,8 +7,16 @@ import { sum } from './promptwords.ts';
 
 export interface FootRow {
   el: HTMLElement;
-  /** `asked`: the person has typed something. `busy`: the request is being written. `sent`: it was asked for in these very words already. */
-  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; busy: boolean; sent: boolean }): void;
+  /**
+   * `asked`: the person has typed something. `lacks`: a mark has no value yet. `busy`: the request is being written. `sent`: just this was asked
+   * for already.
+   */
+  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; lacks: boolean; busy: boolean; sent: boolean }): void;
+}
+interface Ways {
+  send(): void;
+  /** So many versions of each value. Only while the ask has a number of its own. */
+  repeat(versions: number): void;
 }
 
 const MODES: Record<ShotMode, [short: string, whole: string]> = {
@@ -17,28 +25,33 @@ const MODES: Record<ShotMode, [short: string, whole: string]> = {
 /** As many versions as the menu offers. The board may have been told more elsewhere. */
 const VERSIONS = [1, 2, 3, 4];
 
-export function footRow(desk: Desk, send: () => void): FootRow {
+export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
   const { store } = desk;
   const board = () => store.get().open!.board;
+  /** The number of the ask itself. Null: that of the board holds. */
+  let own: number | null = null;
   const modeLine = (mode: ShotMode): MenuLine => ({ text: MODES[mode][1], on: board().mode === mode, act: () => store.setBoard({ mode }) });
-  const versionLine = (variants: number): MenuLine =>
-    ({ text: `${variants} bản`, on: board().variants === variants, act: () => store.setBoard({ variants }) });
+  const versionLine = (variants: number): MenuLine => ({
+    text: `${variants} bản`, on: (own ?? board().variants) === variants,
+    act: () => { if (own === null) store.setBoard({ variants }); else repeat(variants); },
+  });
   const mode = picker(desk, () => (Object.keys(MODES) as ShotMode[]).map(modeLine));
-  const versions = picker(desk, () => [...new Set([...VERSIONS, board().variants])].map(versionLine));
+  const versions = picker(desk, () => [...new Set([...VERSIONS, own ?? board().variants])].map(versionLine));
   const words = h('p', { class: 'muted prompt-sum', 'aria-live': 'polite' });
   const go = h('button', { type: 'button', class: 'btn big main prompt-go', onclick: ({ detail }: MouseEvent) => { if (detail < 2) send(); } });
   return {
     el: h('div', { class: 'prompt-foot' }, mode.el, versions.el, words, go),
-    update({ project, can }, ask, plan, { asked, busy, sent }) {
+    update({ project, can }, ask, plan, { asked, lacks, busy, sent }) {
       const writer = project?.writer === true;
       const { mode: now, variants } = board();
       const isMany = ask.kind === 'items';
+      own = ask.versions ?? null;
       mode.el.hidden = !isMany;
       mode.say('Cách tạo', MODES[now][0], writer);
-      versions.say(isMany ? 'Số bản mỗi món' : 'Số bản', `${variants} bản`, writer);
+      versions.say(isMany ? 'Số bản mỗi món' : 'Số bản', `${own ?? variants} bản`, writer);
       setText(words, asked ? plan.problem ?? (sent ? 'Đã yêu cầu rồi, ảnh sẽ về trên canvas' : sum(ask, plan)) : '');
-      // Nothing ticked yet is no trouble; something that cannot be drawn is.
-      words.classList.toggle('warn-text', asked && plan.problem !== null && plan.shots > 0);
+      // Nothing ticked or filled in yet is no trouble; something that cannot be drawn is.
+      words.classList.toggle('warn-text', asked && plan.problem !== null && plan.shots > 0 && !lacks);
       setText(go, busy ? 'Đang soạn' : sent ? 'Tạo thêm lần nữa' : can.askAgent ? 'Gửi vào chat' : 'Chép yêu cầu');
       go.setAttribute('aria-busy', String(busy));
       go.disabled = !writer || !asked || plan.problem !== null;

@@ -44,6 +44,20 @@ test('a picture that another window judged anew since stays as it is', async () 
   }
 });
 
+test('a picture that was given to another item and settled there in another window stays there', async () => {
+  const at = await open(rows());
+  const { store, disk } = at;
+  store.movePictures(['v1', 'v2'], 'i2');
+  await store.flush();
+  await judge(disk, 'i2', { v1: { state: 'picked', slot: 1 } });
+  store.undo();
+  assert.equal(states(at), 'v2 new, v3 new, w1 new, w2 new, v1 picked');
+  await store.flush();
+  await judge(disk, 'i2', { v1: { state: 'new', slot: null } });
+  store.redo();
+  assert.equal(states(at), 'v3 new, w1 new, w2 new, v1 new, v2 new');
+});
+
 test('of several pictures only those that nobody judged since are taken back, and the same when they are done again', async () => {
   const at = await open(rows());
   const { store, disk } = at;

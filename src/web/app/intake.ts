@@ -6,6 +6,7 @@ import { isGone, isSilent, RETRY } from './api.ts';
 import type { Disk } from './disk.ts';
 import type { Arrival, Edits } from './edits.ts';
 import { joined, newBatch, strangers, summary, type Batch } from './news.ts';
+import { onlyPart } from './onlypart.ts';
 import type { Saving } from './saving.ts';
 import { cause, sentence, type State } from './state.ts';
 
@@ -127,6 +128,7 @@ export function createIntake({ state, disk, saving, edits, api, pictures }: Part
     let taken: TakenIn;
     // Twice: a worker that broke down says nothing about the picture, and the next call gets a new one.
     try { taken = await split().catch(split); } catch (error) { return `Không đọc được ảnh vừa về. ${sentence(error)} ${IN_TRASH}`; }
+    if (shot.area) taken = await onlyPart({ state, api, pictures }, slug, shot, taken);
     const cells = shot.items.flatMap((itemId, cell) => {
       const found = taken.cuts[cell];
       return found ? [{ itemId, id: pictureId(request, shot, cell), ...found }] : [];

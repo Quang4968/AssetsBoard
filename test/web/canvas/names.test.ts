@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { Spot, VariantState } from '../../../src/shared/types.ts';
 import { shownOf } from '../../../src/web/canvas/shown.ts';
 import { board, item, request, shot, variant } from '../../core/sample.ts';
-import { act, js, middle, page, tile } from '../page.ts';
+import { act, js, middle, page, rectOf, tile } from '../page.ts';
 import { by, look, mouse, start } from './motions.ts';
 
 /** The pictures with a name, on a board with one item whose versions a, b, c... lie at these places. */
@@ -58,4 +58,16 @@ act('a picture that is carried to the left of its line gets the name when it is 
   await js('store.undo()');
   await page.sleep(50);
   assert.deepEqual(await named(), ['v3x0'], 'and back');
+});
+
+act('the "!" of a picture is whole, also while the words below its frame show', async () => {
+  await start();
+  await js(`store.setView({ chosen: ['v10x1'] })`);
+  await look(['v10x1'], 1);
+  const clip = await js<object>(`${rectOf(`${tile('v10x1')} .tile-doubt`)}.toJSON()`);
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } });
+  const [top, bottom] = await js<string[]>(`await (async () => { const picture = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob());
+    const g = new OffscreenCanvas(picture.width, picture.height).getContext('2d'); g.drawImage(picture, 0, 0);
+    return [2, picture.height - 3].map((down) => g.getImageData(picture.width / 2, down, 1, 1).data.join()); })()`);
+  assert.equal(bottom, top);
 });

@@ -7,7 +7,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { encodePng } from './png.mjs';
+import { decodePng, encodePng } from './png.mjs';
 
 /** See fake-agent.d.mts for the options. Returns the names of the files it wrote. */
 export async function answer(project, { slug, delay = 0, fail, source } = {}) {
@@ -22,7 +22,7 @@ export async function answer(project, { slug, delay = 0, fail, source } = {}) {
       if (delay) await new Promise((done) => { setTimeout(done, delay); });
       const reason = typeof fail === 'function' ? await fail(shot) : fail;
       const file = reason ? `${name}.error.txt` : shot.file;
-      const data = reason || await pictureFor(shot, source);
+      const data = reason || await pictureFor(shot, source, join(boards, board));
       await mkdir(inbox, { recursive: true });
       await writeFile(join(inbox, `${file}.tmp`), data);
       await rename(join(inbox, `${file}.tmp`), join(inbox, file));
@@ -42,11 +42,20 @@ async function waitingShots(requests) {
   return found.flatMap(({ shots }) => shots).filter(({ state }) => state === 'waiting');
 }
 
-async function pictureFor(shot, source) {
+async function pictureFor(shot, source, board) {
   const given = typeof source === 'function' ? await source(shot) : source;
-  if (typeof given !== 'string') return given ?? drawShot(shot);
+  if (typeof given !== 'string') return given ?? await redrawn(shot, board) ?? drawShot(shot);
   const path = (await stat(given)).isDirectory() ? join(given, shot.file) : given;
-  return existsSync(path) ? readFile(path) : drawShot(shot);
+  return existsSync(path) ? readFile(path) : await redrawn(shot, board) ?? drawShot(shot);
+}
+
+/** The picture a shot starts from with something new in its outlined part. Null when it asks for no part, or a file is not there. */
+async function redrawn(shot, board) {
+  if (!shot.area) return null;
+  const items = await Promise.all((await folder(join(board, 'items'))).map(async (name) => JSON.parse(await readFile(join(board, 'items', name), 'utf8'))));
+  const file = items.flatMap(({ variants }) => variants).find(({ id }) => id === shot.from)?.file;
+  const [original, inside] = [file, shot.area.replace(/\.png$/, '-trong.png')].map((name) => name && join(board, 'images', name));
+  return original && existsSync(original) && existsSync(inside) ? redraw(decodePng(await readFile(original)), decodePng(await readFile(inside)), shot) : null;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -107,6 +116,55 @@ export function drawShot({ file, items, columns, rows, width, height }) {
     }
   }
   return encodePng(pixels, width, height);
+}
+
+/**
+ * The way the image tool answers when only an outlined part was asked for: all of it is a little larger, bent, moved, and in colours that are off,
+ * and in the middle of the part stands a new thing.
+ */
+export function redraw(original, inside, { file, width, height }) {
+  const version = parseInt(/s(\d+)/.exec(file)?.[1] ?? '0', 10);
+  const scale = Math.min((0.8 * width) / original.width, (0.8 * height) / original.height) * 1.03;
+  const [left, top] = [(width - original.width * scale) / 2 + 17, (height - original.height * scale) / 2 - 11 + 5 * version];
+  const thing = middleOf(inside, original);
+  const colour = colourOf(330 - 70 * version);
+  const pixels = new Uint8Array(width * height * 4);
+  for (let y = 0, to = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, to += 4) {
+      const [u, v] = [(x + 0.5 - left) / scale + 1.2 * Math.sin(y / 90), (y + 0.5 - top) / scale + 1.2 * Math.sin(x / 70)];
+      const [red, green, blue, alpha] = pixelAt(original, u - 0.5, v - 0.5);
+      const cover = clamp((1 - Math.hypot(u - thing.x, v - thing.y) / thing.reach) * thing.reach * scale + 0.5);
+      const light = 1.15 - 0.3 * clamp(Math.hypot(u - thing.x + thing.reach / 3, v - thing.y + thing.reach / 3) / thing.reach);
+      const whole = cover + alpha * (1 - cover);
+      if (!whole) continue;
+      const old = [red * 1.05 + 4, green * 1.01 + 2, blue * 0.94];
+      for (let i = 0; i < 3; i++) pixels[to + i] = Math.min(255, (colour[i] * light * cover + old[i] * alpha * (1 - cover)) / whole);
+      pixels[to + 3] = Math.round(whole * 255);
+    }
+  }
+  return encodePng(pixels, width, height);
+}
+
+/** The middle of a part, and how far a thing in it may reach. The picture that shows the part can have room on all sides. */
+function middleOf(inside, original) {
+  let [count, x, y] = [0, 0, 0];
+  for (let i = 0; i < inside.width * inside.height; i++) if (inside.data[i * 4 + 3]) { count++; x += i % inside.width; y += Math.floor(i / inside.width); }
+  return { x: x / count - (inside.width - original.width) / 2, y: y / count - (inside.height - original.height) / 2, reach: Math.sqrt(count / Math.PI) * 0.6 };
+}
+
+/** Colour and alpha between four pixels; outside there is nothing. */
+function pixelAt({ data, width, height }, x, y) {
+  const sum = [0, 0, 0, 0];
+  for (const v of [Math.floor(y), Math.floor(y) + 1]) {
+    for (const u of [Math.floor(x), Math.floor(x) + 1]) {
+      if (u < 0 || v < 0 || u >= width || v >= height) continue;
+      const from = (v * width + u) * 4;
+      const share = (1 - Math.abs(x - u)) * (1 - Math.abs(y - v)) * (data[from + 3] / 255);
+      for (let i = 0; i < 3; i++) sum[i] += data[from + i] * share;
+      sum[3] += share;
+    }
+  }
+  return sum[3] ? [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3], sum[3]] : sum;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

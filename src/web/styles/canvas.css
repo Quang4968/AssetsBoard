@@ -11,10 +11,10 @@
 .world { --inv: 1; --cut: 1; transform-origin: 0 0; }
 
 /* What the pictures lie on, to see how they stand out. Not colours of the page, so they are the same in both themes. */
-.canvas[data-backdrop='white'] { --back: #ffffff; }
-.canvas[data-backdrop='grey'] { --back: #8c8c8c; }
-.canvas[data-backdrop='dark'] { --back: #17171a; }
-.canvas[data-backdrop='warm'] { --back: #c79f74; }
+[data-backdrop='white'] { --back: #ffffff; }
+[data-backdrop='grey'] { --back: #8c8c8c; }
+[data-backdrop='dark'] { --back: #17171a; }
+[data-backdrop='warm'] { --back: #c79f74; }
 
 /* Arrows */
 .arrows { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
@@ -51,7 +51,8 @@
 .tile-tick { top: -9px; right: -9px; background: var(--ok); }
 /* The tick: two sides of a box, turned. A sign of its own would cost a thousand frames two elements each. */
 .tile-tick::before { content: ''; width: 5.5px; height: 10px; margin-top: -3px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(42deg); }
-.tile-doubt { bottom: -9px; left: -9px; background: var(--warn); font-weight: 700; line-height: 20px; }
+/* Over the ground of the words below the frame. */
+.tile-doubt { bottom: -9px; left: -9px; z-index: 1; background: var(--warn); font-weight: 700; line-height: 20px; }
 
 /* Words around a frame keep their size on the screen and end where the frame ends. What has no room there falls onto a second line, which is cut off. */
 .tile-name { position: absolute; bottom: 100%; left: 0; display: flex; flex-wrap: wrap; column-gap: 4px; width: calc(100% / var(--cut) + 6px); height: 22px;

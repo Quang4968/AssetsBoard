@@ -157,6 +157,24 @@ const inLine = (tiles: Tile[]): Block => tiles.map(({ id, w, h, from }) => ({ id
 const AROUND: Spot[] = Array.from({ length: 41 }, (_, a) => Array.from({ length: 71 }, (_, b): Spot => [a, b - 30])).flat()
   .map(([a, b]): [Spot, number] => [[a * GAP, b * GAP], a * 1.7 + Math.abs(b) + (b < 0 ? 0.4 : 0)])
   .sort(([, a], [, b]) => a - b).map(([step]) => step);
+const STEPS = new Set(AROUND.map(String));
+
+/**
+ * Whether a picture still lies where the board itself found room for it, beside what it was drawn from or beside the others of its item: that
+ * is so many steps away. One that a person has moved does so only by chance.
+ */
+export function isAsFound(full: BoardFull, tiles: ReadonlyMap<Id, Tile>, tile: Tile): boolean {
+  const { item, variant, coming: awaited, from } = tile;
+  const request = awaited?.request ?? full.requests.find(({ id }) => id === variant!.requestId);
+  const shot = awaited?.shot ?? shotBehind(full, variant!);
+  // Those that were asked for together stand in line, all of them empty then.
+  const nth = request && shot ? request.shots.filter((one) => one.items.includes(item.id) && one.from === shot.from).indexOf(shot) : 0;
+  const line = Array.from({ length: nth + 1 }, (_, n) => ({ id: String(n), from: null, ...frameOf(null) }));
+  const [x, y] = flow([line], [0, 0], WIDE).get(String(nth))!;
+  const isBeside = (box: Box, gap: number) => STEPS.has(String([tile.x - x - box.x - box.w - gap, tile.y - y - box.y]));
+  const source = around(from.flatMap((id) => tiles.get(id) ?? []));
+  return (source !== null && isBeside(source, ARROW)) || [...tiles.values()].some((one) => one.item === item && one !== tile && isBeside(one, BESIDE));
+}
 /** Side of the squares that the frames are sorted into, so that only neighbours are compared. */
 const SQUARE = 256;
 

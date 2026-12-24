@@ -93,10 +93,10 @@ export function createMenus(root: HTMLElement): Menus {
       const gap = !(at instanceof HTMLElement) ? 0 : at.closest('.bar') ? BAR_DROP : DROP;
       const [above, below] = [box.top - room.top - gap - EDGE, room.bottom - box.bottom - gap - EDGE];
       const { offsetWidth: width, offsetHeight: height } = el;
-      // A point is no edge to stay clear of: there the menu only has to fit on the page.
+      // A point is no edge to stay clear of: there the menu only has to fit on the page. On a very low one it scrolls.
       const point = !(at instanceof HTMLElement);
       const goesUp = !point && (up ? above >= height || above > below : height > below && above > below);
-      if (!point) el.style.maxHeight = `${Math.floor(goesUp ? above : below)}px`;
+      el.style.maxHeight = `${Math.floor(point ? room.height - 2 * EDGE : goesUp ? above : below)}px`;
       const tall = el.offsetHeight;
       const top = point ? Math.min(box.top - (up ? tall : 0), room.bottom - tall - EDGE) : goesUp ? box.top - gap - tall : box.bottom + gap;
       el.style.left = `${Math.round(Math.max(EDGE, Math.min(box.left - room.left, room.width - width - EDGE)))}px`;

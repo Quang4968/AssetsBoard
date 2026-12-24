@@ -3,9 +3,14 @@ import type { Host, HostMessage, HostStart, PageMessage } from '../../shared/typ
 
 const KEPT = 'asset-board.start';
 const START = /[#&]ikame=([\w=-]+)/;
+/** ms. So often a page that is out of date looks whether it can load itself anew. */
+const LOOK = 1000;
+
+/** `waitFor`: tells whether somebody has something in hand that would be gone with the page. As long as that is so it is not loaded anew. */
+export interface OwnHost extends Host { waitFor(isInHand: () => boolean): void }
 
 /** Reads and removes the start data in the address, then listens to the window that holds the page. */
-export function connectHost(): Host {
+export function connectHost(): OwnHost {
   const framed = window.parent !== window;
   const start = readStart();
   const listeners = new Set<(message: HostMessage) => void>();
@@ -38,6 +43,8 @@ export function connectHost(): Host {
   // What is not saved yet goes first: otherwise the browser asks whether to leave, or stays without a word.
   let [unsaved, isLeaving] = [false, false];
   const leave = () => { if (isLeaving && !unsaved) location.reload(); };
+  let inHand = () => false;
+  const renew = () => { if (unsaved || inHand()) setTimeout(renew, LOOK); else location.reload(); };
   window.addEventListener('hashchange', () => {
     const next = START.exec(location.hash);
     if (!next) return;
@@ -56,7 +63,8 @@ export function connectHost(): Host {
       if (message.type === 'ready') send(message, '*'); else if (home) send(message, home); else untold = message;
     },
     listen(on) { listeners.add(on); return () => { listeners.delete(on); }; },
-    renew() { isLeaving = true; leave(); },
+    renew,
+    waitFor(isInHand) { inHand = isInHand; },
   };
 }
 

@@ -214,6 +214,19 @@ act('X and Delete on a frame that waits say how to give it up, a picture beside 
   assert.deepEqual([await stateOf('v3x0'), await texts()], ['rejected', ['Đã bỏ 1 ảnh khỏi canvas.']]);
 });
 
+act('E and C are for one picture: with two of them chosen the person hears so', async () => {
+  await choose('v0x0', 'v3x0');
+  await page.key('e');
+  await page.key('c');
+  assert.deepEqual(await js('store.get().notices.map((one) => one.text)'), [
+    'Mỗi lần chỉ sửa được một ảnh. Chọn một ảnh rồi nhấn E.', 'Mỗi lần chỉ cắt được một ảnh. Chọn một ảnh rồi nhấn C.',
+  ]);
+  assert.deepEqual([await js(`document.querySelector('dialog.edit') === null && !desk.crop.isOn()`), await chosen()], [true, ['v0x0', 'v3x0']]);
+  await choose();
+  await page.key('e');
+  assert.equal(await js('store.get().notices.length'), 2, 'nothing is chosen, nothing is meant');
+});
+
 act('the canvas has a frame for whoever comes to it with Tab while nothing is chosen, never for a mouse', async () => {
   const frame = () => js<string>(`getComputedStyle(document.querySelector('.canvas')).outlineStyle`);
   const isOnCanvas = () => js<boolean>(`document.activeElement.matches('.canvas')`);

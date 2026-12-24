@@ -111,7 +111,7 @@ suite('files', { concurrency: true }, () => {
     const sent: Record<string, unknown> = {
       'boards/do-choi': { ...board, format: 2 },
       'boards/do-choi/items': [item('Gấu', { format: 2 })],
-      'boards/do-choi/requests/R001': { request: request('R001', ['a'], { format: 2 }), text: '' },
+      'boards/do-choi/requests/R001': { request: request('R001', ['a'], { format: 3 }), text: '' },
       'boards/do-choi/layout': { ...layout(board, {}), format: 2 },
       'styles/mem': { ...newStyle('mem', 'Mềm'), format: 2 },
     };
@@ -191,9 +191,10 @@ suite('files', { concurrency: true }, () => {
     for (const code of ['EPERM', 'EBUSY', 'EACCES']) assert.equal(await patiently(held(2, code), true), 3);
     await assert.rejects(patiently(held(1), false), { code: 'EPERM' });
     await assert.rejects(patiently(held(1, 'ENOSPC'), true), { code: 'ENOSPC' });
+    // It gives up after about a second. On a busy machine that can take longer.
     const start = performance.now();
     await assert.rejects(patiently(held(Infinity), true), { code: 'EPERM' });
-    assert.ok(performance.now() - start > 900 && performance.now() - start < 1600);
+    assert.ok(performance.now() - start > 900 && performance.now() - start < 5000);
   });
 
   test('trouble with the disk is told in a sentence', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {

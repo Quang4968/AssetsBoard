@@ -14,5 +14,8 @@ export interface AnswerOptions {
 export function answer(project: string, options?: AnswerOptions): Promise<string[]>;
 /** The PNG that `answer` draws: one shape per item in its cell, on transparency. */
 export function drawShot(shot: Pick<Shot, 'file' | 'items' | 'columns' | 'rows' | 'width' | 'height'>): Buffer;
+/** What `answer` draws when only an outlined part was asked for: the original a little larger, moved and in other colours, with a new thing in the part. */
+export function redraw(original: Picture, inside: Picture, shot: Pick<Shot, 'file' | 'width' | 'height'>): Buffer;
+interface Picture { data: Uint8Array | Uint8ClampedArray; width: number; height: number }
 /** Shape and main colour (red, green, blue) of an item, the same in each of its pictures. */
 export function lookOf(itemId: string): { shape: number; colour: [number, number, number] };

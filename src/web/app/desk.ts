@@ -1,6 +1,6 @@
 /** What the parts of the page can ask of each other: canvas, box, cards and bars. Each puts itself in when it is mounted. */
 import type { Arrangement } from '../../core/arrange.ts';
-import type { Ask, Id, Spot, Store } from '../../shared/types.ts';
+import type { Ask, Id, Pixels, Spot, Store } from '../../shared/types.ts';
 import { createActions } from './actions.ts';
 import { createMenus, type Menus } from './menu.ts';
 
@@ -33,11 +33,25 @@ export interface CanvasView {
   focus(): void;
 }
 
+/** The frame around the part of a picture that shall be cut out. While it is there, nothing else on the page listens to the keyboard. */
+export interface CropView {
+  start(picture: Id): void;
+  isOn(): boolean;
+  /** As if it had never begun. */
+  leave(): void;
+  /** Stands in place of the box at the bottom while the frame is there. */
+  readonly bar: HTMLElement;
+}
+
 /** The box at the bottom that says what shall be drawn. */
 export interface PromptView {
   isOpen(): boolean;
-  /** Opens it with the keyboard in the text. `text` takes the place of what stands there. */
+  /** It is open, or there are words in it that were not sent. The sentence of a batch is saved with the board. */
+  isInUse(): boolean;
+  /** Opens it with the keyboard in the text. `text` takes the place of what stands there; pictures it names stand in it as `@[id]`. */
   open(text?: string): void;
+  /** Opens it for the one chosen picture, of which only the outlined part shall be drawn anew. `file`: see Ask.area. */
+  openFor(area: { picture: Id; file: string }): void;
   fold(): void;
   /** Opens it with the table of items: of these, or of those that have no picture yet. */
   many(items?: Id[]): void;
@@ -57,14 +71,24 @@ export interface Actions {
   words(picture: Id): void;
   /** Makes these pictures reference pictures of the board's style. */
   asModel(pictures: Id[]): Promise<void>;
+  /** Opens the window where this picture is touched up by hand. `ready`: with the lasso in hand, to outline the part that shall be drawn anew. */
+  edit(picture: Id, ready?: 'area'): void;
+  /** Cuts a part out of this picture, right on the canvas. */
+  crop(picture: Id): void;
+  /** Lays two pictures over each other: these two, or the only one and the picture it was drawn from. */
+  compare(pictures: Id[]): void;
+  /** Saves these pictures as files and says where. */
+  savePngs(pictures: Id[]): Promise<void>;
+  /** The same for a picture that is on no board, see Store.saveFile. It fails with a sentence. */
+  saveFile(slug: string, name: string, picture: Pixels): Promise<void>;
   /** Gives these pictures to an item. Without `to` it asks which one. */
   give(pictures: Id[], to?: Id): void;
   /** All pictures that arrows tie to this one, itself among them. */
   family(picture: Id): Id[];
   /** Files a person brings, put down at a point of the canvas, or onto a picture: then they go to its item. */
   bring(files: File[], at: Spot, onto?: Id): Promise<void>;
-  /** Makes the request and hands its line to the chat or the clipboard. False when nothing came of it; the person knows why. */
-  ask(ask: Ask): Promise<boolean>;
+  /** Makes the request and hands its line to the chat or the clipboard. False when nothing came of it; the person knows why. `stands`: the request is there. */
+  ask(ask: Ask, stands?: (request: Id) => void): Promise<boolean>;
   /** Hands these open requests over in one line. */
   askAgain(requests: Id[]): Promise<void>;
   /** Takes an item off the board. */
@@ -81,15 +105,19 @@ export interface Desk {
   readonly act: Actions;
   canvas: CanvasView;
   prompt: PromptView;
+  crop: CropView;
   room(): Room;
 }
+
+/** Somebody has something in hand that is in no file and would be gone with the page: words, a frame, or whatever is done in an open window. */
+export const isInHand = ({ root, prompt, crop }: Desk): boolean => prompt.isInUse() || crop.isOn() || root.querySelector('dialog[open]') !== null;
 
 export function createDesk(root: HTMLElement, store: Store): Desk {
   const absent = (part: string) => new Proxy({}, { get() { throw new Error(`the ${part} is not mounted yet`); } });
   let last: Room = 'wide';
   const desk: Desk = {
     store, root, menus: createMenus(root),
-    canvas: absent('canvas') as CanvasView, prompt: absent('box') as PromptView,
+    canvas: absent('canvas') as CanvasView, prompt: absent('box') as PromptView, crop: absent('crop frame') as CropView,
     get act() { return act; },
     room() {
       const { clientWidth: width } = root;

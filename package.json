@@ -9,7 +9,7 @@
     "build": "node build.mjs",
     "check": "node check.mjs",
     "test": "node --test --test-timeout=120000 \"test/**/*.test.ts\"",
-    "flow": "node build.mjs --dev && node dev/flow.mjs && node dev/flow-more.mjs && node dev/flow-windows.mjs",
+    "flow": "node build.mjs --dev && node dev/flow.mjs && node dev/flow-more.mjs && node dev/flow-windows.mjs && node dev/flow-hand.mjs",
     "dev": "node build.mjs --dev && node dev/shell.mjs"
   }
 }

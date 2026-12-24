@@ -2,77 +2,80 @@
 import { isShown } from '../../core/board.ts';
 import { DEFAULT_TEMPLATE } from '../../core/defaults.ts';
 import { hasMark } from '../../core/prompt.ts';
-import type { AppState, Ask, BoardFull, Id } from '../../shared/types.ts';
+import { unfilled } from '../../core/words.ts';
+import type { AppState, Ask, Id } from '../../shared/types.ts';
 import { h } from '../app/dom.ts';
 import type { Desk, PromptView } from '../app/desk.ts';
 import type { Panel } from './kit.ts';
 import { manyTable } from './many.ts';
-import { markField } from './marks.ts';
+import { mentionList } from './mentions.ts';
 import { footRow } from './promptfoot.ts';
 import { listenToPrompt } from './prompthands.ts';
 import { promptLine } from './promptline.ts';
 import { foundIn, type Found } from './promptpictures.ts';
+import { createAskedFor } from './promptsent.ts';
+import { promptText } from './prompttext.ts';
 import { topRow } from './prompttop.ts';
 import { example } from './promptwords.ts';
-
-/** What is being asked for: the words, and the requests that were there before it. */
-interface Work { ask: Ask; text: string; before: Set<Id> }
+import { valuesCard } from './values.ts';
 
 /** The keyboard is on the screen and covers half of it. It comes when the person taps the text. */
 const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches;
 const idsOf = (found: Found[]): Id[] => found.map(({ variant }) => variant.id);
 
+/** Of this picture only the outlined part is drawn anew. */
+type Outline = { picture: Id; file: string } | null;
+
 export function promptBox(desk: Desk): Panel & PromptView {
-  const { store, act } = desk;
+  const { store } = desk;
   let isOpen = false;
-  /** The request that asked for what stands in the field, word for word. */
-  let sent: Id | null = null;
-  /** Taken back it is as if nobody had asked. */
-  const isSent = () => sent !== null && !store.get().open?.requests.some(({ id, shots }) => id === sent && shots.every(({ state }) => state === 'cancelled'));
   let together = false;
-  let busy = false;
-  let work: Work | null = null;
+  /** Lines of the card with the values. */
+  let lines = 0;
+  /** So many versions of each value. It holds while a mark of the person's own is in the text, in place of the number of the board. */
+  let versions = 1;
+  /** The part the words are about. It goes where they go, and once they were sent and put away it has had its day as well. */
+  let area: Outline = null;
   let seen = { slug: '', chosen: '' };
   /** The pictures the words are about. When all of them are gone, e.g. in another window, the words wait for others and make no new item. */
   let about: Id[] = [];
-  /** Words that were typed for boards which are not open now, and never sent. With each the sentence its board had before, see `stood`. */
-  const kept = new Map<string, [words: string, stood: string | null]>();
+  /** Words that were typed for boards which are not open now, and never sent. With each the sentence its board had before. */
+  const kept = new Map<string, [words: string, stood: string | null, part: Outline]>();
   /** The same when the list of items took their place. They are back when it is sent or put away. */
-  let aside = '';
+  let aside: [words: string, part: Outline] | null = null;
 
-  /** The board's own sentence as it was before another one was begun here. Null when none was. */
-  let stood: string | null = null;
-  const typed = () => {
-    sent = null;
-    if (!text().trim()) about = [];
-    const board = store.get().open?.board;
-    // With a mark in it the text speaks of every item: it is the board's own sentence.
-    if (board && hasMark(text())) { stood ??= board.template; store.setBoard({ template: text() }); }
-    // The new one was given up: the board keeps the one it had.
-    else if (stood !== null) { store.setBoard({ template: stood }); stood = null; }
-    draw();
-  };
-  const field = markField({ id: 'prompt-text', marks: /(<[^<>]*>)/, known: hasMark, oninput: typed });
-  field.input.setAttribute('aria-label', 'Mô tả ảnh cần vẽ');
-  const text = () => field.input.value;
-  const isBatch = () => hasMark(text());
-  const put = (words: string) => { field.put(words); sent = stood = null; about = []; };
-  const back = () => { put(aside); aside = ''; };
+  const text = promptText(store, (adds) => { asked.touch(); if (text.isEmpty()) about = []; draw(adds); }, () => asked.needsSentence());
+  const { field, isBatch } = text;
+  const put = (words: string, stood: string | null = null, part: Outline = null) => { asked.begin(); text.put(words, stood); versions = 1; about = []; area = part; };
+  const back = () => { const [words, part] = aside ?? ['', null]; aside = null; put(words, null, part); };
 
+  /** The person set something beside the text. */
+  const changed = () => { asked.touch(); draw(); };
   const line = promptLine(desk, () => unfold(), () => many());
-  const top = topRow(desk, { fold: () => fold(), join(on) { together = on; draw(); } });
-  const table = manyTable(desk, () => draw());
-  const foot = footRow(desk, () => void send());
-  const full = h('div', { class: 'prompt-full', hidden: true }, top.el, field.el, table.el, foot.el);
+  const top = topRow(desk, { fold: () => fold(), join(on) { together = on; changed(); }, whole() { area = null; changed(); } });
+  const table = manyTable(desk, changed);
+  const card = valuesCard(changed, () => field.input.focus());
+  const foot = footRow(desk, { send: () => send(), repeat(count) { versions = count; changed(); } });
+  const full = h('div', { class: 'prompt-full', hidden: true }, top.el, field.el, card.el, table.el, foot.el);
   const el = h('section', { class: 'prompt', 'aria-label': 'Mô tả ảnh cần vẽ' }, line.el, full);
+  const mentions = mentionList(desk, el, field, text.names);
+  const asked = createAskedFor(desk, { made, ended() { text.share(); draw(); } });
 
   function askNow(state: AppState): Ask {
-    if (isBatch()) return { kind: 'items', items: table.ticked() };
+    const own = text.own();
+    const more = own.length ? { values: valuesOf(own), versions } : {};
+    if (isBatch()) return { kind: 'items', items: table.ticked(), ...more };
     const pictures = idsOf(foundIn(state));
-    return pictures.length || about.length ? { kind: 'again', pictures, wish: text(), together: together && pictures.length > 1 } : { kind: 'new', text: text() };
+    if (!pictures.length && !about.length) return { kind: 'new', text: text.words(), ...more };
+    return { kind: 'again', pictures, wish: text.words(), together: together && pictures.length > 1, area: areaOf(pictures), ...more };
   }
+  /** A value may name a picture with an `@`, like the text itself. */
+  const valuesOf = (marks: string[]) => Object.fromEntries(Object.entries(card.of(marks)).map(([mark, values]) => [mark, values.map(text.names.stored)]));
+  /** Another picture was chosen since: then it is about the whole of that one. */
+  const areaOf = ([picture, ...others]: Id[]) => (area && picture === area.picture && !others.length ? area.file : null);
 
-  function draw(): void {
+  /** `isWritten`: a hand wrote something just now. Only that may open the list of names. */
+  function draw(isWritten = false): void {
     const state = store.get();
     const { open, project } = state;
     const held = el.contains(document.activeElement);
@@ -84,26 +87,35 @@ export function promptBox(desk: Desk): Panel & PromptView {
     // A batch is drawn from the words alone.
     const found = batch ? [] : foundIn(state);
     if (batch || found.length) about = idsOf(found);
-    if (!isOpen) { line.update(text(), found); return; }
+    if (!isOpen) { line.update(field.input.value, found); return; }
     const { input } = field;
-    const hint = example(found.length, together);
+    const part = areaOf(idsOf(found));
+    const hint = example(found.length, together, part !== null);
     if (input.placeholder !== hint) input.placeholder = hint;
     input.readOnly = !project.writer;
     table.el.hidden = !batch;
     if (batch) table.update(open, project.writer);
-    top.update(state, found, together);
+    const own = text.own();
+    if (!own.length) versions = 1;
+    card.el.hidden = !own.length;
+    // The box gets taller, and what the words are about shall not lie under it.
+    if (own.length > lines && about.length) desk.canvas.reveal(about);
+    lines = own.length;
+    card.update(own, project.writer);
     const ask = askNow(state);
-    const plan = store.planRequest(ask);
-    const request = open.requests.find(({ id }) => id === sent);
-    // Drawn in another way it is another request.
-    if (request && plan.shots && (request.styleId !== open.board.styleId || request.shots.length !== plan.shots)) sent = null;
+    asked.note(ask, text.words());
+    top.update(state, found, together, part, ask, text.words());
     // An empty table says itself what to do.
-    foot.update(state, ask, plan, { asked: Boolean(text().trim()) && !(batch && table.isEmpty()), busy, sent: isSent() });
+    const says = !text.isEmpty() && !(batch && table.isEmpty());
+    const lacks = unfilled(text.words(), ask.values).length > 0;
+    foot.update(state, ask, store.planRequest(ask), { asked: says, lacks, busy: asked.isUnderWay(), sent: asked.isSent() });
     // The line or button that had the keyboard is gone.
     if (held && !el.contains(document.activeElement)) input.focus({ preventScroll: true });
+    mentions.follow(isWritten);
   }
 
   function unfold(types = true): void {
+    desk.crop.leave();
     isOpen = true;
     draw();
     if (types) field.input.focus();
@@ -121,7 +133,8 @@ export function promptBox(desk: Desk): Panel & PromptView {
     const held = el.contains(document.activeElement);
     isOpen = false;
     about = [];
-    if (isSent() || (aside && (isBatch() || !text().trim()))) back();
+    mentions.close();
+    if (asked.isSent() || (aside && (isBatch() || text.isEmpty()))) back();
     draw();
     if (held) desk.canvas.focus();
   }
@@ -131,26 +144,23 @@ export function promptBox(desk: Desk): Panel & PromptView {
     const [slug, chosen] = [open?.slug ?? '', view.chosen.join()];
     if (slug !== seen.slug) {
       fold();
-      if (text().trim() && !isSent()) kept.set(seen.slug, [text(), stood]);
+      if ((!text.isEmpty() || area) && !asked.isSent()) kept.set(seen.slug, [text.words(), text.stood(), area]);
       seen.slug = slug;
-      const [words, before] = kept.get(slug) ?? ['', null];
-      put(words);
-      stood = before;
-      aside = '';
+      if (open) text.names.follow(open);
+      const [words, stood, part] = kept.get(slug) ?? ['', null, null];
+      put(words, stood, part);
+      aside = null;
       kept.delete(slug);
       if (open) table.start(open);
-    }
+    } else if (open) text.follow(open);
     if (chosen === seen.chosen) return;
     seen.chosen = chosen;
     const left = about.filter((id) => open?.items.some(({ variants }) => variants.some((one) => one.id === id && isShown(one, view.rejected))));
     // Nobody chose anything: what is missing was taken away, e.g. in another window.
     const isTaken = isOpen && about.length > 0 && left.join() === chosen;
     if (!isTaken) { about = []; together = false; }
-    if ((isSent() && !isTaken) || !text().trim()) fold();
+    if ((asked.isSent() && !isTaken) || text.isEmpty()) fold();
   }
-
-  /** The board's own sentence is the one that stands here. */
-  function share(): void { if (isBatch() && store.get().project?.writer) store.setBoard({ template: text() }); }
 
   function many(items?: Id[]): void {
     const state = store.get();
@@ -158,66 +168,60 @@ export function promptBox(desk: Desk): Panel & PromptView {
     follow(state);
     table.start(state.open, items);
     const { template } = state.open.board;
-    if (text().trim() && !isSent() && !isBatch()) aside = text();
+    if ((!text.isEmpty() || area) && !asked.isSent() && !isBatch()) aside = [text.words(), area];
     put(hasMark(template) ? template : DEFAULT_TEMPLATE);
-    share();
+    text.share();
     unfold(!isTouch());
     table.show();
   }
 
-  async function send(): Promise<void> {
+  function send(): void {
     const { open, project } = store.get();
-    if (busy || !open || !project?.writer) return;
-    share();
-    const ask = askNow(store.get());
-    if (!text().trim() || store.planRequest(ask).problem) return;
-    busy = true;
-    work = { ask, text: text(), before: new Set(open.requests.map(({ id }) => id)) };
+    if (!open || !project?.writer) return;
+    text.share();
     draw();
-    try { await act.ask(ask); } finally { busy = false; work = null; draw(); }
+    if (!text.isEmpty() && !asked.isUnderWay() && !store.planRequest(askNow(store.get())).problem) asked.send();
+    draw();
   }
 
-  const madeOf = ({ requests, elsewhere }: BoardFull, { before }: Work) => requests.find(({ id }) => !before.has(id) && !elsewhere.includes(id))?.id;
-  /** The request stands, also when its line cannot be handed over: asked for once more, everything would be drawn twice. Words typed meanwhile stay. */
-  function made({ ask, text: asked }: Work, open: BoardFull, request: Id): void {
-    work = null;
-    if (aside === asked) aside = '';
-    if (text() !== asked) return;
-    if (ask.kind === 'again') {
-      const isAboutThem = idsOf(foundIn(store.get())).join() === ask.pictures.join();
-      if (isOpen && isAboutThem) sent = request; else back();
-      return;
-    }
-    back();
-    table.start(open);
+  /**
+   * The request stands, also when its line cannot be handed over: asked for once more, everything would be drawn twice. What was typed or set
+   * meanwhile stays.
+   */
+  function made(ask: Ask, words: string, isLast: boolean): void {
+    text.share();
+    if (aside?.[0] === words) aside = null;
+    if (!isLast) return;
+    const isAboutThem = ask.kind === 'again' && isOpen && idsOf(foundIn(store.get())).join() === ask.pictures.join();
+    if (!isAboutThem) back();
+    if (ask.kind === 'again') return;
+    table.start(store.get().open!);
     fold();
   }
 
-  const takesCells = () => !field.input.readOnly && (isBatch() || !text().trim());
-  listenToPrompt(desk, { el, input: field.input, isOpen: () => isOpen, fold, send: () => { if (!isSent()) void send(); }, isSent, takesCells });
+  const takesCells = () => !field.input.readOnly && (isBatch() || text.isEmpty());
+  /** What was asked for is not asked for twice by a key. A mark without a value gets it first. */
+  const enter = () => { if (!asked.isSent() && !card.askFor(text.own())) send(); };
+  listenToPrompt(desk, { el, input: field.input, isOpen: () => isOpen, fold, send: enter, isFresh: asked.isFresh, takesCells });
 
   return {
-    el, fold, many, isOpen: () => isOpen,
+    el, fold, many, isOpen: () => isOpen, isInUse: () => isOpen || !(text.isEmpty() || isBatch() || asked.isSent()),
+    openFor(next) {
+      store.setView({ chosen: [next.picture] });
+      this.open();
+      // Words that were typed before the part was outlined are about it now.
+      area = next;
+      draw();
+    },
     open(next) {
       const state = store.get();
       if (!state.open) return;
       follow(state);
       // Whoever wants something of these pictures does not want the list that stands here.
-      if (next !== undefined || isSent() || (isBatch() && foundIn(state).length)) put(next ?? '');
-      share();
+      if (next !== undefined || asked.isSent() || (isBatch() && foundIn(state).length)) put(next ?? '');
+      text.share();
       unfold();
     },
-    update(state) {
-      const { open } = state;
-      follow(state);
-      const request = work && open && madeOf(open, work);
-      if (request) made(work!, open!, request);
-      if (open && isBatch() && hasMark(open.board.template)) {
-        // Changed in another window. It stands from now on, and is shown when nobody is typing here.
-        if (open.board.template !== text()) stood = null;
-        field.set(open.board.template);
-      }
-      draw();
-    },
+    update(state) { follow(state); draw(); },
   };
 }

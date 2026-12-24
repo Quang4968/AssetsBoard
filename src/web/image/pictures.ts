@@ -33,5 +33,8 @@ export function createPictures(): Pictures {
       worker.postMessage({ id: last, name, args } satisfies Call);
     }) as ReturnType<Pictures[K]>;
 
-  return { takeIn: ask('takeIn'), normalise: ask('normalise'), exportPicture: ask('exportPicture'), overview: ask('overview') };
+  return {
+    takeIn: ask('takeIn'), normalise: ask('normalise'), open: ask('open'), cut: ask('cut'), finish: ask('finish'), graft: ask('graft'),
+    exportPicture: ask('exportPicture'), overview: ask('overview'),
+  };
 }

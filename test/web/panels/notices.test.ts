@@ -1,7 +1,8 @@
-/** Notices that offer to take something back, and where notices lie on a small window. */
+/** What notices offer: to take something back, to open a folder. And where they lie on a small window. */
 import assert from 'node:assert/strict';
+import { click, tile } from '../page.ts';
 import { elsewhere } from './elsewhere.ts';
-import { act, isShown, js, open, press, see, words } from './page.ts';
+import { act, isShown, js, open, page, press, see, words } from './page.ts';
 
 const LOST = 'Việc đó vừa được đổi ở cửa sổ khác nên không còn gì để hoàn tác.';
 const items = () => js<number>('store.get().open.items.length');
@@ -26,7 +27,7 @@ act('whatever was added is taken back from the notice that tells of it', async (
 
   await bring('v1x0');
   await js('await bringing');
-  assert.deepEqual([await words('.notice'), await pictures('i1')], [['Đã thêm 1 ảnh vào “Lọ thuỷ tinh”. Hoàn tác'], 3]);
+  assert.deepEqual([await words('.notice'), await pictures('i1')], [['Đã thêm 1 ảnh vào “Lọ thuỷ tinh”. Ảnh đang chốt vẫn như cũ. Hoàn tác'], 3]);
   await press('Hoàn tác', '.notice');
   assert.deepEqual([await words('.notice'), await pictures('i1')], [[], 2]);
 
@@ -64,7 +65,7 @@ act('while a picture is on its way a notice still takes back what it speaks of, 
   await press('Hoàn tác', '.notice');
   assert.deepEqual([await items(), await js(`store.get().open.items[5].name`)], [18, 'Giày vải']);
   await js('arrive(); await bringing');
-  assert.deepEqual([await items(), await pictures('i1'), await words('.notice')], [18, 3, ['Đã thêm 1 ảnh vào “Lọ thuỷ tinh”. Hoàn tác']]);
+  assert.deepEqual([await items(), await pictures('i1'), await words('.notice')], [18, 3, ['Đã thêm 1 ảnh vào “Lọ thuỷ tinh”. Ảnh đang chốt vẫn như cũ. Hoàn tác']]);
 });
 
 act('of two things only the last one offers to be taken back, the other one stays as it is', async () => {
@@ -118,4 +119,52 @@ act('on a small window a card lies over what was told before it, and what is tol
   await js(`store.setView({ right: null })`);
   await js(`store.setView({ right: 'export' })`);
   assert.equal(await isUnder(), false, 'opened anew, the card lies over all of them');
+});
+
+act('a notice lies over the open box and never under it, also one that a card was opened over', async () => {
+  await open('', 560, 420);
+  await js(`store.notify('error', 'Chưa lưu được các thay đổi.')`);
+  await js(`store.setView({ left: 'items' })`);
+  await see(isShown('.items-card'), 'the card');
+  await js('desk.prompt.open()');
+  await page.type(Array.from({ length: 8 }, (_, n) => `dòng ${n + 1}`).join('\n'));
+  const [box, notice] = await js<{ top: number; bottom: number }[]>(`['.prompt', '.notice'].map((at) => document.querySelector(at).getBoundingClientRect().toJSON())`);
+  assert.ok(box!.top < notice!.bottom, 'there is no room for both');
+  assert.equal(await isReached('Đóng thông báo'), true);
+  await press('Đóng thông báo', '.notice');
+  assert.deepEqual(await words('.notice'), []);
+});
+
+act('saved as a file, a picture is found with one press: its folder opens', async () => {
+  await open();
+  await click(tile('v0x1'), { button: 'right' });
+  await press('Lưu PNG', '.menu');
+  await see(isShown('.notice'), 'the notice');
+  assert.deepEqual([await words('.notice'), await js('[...disk.singles.keys()]')], [['Đã lưu gau-bong-2.png. Mở thư mục'], ['asset-board/png/do-choi/gau-bong-2.png']]);
+  await press('Mở thư mục', '.notice');
+  assert.equal(await js('disk.log.at(-1)'), 'openFolder asset-board/png/do-choi');
+});
+
+act('where nothing can open a folder the notice says where the files are, and gives the path to copy', async () => {
+  await open();
+  await js(`store.get().project.opens = false; void desk.act.savePngs(['v0x0', 'v0x1'])`);
+  await see(isShown('.notice'), 'the notice');
+  const path = '/du-an/game/asset-board/png/do-choi';
+  assert.deepEqual(await words('.notice'), [`Đã lưu gau-bong-1.png và gau-bong-2.png vào asset-board/png/do-choi. ${path} Chép đường dẫn`]);
+  await press('Chép đường dẫn', '.notice');
+  assert.deepEqual([await js('copied'), await words('.notice button')], [[path], ['Đã chép']]);
+  // The clipboard takes nothing: the path is taken by hand.
+  await js(`navigator.clipboard.writeText = async () => { throw new Error('no'); }; document.execCommand = () => false; void desk.act.savePngs(['v0x0'])`);
+  await press('Chép đường dẫn', '.notice:last-child');
+  assert.deepEqual(await words('.notice:last-child button'), ['Bấm vào đường dẫn rồi chép']);
+  await page.click('.notice:last-child .to-copy');
+  assert.equal(await js('String(getSelection())'), path);
+});
+
+act('a notice has two buttons at most, whatever it offers', async () => {
+  await open();
+  const all = `{ undoes: true, folder: 'asset-board/png/do-choi' }`;
+  await js(`await desk.act.ask({ kind: 'items', items: ['i14'] }); store.notify('done', 'Xong', ${all}); store.notify('error', 'Lỗi', ${all}); store.notify('done', 'Đã chép', { offersAll: true, ...${all} })`);
+  const buttons = () => js<string[][]>(`[...document.querySelectorAll('.notice')].map((one) => [...one.querySelectorAll('button')].filter((button) => button.checkVisibility()).map((button) => button.innerText || button.title))`);
+  assert.deepEqual(await buttons(), [['Hoàn tác', 'Mở thư mục'], ['Hoàn tác', 'Đóng thông báo'], ['Chép cả 2 yêu cầu', 'Đóng thông báo']]);
 });

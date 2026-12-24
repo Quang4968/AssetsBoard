@@ -10,7 +10,8 @@ const END = 20;
 /** A card needs so much to show a row or two of its own, and begins so far below what is above it. */
 const [LEAST, BELOW] = [240, 10];
 
-export interface Parts { top: HTMLElement; strips: HTMLElement; left: HTMLElement; right: HTMLElement; bottom: HTMLElement }
+/** `bottom`: the box, and what can stand in its place. One of them shows at a time. */
+export interface Parts { top: HTMLElement; strips: HTMLElement; left: HTMLElement; right: HTMLElement; bottom: HTMLElement[] }
 export interface Rooms { update(state: Pick<AppState, 'view'>): void }
 
 /** Only when it is another length: for each the page is laid out again. */
@@ -51,7 +52,7 @@ export function createRooms(desk: Desk, layer: HTMLElement, { top, strips, left,
     // The strips stand between the cards, or as wide as the window: a small one has the cards below them.
     const all = Math.max(bars, under(strips));
     put(root, '--inset-top', all + GAP);
-    const box = shown(bottom);
+    const box = bottom.map(shown).find(Boolean);
     const taken = box ? page.bottom - box.top : 0;
     put(root, '--inset-bottom', taken + GAP);
     // In the middle of the page, or as far aside as it takes to stand clear of a card, where there is room for both.
@@ -93,7 +94,7 @@ export function createRooms(desk: Desk, layer: HTMLElement, { top, strips, left,
 
   // Not the cards themselves: they are as wide as ever, and how tall they are is decided here.
   const watcher = new ResizeObserver(look);
-  for (const el of [root, top, strips, bottom]) watcher.observe(el);
+  for (const el of [root, top, strips, ...bottom]) watcher.observe(el);
   measure();
   return {
     update({ view }) {

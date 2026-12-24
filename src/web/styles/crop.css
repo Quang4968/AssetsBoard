@@ -1,0 +1,40 @@
+/* Cutting a part out of a picture on the canvas, see canvas/crop.ts. The layer is measured in px of the page. White and black, not colours of the
+   page: the frame has to be seen on any picture. --reach: so far around a line a hand takes hold of it. */
+.crop { --reach: 12px; position: absolute; z-index: 1; inset: 0; }
+@media (pointer: coarse) { .crop { --reach: 20px; } }
+.crop button { padding: 0; border: 0; background: none; }
+.crop-paper { position: absolute; overflow: clip; background: var(--back, var(--tile)); }
+.crop-paper > img { display: block; width: 100%; height: 100%; }
+.crop-paper > div { position: absolute; box-shadow: 0 0 0 100vmax #0009; }
+.crop-frame { position: absolute; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px #0006; container-type: size; }
+.crop-frame:focus-visible { outline-offset: 4px; }
+/* Thirds, while a hand is at it */
+.crop-frame::before, .crop-frame::after { position: absolute; border: 0 solid #ffffffb3; content: ''; visibility: hidden; }
+.crop-frame::before { inset: 0 calc(100% / 3); border-width: 0 1px; box-shadow: 1px 0 #0004, -1px 0 #0004; }
+.crop-frame::after { inset: calc(100% / 3) 0; border-width: 1px 0; box-shadow: 0 1px #0004, 0 -1px #0004; }
+.crop.held > .crop-frame::before, .crop.held > .crop-frame::after { visibility: visible; }
+/* The squares to see stand right on the corners and sides. On a side that is too short for three of them only the corners have one. */
+.crop-marks { position: absolute; inset: -5px; display: grid; grid-template: 10px 1fr 10px / 10px 1fr 10px; place-items: center; }
+.crop-marks > i { width: 10px; height: 10px; border: 1px solid #0009; border-radius: 2px; background: #fff; }
+.crop-marks > :nth-child(5) { visibility: hidden; }
+@container (max-width: 44px) { .crop-marks > :is(:nth-child(2), :nth-child(8)) { visibility: hidden; } }
+@container (max-height: 44px) { .crop-marks > :is(:nth-child(4), :nth-child(6)) { visibility: hidden; } }
+/* What a hand takes hold of is larger, in a small frame most of it lies outside: the middle, which moves the whole of it, stays free. */
+.crop-hands { --across: min(var(--reach), 25cqw); --down: min(var(--reach), 25cqh); position: absolute; display: grid;
+  inset: calc(var(--down) - 2 * var(--reach)) calc(var(--across) - 2 * var(--reach));
+  grid-template: calc(2 * var(--reach)) 1fr calc(2 * var(--reach)) / calc(2 * var(--reach)) 1fr calc(2 * var(--reach)); }
+.crop-hands > :is([data-grip='nw'], [data-grip='se']) { cursor: nwse-resize; }
+.crop-hands > :is([data-grip='ne'], [data-grip='sw']) { cursor: nesw-resize; }
+.crop-hands > :is([data-grip='n'], [data-grip='s']) { cursor: ns-resize; }
+.crop-hands > :is([data-grip='w'], [data-grip='e']) { cursor: ew-resize; }
+.crop-hands > [data-grip='all'] { cursor: move; }
+.crop[aria-busy='true'] button { cursor: progress; }
+
+/* The bar stands where the folded box does and looks like it, see prompt.css. */
+.crop-bar { --wide: min(580px, calc(100% - 24px)); position: absolute; bottom: 16px; left: calc(50% - var(--wide) / 2 + var(--aside, 0px)); z-index: 22;
+  display: flex; align-items: center; gap: 6px; width: var(--wide); min-height: 50px; padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--r-l);
+  background: var(--card); box-shadow: var(--shadow); }
+.crop-bar:not([hidden]) ~ .prompt { display: none; }
+.crop-bar > .btn { min-height: 32px; }
+.crop-bar > .grow { padding: 0 6px; }
+@media (max-height: 480px) { .crop-bar { bottom: 10px; } }

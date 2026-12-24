@@ -9,38 +9,50 @@ export function fit(width: number, height: number, longest: number): { width: nu
 }
 
 /** Catmull-Rom: sharp, and without the second ripple that would leave a faint ring around an item. */
-function cubic(x: number): number {
+export function cubic(x: number): number {
   const t = Math.abs(x);
   if (t < 1) return (1.5 * t - 2.5) * t * t + 1;
   return t < 2 ? ((-0.5 * t + 2.5) * t - 4) * t + 2 : 0;
 }
 
+/** Along one side: place n of a picture is place n * step + start of another one. Places count from the corner, the middle of the first pixel is 0.5. */
+export interface Along { step: number; start: number }
+/** How a picture lies on another one. */
+export interface Lie { across: Along; down: Along }
+
 /** For every new pixel: the first old pixel it takes from and the share of each. The filter is as wide as the step, so no old pixel is skipped. */
-function shares(from: number, to: number): { first: Int32Array; count: number; share: Float64Array } {
-  const step = from / to;
+function shares(from: number, to: number, { step, start }: Along): { first: Int32Array; count: number; share: Float64Array } {
   const wide = Math.max(1, step);
   const count = Math.ceil(4 * wide) + 1;
   const first = new Int32Array(to);
   const share = new Float64Array(to * count);
   for (let n = 0; n < to; n++) {
-    const centre = (n + 0.5) * step - 0.5;
+    const centre = (n + 0.5) * step + start - 0.5;
     first[n] = Math.ceil(centre - 2 * wide);
     let sum = 0;
     for (let t = 0; t < count; t++) {
       const at = first[n]! + t;
       sum += share[n * count + t] = at < 0 || at >= from ? 0 : cubic((at - centre) / wide);
     }
-    for (let t = 0; t < count; t++) share[n * count + t]! /= sum;
+    // Far outside there is nothing to take from.
+    if (sum) for (let t = 0; t < count; t++) share[n * count + t]! /= sum;
   }
   return { first, count, share };
 }
 
-/** Works on colours multiplied with alpha: what lies under an empty pixel never shows up as a fringe. */
 export function resize(picture: Pixels, width: number, height: number): Pixels {
   if (width === picture.width && height === picture.height) return picture;
+  return placed(picture, { across: { step: picture.width / width, start: 0 }, down: { step: picture.height / height, start: 0 } }, width, height);
+}
+
+/**
+ * A picture on new pixels that lie on it like this. What is outside of it stays empty. Works on colours multiplied with alpha: what lies under an
+ * empty pixel never shows up as a fringe.
+ */
+export function placed(picture: Pixels, lie: Lie, width: number, height: number): Pixels {
   const made = blank(width, height);
-  const across = shares(picture.width, width);
-  const down = shares(picture.height, height);
+  const across = shares(picture.width, width, lie.across);
+  const down = shares(picture.height, height, lie.down);
   const source = new Float64Array(picture.width * 4);
   // Rows already made narrow, only as many as one new row needs.
   const narrow = Array.from({ length: down.count }, () => new Float64Array(width * 4));

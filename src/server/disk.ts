@@ -12,9 +12,12 @@ import { each, patiently } from './tasks.ts';
 
 /**
  * Paths in the request texts are those of one machine, and the overview is drawn anew with every export: two people would
- * collide in it each time. The rest is only of use to the one running now.
+ * collide in it each time. Single files are copies that one person took along, and an outlined part is only for the machine that asked for it. The rest
+ * is only of use to the one running now.
  */
-const GITIGNORE = '/.lock\n/trash/\n/boards/*/inbox/\n/boards/*/requests/*.md\n/exports/*/tong-quan-*.png\n*.tmp\n';
+const GITIGNORE = '/.lock\n/trash/\n/boards/*/inbox/\n/boards/*/requests/*.md\n/boards/*/images/vung-*.png\n/exports/*/tong-quan-*.png\n/png/\n*.tmp\n';
+/** As it was before there were single files and outlined parts. One that a person changed since is theirs. */
+const BEFORE = GITIGNORE.replace('/boards/*/images/vung-*.png\n', '').replace('/png/\n', '');
 
 /** The list in an export folder, see exports.ts. The only hidden file that has a place here; no address leads to it. */
 export const EXPORT_LIST = '.xuat.txt';
@@ -32,6 +35,8 @@ export interface Disk {
   open(): Promise<void>;
   /** Keeps what belongs to this machine out of Git. */
   ignore(): Promise<void>;
+  /** The same for single files and outlined parts, in a project from before there were any. */
+  ignoreNew(): Promise<void>;
   /** What is in a folder; nothing when there is no such folder. Names that may not be used and links to elsewhere are left out. */
   list(...parts: string[]): Promise<Entry[]>;
   /** The files in a folder whose name is `wanted`. Others are not even looked at. */
@@ -119,6 +124,11 @@ export function createDisk(project: string, wrote: (path: string, mark: Mark | n
       throw new Refusal(409, 'Project đã có một file tên asset-board nên không tạo được thư mục cùng tên. Hãy đổi tên file đó rồi thử lại.');
     },
     async ignore() { const path = join(home, '.gitignore'); if (!(await exists(path))) await put(path, GITIGNORE); },
+    async ignoreNew() {
+      const path = join(home, '.gitignore');
+      // Git on Windows gives every line another end.
+      if (await exists(path) && (await readFile(path, 'utf8')).replaceAll('\r\n', '\n') === BEFORE) await put(path, GITIGNORE);
+    },
     async openable(parts) {
       const names = parts.map(checked);
       const path = await real(join(home, ...names));

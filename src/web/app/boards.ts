@@ -2,6 +2,7 @@
 import { LIMITS, within } from '../../core/defaults.ts';
 import { same } from '../../core/merge.ts';
 import { createQueue } from '../../core/queue.ts';
+import { unnamed } from '../../core/words.ts';
 import { CONTRACT } from '../../shared/types.ts';
 import type { Board, BoardFull, Host, Project, ServerEvent, Store, ViewState } from '../../shared/types.ts';
 import { ApiError, isGone, isLost, isSilent, isTorn, type Connection } from './api.ts';
@@ -209,7 +210,7 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
       await go(() => api.createBoard(name, open ? open.board.styleId : first && !others.length ? first.id : null));
       if (!open) return;
       const { variants, mode, template, export: preset } = open.board;
-      put({ variants, mode, template, export: preset });
+      put({ variants, mode, template: unnamed(template, open), export: preset });
     },
     async deleteBoard(slug) {
       if (!state.writable()) return;

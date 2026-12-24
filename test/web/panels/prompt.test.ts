@@ -8,7 +8,7 @@ const SUM = '.prompt-sum';
 const corner = (at: string) => js<[number, number]>(`(({ x, y }) => [x + 20, y + 15])(document.querySelector(${JSON.stringify(at)}).getBoundingClientRect())`);
 
 act('folded it says what can be done: a new item, or something about the pictures that are chosen', async () => {
-  assert.deepEqual(await words(LINE), ['Gõ mô tả món mới, hoặc gõ <tên> để tạo nhiều món']);
+  assert.deepEqual(await words(LINE), ['Gõ mô tả, @ để nhắc ảnh, <tên> để tạo nhiều món']);
   await choose('v0x0');
   assert.deepEqual(await words(LINE), ['Muốn đổi gì ở ảnh này? Nhấn R']);
   const waiting = await js<string[]>(`[...document.querySelectorAll('.tile.waiting')].map((tile) => tile.dataset.id)`);
@@ -34,7 +34,7 @@ act('a few words are a new item: sent once with Enter, then the box is folded an
   await page.click('.prompt-go');
   await js('disk.before = () => undefined; release()');
   await see(`copied.length === 1 && !desk.prompt.isOpen()`, 'the line for the chat');
-  assert.deepEqual([await requests(), await text(), await words(LINE)], [before + 1, '', ['Gõ mô tả món mới, hoặc gõ <tên> để tạo nhiều món']]);
+  assert.deepEqual([await requests(), await text(), await words(LINE)], [before + 1, '', ['Gõ mô tả, @ để nhắc ảnh, <tên> để tạo nhiều món']]);
   assert.deepEqual(await js(`(({ name, note }) => [name, note])(store.get().open.items.at(-1))`), ['Gấu trúc bông', 'đen trắng']);
 });
 

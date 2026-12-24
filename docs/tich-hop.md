@@ -98,11 +98,28 @@ Ví dụ: `frame.contentWindow.postMessage({ source: 'ikame-host', type: 'theme'
 Board không gọi model. Nó viết một file yêu cầu vào dự án, người dùng đưa một câu vào chat, agent của iVisual đọc file đó, gọi
 `generate_image` rồi lưu ảnh vào `inbox/`. Board để sẵn một ô chờ cho mỗi ảnh; thấy ảnh thì tự cắt và đặt vào đúng ô của nó.
 
-Vì vậy agent cần đọc được thư mục dự án và ghi được vào `asset-board/boards/<board>/inbox/`. Câu gửi vào chat chứa đường dẫn đầy
-đủ, nên cửa sổ Agents không gắn với thư mục nào vẫn dùng được.
+Agent cần làm được những việc này:
+
+- Đọc được file trong thư mục dự án và ghi được vào `asset-board/boards/<board>/inbox/`. Câu gửi vào chat chứa đường dẫn đầy đủ, nên
+  cửa sổ Agents không gắn với thư mục nào vẫn dùng được.
+- Gửi kèm tới bốn ảnh trong `reference_images`, đúng những file ghi ở mục của từng ảnh và đúng thứ tự ở đó. Prompt gọi chúng là
+  “reference image 1”, “reference image 2”, nên thiếu một ảnh hoặc đảo thứ tự là AI vẽ nhầm.
+- Giữ nguyên prompt từng chữ, kể cả khi nó có cả tiếng Anh lẫn tiếng Việt.
+
+Khi người dùng khoanh một vùng để vẽ lại, ảnh thứ hai gửi kèm là ảnh gốc có viền hồng quanh vùng đó. Agent không phải làm gì thêm.
 
 Sau này nếu iVisual gọi thẳng dịch vụ ảnh, chỉ cần đọc `requests/<số>.json` và thả ảnh vào `inbox/` đúng tên trong đó. Không
-phải sửa trang.
+phải sửa trang. Mỗi ảnh có `file`, `width`, `height`, `prompt` và các ảnh gửi kèm:
+
+| Trường | Nội dung |
+| --- | --- |
+| `from`, `also` | Id các ảnh mà ảnh mới được vẽ ra từ đó. Tên file của một id nằm trong `items/*.json` |
+| `area` | File trong `images/`: ảnh `from` có viền hồng quanh vùng cần vẽ lại, rộng hơn khi vùng chạm mép ảnh, hoặc `null` |
+| `named` | Id các ảnh được nhắc bằng `@` |
+| `wish`, `fill` | Câu người dùng gõ (ảnh được nhắc viết là `@[id]`) và giá trị của những từ như `<màu>`. Đã nằm sẵn trong `prompt` |
+
+Gửi theo thứ tự `from`, `also`, `area`, `named`, rồi thêm ảnh mẫu của bộ phong cách cho tới khi đủ bốn. Prompt không có chữ
+“reference image” kèm số thì ngược lại: ảnh mẫu trước, ảnh của board ở cuối.
 
 ## File trong dự án
 
@@ -113,10 +130,12 @@ asset-board/
   boards/<board>/items/<món>.json      mỗi món một file, đỡ xung đột khi hai người cùng làm
   boards/<board>/layout.json           chỗ của từng ảnh và ô chờ trên canvas, không có thì board tự xếp
   boards/<board>/images/, thumbs/      ảnh đã cắt
+  boards/<board>/images/vung-*.png     ảnh có một vùng được khoanh, file đuôi -trong.png cạnh nó là chính vùng đó (không đưa vào Git)
   boards/<board>/requests/             yêu cầu đã gửi
   boards/<board>/inbox/                nơi agent thả ảnh (không đưa vào Git)
   exports/<board>/                     ảnh đã xuất (tờ tổng không đưa vào Git)
   exports/<board>/.xuat.txt            danh sách ảnh board đã ghi, để biết ảnh nào được sửa tay
+  png/<board>/                         ảnh lẻ người dùng tự lưu ra (không đưa vào Git)
   trash/                               thứ đã bỏ (không đưa vào Git)
 ```
 
@@ -131,8 +150,8 @@ asset-board/
 ## Khi cập nhật module
 
 Chạy `npm test` và `npm run flow` trong thư mục module, mở `npm run dev` để xem bằng mắt, rồi `npm run build` lại trước khi chép.
-Tin nhắn hoặc file trên đĩa đổi kiểu thì số `CONTRACT` hoặc `FORMAT` trong `src/shared/types.ts` tăng; bản cũ gặp file mới sẽ
-không ghi đè.
+Tin nhắn hoặc file trên đĩa đổi kiểu thì số `CONTRACT`, `FORMAT` hoặc `REQUEST_FORMAT` (riêng cho file yêu cầu) trong
+`src/shared/types.ts` tăng; bản cũ gặp file mới sẽ không ghi đè.
 
 Tab còn mở trong lúc cập nhật không phải đóng: server mới chạy lại với `token` cũ thì trang nhận ra là bản khác, lưu xong rồi tự nạp
-lại.
+lại. Còn chữ chưa gửi, khung cắt, một cửa sổ đang mở hoặc ảnh sửa dở chưa lưu thì trang chờ người dùng làm xong đã.

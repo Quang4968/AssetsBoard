@@ -7,6 +7,7 @@ import type { Box } from '../../src/core/box.ts';
 import { frameOf, TILE, tilesOf, withPlaces, withRoomFor, type Tile } from '../../src/core/places.ts';
 import { makeRequest, pictureId } from '../../src/core/request.ts';
 import type { Ask, BoardFull, Id, Item, Layout, Request, Shot, Spot, Variant, VariantState } from '../../src/shared/types.ts';
+import { timeOf } from '../speed.ts';
 import { board, chance, item, LATER, request, shot, variant } from './sample.ts';
 
 const isShown = ({ variant: picture }: Tile) => picture?.state !== 'rejected';
@@ -229,12 +230,11 @@ test('quick for a very large board', () => {
   const shots = (id: Id) => Array.from({ length: 25 }, (_, k) => shot(`${id}-s${10 + k}`, ['i0'], 'done'));
   const requests = Array.from({ length: 60 }, (_, n) => request(`R${100 + n}`, shots(`R${100 + n}`)));
   const time = <T>(what: string, run: () => T, most = 1500): T => {
-    const begin = performance.now();
-    const result = run();
-    const ms = performance.now() - begin;
+    let result: T;
+    const ms = timeOf(() => { result = run(); });
     console.log(`    ${what}: ${ms.toFixed(1)} ms`);
     assert.ok(ms < most, `${what} took ${ms} ms`);
-    return result;
+    return result!;
   };
   const full = time('a place for 1500 pictures', () => withPlaces(board(items, { variants: 2 }, requests)));
   assert.equal(Object.keys(full.layout.places).length, 1500);

@@ -1,6 +1,6 @@
 /** Writes the settled pictures to the export folder. */
 import { originOf, planExport } from '../../core/export.ts';
-import { newId } from '../../core/ids.ts';
+import { newId, oneName } from '../../core/ids.ts';
 import { HOME } from '../../shared/types.ts';
 import type { Api, BoardFull, ExportLine, ExportPlan, ExportResult, OverviewEntry, Pictures, Store } from '../../shared/types.ts';
 import { readPicture } from './api.ts';
@@ -9,9 +9,6 @@ import { NO_BOARD, refusal, sentence, type State } from './state.ts';
 const AT_ONCE = 3;
 
 export type Exporting = Pick<Store, 'planExport' | 'runExport' | 'dropOldExports'>;
-
-/** Windows and macOS take two names that differ only in this for one file. */
-const oneName = (file: string) => file.normalize('NFC').toLowerCase();
 
 export function createExporting({ state, api, pictures }: { state: State; api: Api; pictures: Pictures }): Exporting {
   /** The board of the last export: its old files are the ones the person was shown, also when another board is open by now. */

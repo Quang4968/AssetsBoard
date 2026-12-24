@@ -27,6 +27,9 @@ việc làm được với một ảnh.
 | `X` | Bỏ ảnh khỏi canvas. Muốn thấy lại thì bấm chuột phải trên nền, chọn **Hiện ảnh đã bỏ** |
 | `R` | Vẽ lại từ ảnh đang chọn |
 | `N` | Tạo thêm bản mới của món đó |
+| `L` | Lấy lại câu mô tả của ảnh đang chọn |
+| `E`, `C` | Sửa ảnh, cắt khung |
+| `V` | So với ảnh gốc, hoặc so hai ảnh đang chọn |
 | `Tab` | Sang ảnh kế tiếp |
 | `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
 | Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
@@ -43,6 +46,25 @@ Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Mu�
 ```bash
 node mo-board.mjs /duong/dan/toi/project
 ```
+
+## Sửa, so và thử nhiều bản
+
+Chọn một ảnh trên canvas rồi làm tiếp với nó. Sửa, cắt hay vẽ lại đều ra một bản mới nằm cạnh, ảnh cũ giữ nguyên.
+
+- **Sửa ảnh** (`E`): tô cọ, tẩy, đóng dấu, thêm chữ, chỉnh màu ngay trong board, xong thì bấm **Lưu thành bản mới**. Ảnh cũ đang chốt
+  thì bản mới được chốt thay, tên file xuất ra vẫn như trước.
+- **Chỉ vẽ lại một vùng**: nhấn `R`, bấm **Khoanh vùng**, khoanh chỗ cần đổi, ví dụ cái nơ, rồi bấm **Nhờ AI vẽ lại vùng này**. Gõ điều
+  muốn có trong vùng và gửi như mọi yêu cầu. Phần ngoài vùng giữ như cũ. Khoanh chạm mép ảnh thì AI vẽ thêm được ra ngoài mép, ví dụ đội
+  mũ cho gấu. AI vẽ lệch quá, không ghép vào được, thì ảnh về nguyên như AI vẽ và có dấu `!`.
+- **Cắt khung** (`C`): kéo khung quanh phần cần lấy rồi bấm **Cắt**.
+- **So hai ảnh** (`V`): kéo vạch ở giữa để so với ảnh gốc. Chọn hai ảnh trước thì so hai ảnh đó.
+- **Lưu PNG**, trong menu chuột phải: ảnh nằm trong `asset-board/png/`, không lẫn với ảnh xuất cho game.
+
+Trong khung mô tả ở dưới:
+
+- Gõ `@` rồi chọn một ảnh để nhắc tới nó, ví dụ “nơ giống @Thỏ 1”. Ảnh đó được gửi kèm cho AI xem. Mỗi ảnh mới kèm được nhiều nhất
+  4 ảnh, tính cả ảnh đang vẽ lại.
+- Gõ `<màu>`, hoặc từ nào khác trong hai dấu `<` `>`, rồi điền các giá trị: đỏ, xanh lá, vàng. Mỗi giá trị ra một ảnh.
 
 ## Gắn vào iVisual
 
@@ -61,9 +83,10 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | Chỗ | Nội dung |
 | --- | --- |
 | `src/shared/types.ts` | Mọi kiểu dữ liệu và giao thức giữa các phần |
-| `src/core/` | Luật: đọc danh sách dán vào, chia yêu cầu, chỗ của ảnh trên canvas, đặt tên file, hoàn tác, gộp việc của hai người |
+| `src/core/` | Luật: đọc danh sách dán vào, chia yêu cầu, `@` và `<màu>`, câu gửi cho AI, chỗ của ảnh trên canvas, đặt tên file, hoàn tác, gộp việc của hai người |
 | `src/server/` | Server nhỏ trên máy, đọc ghi file của dự án |
 | `src/web/canvas/` | Canvas: ảnh, ô chờ, mũi tên, chuột, phím, menu chuột phải, thả ảnh |
+| `src/web/edit/` | Cửa sổ sửa ảnh: công cụ, vùng chọn, lưu thành bản mới |
 | `src/web/panels/` | Những gì nổi trên canvas: hai thanh ở trên, khung mô tả ở dưới, danh sách món và board, phong cách, xuất, yêu cầu chưa xong |
 | `src/web/app/` | Trạng thái, lưu file, nhận ảnh về, và `desk.ts`: các phần của trang nhờ nhau việc gì |
 | `src/web/image/`, `src/web/host/` | Cắt ảnh, nói chuyện với iVisual |

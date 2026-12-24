@@ -6,6 +6,7 @@ import type { CanvasView, Desk } from '../app/desk.ts';
 import { recall, remember } from '../app/prefs.ts';
 import { centred, DROP, fitted, NEWS, nextStep, revealed, shownIn, zoomed } from './camera.ts';
 import { listenToClicks } from './clicks.ts';
+import { createCrop } from './crop.ts';
 import { listenToDrops } from './drops.ts';
 import { listenToGestures } from './gestures.ts';
 import { listenToHands } from './hands.ts';
@@ -35,6 +36,7 @@ export function mountCanvas(desk: Desk): void {
   const ground = createSurface(root, {
     drawn() {
       tiles.follow();
+      crop.follow();
       const { scale } = ground.aim();
       if (scale !== told) { told = scale; for (const listen of listeners) listen(scale); }
       clearTimeout(resting);
@@ -52,14 +54,16 @@ export function mountCanvas(desk: Desk): void {
     },
   });
   const { el } = ground;
-  const tiles = createTiles(desk, ground);
+  const tiles = createTiles(desk, ground, () => crop.follow());
+  const crop = createCrop(desk, ground, tiles);
   const hint = createHint(desk);
   el.append(hint.el);
 
   /** What the person does by hand stays as it is. */
   const byHand: Ground = { ...ground, go(camera, fly) { last = null; ground.go(camera, fly); } };
-  const isHeld = listenToGestures(byHand, () => store.setView({ chosen: [] }));
-  const surface: Surface = { ...byHand, isHeld };
+  const isHeld = listenToGestures(byHand, () => { if (!crop.isOn()) store.setView({ chosen: [] }); });
+  /** While a part is cut out of a picture, presses are for the frame alone. */
+  const surface: Surface = { ...byHand, isHeld: () => isHeld() || crop.isOn() };
   const carried: Tiles = { ...tiles, carry(places) { last = null; tiles.carry(places); } };
 
   const show = (to: () => Camera | null, fly = true, lasts = SETTLING) => {
@@ -122,6 +126,7 @@ export function mountCanvas(desk: Desk): void {
     focus: () => el.focus({ preventScroll: true }),
   };
   desk.canvas = view;
+  desk.crop = crop;
   listenToClicks(desk, surface, tiles);
   listenToHands(desk, surface, carried);
   listenToKeys(desk);

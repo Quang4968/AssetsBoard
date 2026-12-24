@@ -13,10 +13,12 @@ import type { Layout, Request, Shot } from '../../src/shared/types.ts';
 import { conflict, item, layout, listen, pageOf, request, serve, sleep, tempFolder, until, variant } from './help.ts';
 
 const AT = 'asset-board/boards/do-choi';
-/** The states of a request with one sheet for each of them. */
+/** What a picture was asked for with: a picture that the words name, a value, and a part that is outlined. */
+const about = { from: 'cu', wish: 'nơ đỏ như @[cu2]', named: ['cu2'], fill: { màu: 'đỏ' }, area: 'vung-k3v9.png' };
+/** The states of a request with one picture for each of them. */
 const asked = (...states: Shot['state'][]): Request => {
   const [shot] = request('R001kqvm', ['gau']).shots;
-  return request('R001kqvm', [], { shots: states.map((state, n) => ({ ...shot!, file: `R001kqvm-s0${n + 1}.png`, state })) });
+  return request('R001kqvm', [], { shots: states.map((state, n) => ({ ...shot!, ...(n && about), file: `R001kqvm-s0${n + 1}.png`, state })) });
 };
 const drawn = (...ids: string[]) => ids.map((id) => variant(id));
 const lock = { state: 'picked', slot: 1 } as const;
@@ -89,7 +91,7 @@ suite('conflicts', { concurrency: true }, () => {
       assert.deepEqual(row!.variants.map(({ id, state, slot }) => `${id} ${state} ${slot}`).sort(),
         ['a1 new null', 'a2 new null', 'a3 picked 2', 'b1 picked 3', 'b2 new null', 'cu picked 1']);
       assert.deepEqual([row!.note, row!.wanted], ['An ghi', 3]);
-      assert.deepEqual(made!.shots.map(({ state }) => state), ['done', 'done', 'cancelled']);
+      assert.deepEqual(made!.shots, asked('done', 'done', 'cancelled').shots);
       assert.deepEqual(lying, moved({ cu: [5, 5], cu2: [200, 700], cu3: [400, -700], a1: [10, 300], a2: [210, 300], a3: [10, 600], b1: [210, 600] }));
       const { styles, boards } = await page.project();
       assert.deepEqual([styles[0]!.rules, styles[0]!.refs, boards[0]!.name], ['soft', ['a.png', 'b.png', 'c.png'], 'Đồ chơi của An']);

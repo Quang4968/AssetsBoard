@@ -1,7 +1,7 @@
 /** Pictures the person brings to an item: what becomes of the files, and taking them back. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { item, open, outside, settle, world, type World } from './fake.ts';
+import { item, open, outside, settle, variant, world, type World } from './fake.ts';
 
 const two = () => world([{ slug: 'a', items: [item('i1'), item('i2')] }]);
 type Page = Awaited<ReturnType<typeof open>>;
@@ -34,6 +34,13 @@ test('pictures by hand: one variant each at most 2048 px, a file that is no pict
   assert.deepEqual([at.texts().length, at.texts().at(-1)], [length + 1, 'Chưa thêm được 1 trong 1 ảnh. b.pdf: Đây không phải file ảnh.']);
 });
 
+test('a picture brought to an item that is settled does not take the place of the settled one, and that is said', async () => {
+  const at = await open(world([{ slug: 'a', items: [item('i1', { variants: [variant('v1', { state: 'picked', slot: 1 })] })] }]));
+  await at.store.dropPictures('i1', files('sửa ở ngoài'));
+  assert.deepEqual(at.row('i1')!.variants.map(({ state }) => state), ['picked', 'new']);
+  assert.deepEqual(at.texts(), ['Đã thêm 1 ảnh vào “Món i1”. Ảnh đang chốt vẫn như cũ.']);
+});
+
 test('pictures the person brings are one step: undo takes all of them off the board, redo brings them back', async () => {
   const at = await open(two());
   const { disk, store, row, texts } = at;
@@ -55,7 +62,7 @@ test('pictures the person brings are one step: undo takes all of them off the bo
   // Another handful is another step.
   store.editItem('i1', { name: '' });
   await store.dropPictures('i1', files('ba'));
-  assert.deepEqual([row('i1')!.variants.length, texts().at(-1)], [3, 'Đã thêm 1 ảnh vào món thứ 1.']);
+  assert.deepEqual([row('i1')!.variants.length, texts().at(-1)], [3, 'Đã thêm 1 ảnh vào món thứ 1. Ảnh đang chốt vẫn như cũ.']);
   store.undo();
   assert.deepEqual([row('i1')!.name, await saved()], ['', ['new', 'picked']]);
 });

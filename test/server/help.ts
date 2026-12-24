@@ -125,7 +125,7 @@ export const request = (id: string, items: string[], more: Partial<Request> = {}
   format: FORMAT, id, mode: 'sheet', styleId: null, createdAt: NOW, ...more,
   shots: more.shots ?? [{
     file: `${id}-s01.png`, items, columns: items.length, rows: 1, width: 96 * items.length, height: 96,
-    prompt: 'a toy', from: null, also: [], wish: '', extra: false, state: 'waiting', reason: null,
+    prompt: 'a toy', from: null, also: [], named: [], wish: '', fill: {}, area: null, extra: false, state: 'waiting', reason: null,
   }],
 });
 /** `board`: the one these places belong to. */

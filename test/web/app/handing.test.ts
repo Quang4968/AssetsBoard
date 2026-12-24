@@ -42,6 +42,19 @@ test('two different requests at once are both made, the very same one pressed tw
   assert.equal(store.get().open!.requests.length, 4);
 });
 
+test('taken back while it is still being written: nothing goes to the chat, and only the undo is told', async () => {
+  const { act, store, shots, said, lines, asked } = await deskOn(board([item('i1', { variants: [variant('v1')] })]));
+  const red: Ask = { kind: 'again', pictures: ['v1'], wish: 'màu đỏ', together: false };
+  const asking = act.ask(red);
+  store.undo();
+  await asking;
+  await settle();
+  assert.deepEqual([shots(), lines(), asked], [['cancelled'], [], []]);
+  assert.deepEqual(said(), ['Đã bỏ chờ các ảnh vừa yêu cầu. Nếu đã gửi vào chat thì ảnh vẫn có thể về.']);
+  await act.ask(red);
+  assert.deepEqual([shots(), lines().length], [['cancelled', 'waiting'], 1], 'asked for once more it goes there');
+});
+
 test('a request that is made but does not get to the chat is not made again: the person is told its line', async () => {
   const { act, frame, store, said, asked } = await deskOn(board([item('i1')]));
   frame.can = { askAgent: false, reveal: false };

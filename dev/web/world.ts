@@ -16,7 +16,7 @@ export const variant = (id: Id, patch: Partial<Variant> = {}): Variant => ({
   id, file: `${id}.png`, width: 400, height: 200, state: 'new', slot: null, requestId: null, model: null, parent: null, check: false, createdAt: NOW, ...patch,
 });
 export const shot = (file: string, items: Id[], patch: Partial<Shot> = {}): Shot => ({
-  file: `${file}.png`, items, columns: items.length, rows: 1, width: 1024, height: 1024, prompt: 'p', from: null, also: [], wish: '', extra: false, state: 'waiting', reason: null, ...patch,
+  file: `${file}.png`, items, columns: items.length, rows: 1, width: 1024, height: 1024, prompt: 'p', from: null, also: [], named: [], wish: '', fill: {}, area: null, extra: false, state: 'waiting', reason: null, ...patch,
 });
 export const request = (id: Id, shots: Shot[]): Request => ({ format: FORMAT, id, mode: 'sheet', styleId: null, createdAt: NOW, shots });
 export const style = (id: Id, patch: Partial<StyleSet> = {}): StyleSet => ({ format: FORMAT, id, name: id, rules: 'soft', refs: [], ...patch });
@@ -39,6 +39,8 @@ export interface World {
   styles: Map<Id, StyleSet>;
   refs: Map<string, Blob>;
   exports: Map<string, string>;
+  /** Single files that were saved, by their path. */
+  singles: Map<string, string>;
   /** What the board wrote last under each of these names, and what it showed. */
   origins: Map<string, { text: string; from: string }>;
   /** Files with a conflict in them: `boards/a`, `boards/a/layout`, `boards/a/items/i1`, `boards/a/requests/R001` or `styles/mem`. */
@@ -209,6 +211,18 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
       },
       exported: (slug) => call(`exported ${slug}`, false, () => [...it.exports.keys()].flatMap((path) => path.split(`/exports/${slug}/`)[1] ?? [])),
       dropExport: (slug, file) => call(`dropExport ${slug} ${file}`, true, () => { for (const list of [it.exports, it.origins]) list.delete(`asset-board/exports/${slug}/${file}`); }),
+      savePng: async (slug, file, png) => {
+        const text = await png.text();
+        return call(`savePng ${file}`, true, () => {
+          for (let n = 1; ; n++) {
+            const name = n > 1 ? file.replace('.png', ` (${n}).png`) : file;
+            const path = `asset-board/png/${slug}/${name}`;
+            if ((it.singles.get(path) ?? text) !== text) continue;
+            it.singles.set(path, text);
+            return { file: name, path };
+          }
+        });
+      },
       saveStyle: (value) => call(`saveStyle ${value.id}`, true, () => {
         put(`styles/${value.id}`, it.styles, value.id, readStyle(structuredClone(value)));
         news([...it.boards].filter(([, { board }]) => board.styleId === value.id).map(([slug]) => slug));
@@ -231,7 +245,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
   }
 
   const it: World = {
-    boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), origins: new Map(), torn: new Set(),
+    boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
     writer: true, greets: true, log: [], before: () => undefined, after: () => undefined, api,
     emit(event) { for (const listen of [...lines.keys()]) listen(event); },
     tell() { for (const [listen, { news }] of [...lines]) for (const slug of news) { news.delete(slug); listen({ type: 'changed', slug }); } },

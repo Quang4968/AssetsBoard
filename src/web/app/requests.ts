@@ -1,8 +1,7 @@
 /** Asking the chat agent for pictures. */
 import { same } from '../../core/merge.ts';
 import { createQueue } from '../../core/queue.ts';
-import { cancel, chatLine, coming, makeRequest, planRequest, resume } from '../../core/request.ts';
-import { rowOf } from '../../core/table.ts';
+import { cancel, chatLine, coming, itemFor, makeRequest, planRequest, resume } from '../../core/request.ts';
 import type { Ask, Asked, BoardFull, Id, Request, Store } from '../../shared/types.ts';
 import type { Disk } from './disk.ts';
 import type { Edits } from './edits.ts';
@@ -53,7 +52,7 @@ export function createRequests({ state, disk, saving, edits, intake, now }: Part
   async function make(ask: Ask): Promise<Asked> {
     const { problem } = plan(ask);
     if (problem) throw refusal(problem);
-    const [item] = ask.kind === 'new' ? edits.addItems([rowOf(ask.text)]) : [];
+    const [item] = ask.kind === 'new' ? edits.addItems([itemFor(state.get().open!, ask)]) : [];
     const isGone = (open: BoardFull) => item !== undefined && !open.items.some(({ id }) => id === item);
     const build = (open: BoardFull) => {
       if (isGone(open)) throw refusal(TAKEN_BACK);

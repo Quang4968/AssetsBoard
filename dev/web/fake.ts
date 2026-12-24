@@ -1,7 +1,8 @@
 /** The real store on a project in memory, with drawn pictures and an agent that answers: for looking at the screens alone. Not part of the product. */
 import { newLetters } from '../../src/core/ids.ts';
-import type { Item, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
+import type { Id, Item, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
 import { createStore } from '../../src/web/app/store.ts';
+import { insideOf } from '../../src/core/ids.ts';
 import type { Host } from '../../src/shared/types.ts';
 import { createPictures } from '../../src/web/image/pictures.ts';
 import { item, request, shot, style, variant, world, type World } from './world.ts';
@@ -17,8 +18,8 @@ export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
-  /** Draws every picture that is waited for. `fail`: so many of them are refused. */
-  agent(options?: { fail?: number; pause?: number }): Promise<void>;
+  /** Draws every picture that is waited for. `fail`: so many of them are refused. `strays`: where only an outlined part was asked for, it draws something else. */
+  agent(options?: { fail?: number; pause?: number; strays?: boolean }): Promise<void>;
   emit(event: ServerEvent): void;
 }
 
@@ -52,6 +53,31 @@ const drawn = async (w: number, h: number, draw: (g: OffscreenCanvasRenderingCon
   draw(canvas.getContext('2d')!);
   return canvas.convertToBlob({ type: 'image/png' });
 };
+
+/** The way the image tool answers when only an outlined part was asked for: all of it is larger, moved and in colours that are off, and a new thing is in the part. */
+async function redrawn(original: Blob, inside: Blob, width: number, height: number, turn: number): Promise<Blob> {
+  const [old, part] = await Promise.all([createImageBitmap(original), createImageBitmap(inside)]);
+  const scale = Math.min((0.8 * width) / old.width, (0.8 * height) / old.height) * 1.03;
+  const lay = (g: OffscreenCanvasRenderingContext2D) => g.setTransform(scale, 0, 0, scale, width / 2 + 17, height / 2 - 11 + 5 * (turn % 4));
+  const thing = new OffscreenCanvas(width, height).getContext('2d')!;
+  lay(thing);
+  thing.drawImage(part, -part.width / 2, -part.height / 2);
+  // Dots, in the part only.
+  thing.globalCompositeOperation = 'source-in';
+  thing.fillStyle = `hsl(${turn * 70} 75% 55%)`;
+  thing.beginPath();
+  for (let y = -part.height; y < part.height; y += 22) for (let x = -part.width; x < part.width; x += 22) { thing.moveTo(x + 6, y); thing.arc(x, y, 6, 0, 7); }
+  thing.fill();
+  return drawn(width, height, (g) => {
+    lay(g);
+    g.filter = 'brightness(1.05) saturate(0.9)';
+    g.drawImage(old, -old.width / 2, -old.height / 2);
+    g.filter = 'none';
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-atop';
+    g.drawImage(thing.canvas, 0, 0);
+  });
+}
 
 export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
@@ -103,15 +129,19 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
 
   return {
     store, disk, emit: disk.emit,
-    async agent({ fail = 0, pause = 120 } = {}) {
+    async agent({ fail = 0, pause = 120, strays = false } = {}) {
       let left = fail;
-      for (const [slug, folder] of disk.boards) for (const { request: { shots } } of [...folder.requests.values()]) for (const { file, items: ids, columns, rows, width, height, state } of shots) {
+      for (const [slug, folder] of disk.boards) for (const { request: { shots } } of [...folder.requests.values()]) for (const { file, items: ids, columns, rows, width, height, state, from, area } of shots) {
         if (state !== 'waiting') continue;
         await new Promise((done) => { setTimeout(done, pause); });
         if (left-- > 0) { disk.emit({ type: 'inbox', slug, file: disk.drop(slug, file.replace('.png', '.error.txt'), 'Hết lượt tạo ảnh, thử lại sau 13:00') }); continue; }
         const [w, h] = [width / columns, height / rows];
         const turn = file.charCodeAt(file.length - 5);
-        const sheet = await drawn(width, height, (g) => ids.forEach((id, n) => drawThing(g, (parseInt(id.replace(/\D/g, ''), 10) || newLetters(1).charCodeAt(0)) + turn,
+        const own = [...folder.items.values()].flatMap(({ variants }) => variants).find(({ id }) => id === from);
+        const [original, inside] = [own && folder.pictures.get(`images/${own.file}`), area && folder.pictures.get(`images/${insideOf(area)}`)];
+        // An item that has no number of its own looks like any thing.
+        const seedOf = (id: Id) => { const number = parseInt(id.replace(/\D/g, ''), 10); return (Number.isNaN(number) ? newLetters(1).charCodeAt(0) : number) + turn; };
+        const sheet = original && inside && !strays ? await redrawn(original, inside, width, height, turn) : await drawn(width, height, (g) => ids.forEach((id, n) => drawThing(g, seedOf(id),
           (n % columns) * w + w * 0.16, Math.floor(n / columns) * h + h * 0.16, w * 0.68, h * 0.68)));
         const found = disk.drop(slug, file, '');
         disk.boards.get(slug)!.inbox.set(file, { data: sheet, modified: found.modified });

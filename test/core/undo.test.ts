@@ -1,7 +1,7 @@
 /** Whatever a person does, and whatever arrives in between: undo and redo lead back to the very same board. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { add, addVariants, apply, bring, carry, edit, invert, isShown, move, pick, reject, remove, shift, type Change } from '../../src/core/board.ts';
+import { add, addVariants, apply, bring, bringVersion, carry, edit, invert, isShown, move, pick, reject, remove, shift, type Change } from '../../src/core/board.ts';
 import { meets } from '../../src/core/box.ts';
 import { readItem, readLayout } from '../../src/core/files.ts';
 import { tilesOf, withPlaces, withRoomFor } from '../../src/core/places.ts';
@@ -46,8 +46,9 @@ function step(full: BoardFull, random: (below: number) => number, n: number): [k
     edit: () => edit(full, id, { wanted: random(4) }), remove: () => (random(3) ? null : remove(full, [id, full.items[0]?.id ?? ''])), add: () => add(full, [row, row]),
     carry: () => carry(full, some, full.items[random(full.items.length || 1)]?.id ?? ''), bring: () => bring(full, id, [variant(`o${n}`), variant(`p${n}`)]),
     shift: () => shift(full, Object.fromEntries(some.map((one): [Id, Spot] => [one, [random(900), random(900)]]))),
+    version: () => bringVersion(full, some[0] ?? 'gone', variant(`q${n}`, { parent: some[0] ?? null }), random(3) > 0),
   };
-  const kind = Object.keys(kinds)[random(10)]!;
+  const kind = Object.keys(kinds)[random(11)]!;
   return [kind, kinds[kind]!()];
 }
 
@@ -72,7 +73,7 @@ test('any row of steps can be undone to the start, and the board stays sound on 
       full = next;
       seen.add(kind);
       steps.push(change); states.push(full);
-      const after = kind === 'bring' ? [...before, `o${n}`, `p${n}`].sort() : before;
+      const after = [...before, ...(kind === 'bring' ? [`o${n}`, `p${n}`] : kind === 'version' ? [`q${n}`] : [])].sort();
       if (kind !== 'remove') assert.deepEqual(pictures(full), after, `${kind} loses and doubles no picture`);
       assert.deepEqual(full.items, full.items.toSorted(byRank), 'the rows are in order');
       for (const one of full.items) assert.deepEqual(readItem(one), one, 'settled pictures have numbers of their own');
@@ -83,7 +84,7 @@ test('any row of steps can be undone to the start, and the board stays sound on 
     for (const [n, one] of steps.entries()) { full = run(full, one); assert.deepEqual(full, states[n + 1]); }
     assert.deepEqual(full, end);
   }
-  assert.equal(seen.size, 10, 'every kind of step was there');
+  assert.equal(seen.size, 11, 'every kind of step was there');
 });
 
 test('pictures that arrived after a step stay when it is undone and redone, and everything else is as it was', () => {
@@ -106,10 +107,10 @@ test('pictures that arrived after a step stay when it is undone and redone, and 
     const undone = back(come(next), change);
     assert.deepEqual(undone, come(full), kind);
     // Own pictures that are brought back stand behind those that came meanwhile.
-    if (kind === 'bring') assert.deepEqual(order(run(undone, change)), order(come(next))); else assert.deepEqual(run(undone, change), come(next), kind);
+    if (kind === 'bring' || kind === 'version') assert.deepEqual(order(run(undone, change)), order(come(next))); else assert.deepEqual(run(undone, change), come(next), kind);
     seen.add(kind);
   }
-  assert.equal(seen.size, 10);
+  assert.equal(seen.size, 11);
 });
 
 test('whatever comes back among whatever is there: nothing that is seen moves, and what comes back covers nothing that came meanwhile', () => {

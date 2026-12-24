@@ -1,0 +1,43 @@
+/* Two pictures over each other, see panels/compare.ts. The frame is as wide and high as the page allows; what lies in it is measured in parts of it. */
+.compare { width: min(max(860px, 60vw), calc(100vw - 32px)); max-height: none; overflow: hidden; }
+.compare-body { display: flex; flex-direction: column; max-height: calc(100vh - 34px); }
+.compare .card-head { padding: 14px 12px 8px 16px; }
+.compare .title { font-size: 15px; }
+.compare-sides { display: flex; flex: none; justify-content: space-between; gap: 16px; padding: 0 16px 10px; }
+.compare-side { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.compare-side > p { display: flex; min-width: 0; }
+/* As wide with either word, so that the button stays under the pointer. */
+.compare-side > .btn { flex: none; min-width: 98px; }
+/* A press on a button that is off would take the keyboard from the line, and nobody is told of it who could stop that. */
+.compare-side > :disabled { pointer-events: none; }
+
+/* --at: where the line is. --x, --y and --scale: how the pictures lie in the frame, see comparetable.ts. */
+.compare-table { position: relative; flex: 0 1 62vh; min-height: 90px; margin: 0 16px; overflow: hidden; border-radius: var(--r-s); container-type: size;
+  background: var(--back, repeating-conic-gradient(var(--well) 0 25%, var(--card) 0 50%) 0 0 / 20px 20px); cursor: ew-resize; touch-action: none; }
+.compare-layer { position: absolute; inset: 0; pointer-events: none; }
+.compare-layer.older { clip-path: inset(0 calc(100% * (1 - var(--at))) 0 0); }
+.compare-layer.newer { clip-path: inset(0 0 0 calc(100% * var(--at))); }
+/* --wide: width by height of what fills the frame, with a little air around it. */
+.compare-paper { position: absolute; top: calc(100% * (var(--y) + var(--scale) / 2)); left: calc(100% * (var(--x) + var(--scale) / 2));
+  width: calc(var(--scale) * min(100cqw - 16px, (100cqh - 16px) * var(--wide))); aspect-ratio: var(--wide); transform: translate(-50%, -50%); }
+.compare-paper > img { position: absolute; object-fit: contain; }
+.compare-gone { position: absolute; top: 50%; width: 42%; transform: translateY(-50%); overflow-wrap: anywhere; text-align: center; }
+.older > .compare-gone { left: 4%; }
+.newer > .compare-gone { right: 4%; }
+/* Seen on every picture and every ground. */
+.compare-line { position: absolute; top: 0; bottom: 0; left: calc(100% * var(--at)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #0005; }
+.compare-line::after { position: absolute; top: calc(50% - 15px); left: -14px; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #fff; border-radius: 50%;
+  background: var(--card); box-shadow: 0 0 0 1px #0005; content: '↔\fe0e'; }
+.compare-line:focus-visible { outline: none; }
+.compare-line:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The line only fades: what is not there at all cannot keep the keyboard. */
+.compare-table.alone { cursor: default; }
+.compare-table.alone.near { cursor: grab; }
+.compare-table.alone > .older { visibility: hidden; }
+.compare-table.alone > .newer { clip-path: none; }
+.compare-table.alone > .compare-line { opacity: 0; }
+.compare-told { position: absolute; bottom: 12px; left: 50%; max-width: calc(100% - 24px); padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--card);
+  box-shadow: var(--shadow); transform: translateX(-50%); pointer-events: none; }
+.compare-hint { flex: none; padding: 8px 16px 12px; }
+@media (max-height: 480px) { .compare-hint { display: none; } .compare-table { margin-bottom: 14px; } }
+@media (max-width: 500px) { .compare-side { flex-direction: column; align-items: flex-start; } .compare-side:last-child { align-items: flex-end; } .compare-side > p { max-width: 100%; } }

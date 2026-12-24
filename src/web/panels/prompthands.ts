@@ -8,22 +8,22 @@ export interface Box {
   isOpen(): boolean;
   fold(): void;
   send(): void;
-  /** What stands in the field was asked for, and nothing was typed since. */
-  isSent(): boolean;
+  /** What stands in the field was asked for, and nobody has touched the box since. */
+  isFresh(): boolean;
   /** The text is a list's own sentence, or empty: pasted cells are items then. */
   takesCells(): boolean;
 }
 
 /** An input method is putting a word together and takes the key for itself. Safari tells by the old number only. */
-const isHalfWord = (event: KeyboardEvent): boolean => event.isComposing || event.key === 'Process' || event.keyCode === 229;
+export const isHalfWord = (event: KeyboardEvent): boolean => event.isComposing || event.key === 'Process' || event.keyCode === 229;
 
-export function listenToPrompt({ store, root, menus }: Desk, { el, input, isOpen, fold, send, isSent, takesCells }: Box): void {
+export function listenToPrompt({ store, root, menus }: Desk, { el, input, isOpen, fold, send, isFresh, takesCells }: Box): void {
   el.addEventListener('keydown', (event) => {
     if (isHalfWord(event)) return;
     const { key, target, shiftKey, repeat } = event;
     if (key === 'Escape' && isOpen()) { event.preventDefault(); event.stopPropagation(); fold(); }
     // Asking was the last thing the person did, not typing.
-    if (key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey) && !shiftKey && target === input && isSent()) { event.preventDefault(); store.undo(); }
+    if (key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey) && !shiftKey && target === input && isFresh()) { event.preventDefault(); store.undo(); }
     if (key !== 'Enter' || (target === input && shiftKey)) return;
     // Held down it counts once, on a button as well.
     if (repeat || target === input) event.preventDefault();
@@ -31,7 +31,7 @@ export function listenToPrompt({ store, root, menus }: Desk, { el, input, isOpen
   });
 
   // A press on a button or a tick leaves the keyboard where it is, so that typing goes on after it.
-  el.addEventListener('mousedown', (event) => { if (event.target !== input) event.preventDefault(); });
+  el.addEventListener('mousedown', (event) => { if (!isWriting(event.target)) event.preventDefault(); });
 
   input.addEventListener('paste', (event) => {
     const cells = event.clipboardData?.getData('text/plain') ?? '';

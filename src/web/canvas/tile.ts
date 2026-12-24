@@ -1,7 +1,8 @@
 /** One frame on the canvas: a picture, or the place where one will come. */
 import { planExport } from '../../core/export.ts';
 import type { Tile } from '../../core/places.ts';
-import { wordsOf } from '../../core/request.ts';
+import { askedWith, shotBehind, wordsOf } from '../../core/request.ts';
+import { labelsOf, spoken } from '../../core/words.ts';
 import type { Id } from '../../shared/types.ts';
 import type { Desk } from '../app/desk.ts';
 import { h, setText } from '../app/dom.ts';
@@ -10,6 +11,8 @@ import { stateOf, type Shown, type TileState } from './shown.ts';
 
 /** What the "!" on a picture means. */
 const CHECK = 'Tờ này cắt chưa chắc: xem lại vết cắt và xem có đúng món không';
+/** The same on one that was asked for because of an outlined part, and did not fit into the original. */
+const WHOLE = 'AI vẽ lại cả ảnh, không chỉ vùng khoanh. Muốn lấy lại phần nào của ảnh gốc thì mở Sửa ảnh rồi dùng Khôi phục';
 const NAMELESS = 'Chưa có tên';
 
 export interface TileView {
@@ -57,6 +60,9 @@ export function makeTile(desk: Desk, id: Id): TileView {
     el.append(next);
   };
 
+  /** Words of a request, with the pictures they name as `@` calls them now. */
+  const readable = (text: string) => (text.includes('@[') ? spoken(text, labelsOf(store.get().open!)) : text);
+
   /** What stands in the frame while there is no picture. */
   const fillEmpty = ({ item, coming }: Tile, open: number) => {
     const { shot, failed, elsewhere, request } = coming!;
@@ -68,8 +74,7 @@ export function makeTile(desk: Desk, id: Id): TileView {
       body = { state, words, again, els: failed ? [words, again!] : [h('i', { class: 'tile-spin' }), words] };
       el.append(...body.els);
     }
-    const asked = shot.wish || [item.name, item.note].map((text) => text.trim()).filter(Boolean).join(', ') || 'Chờ ảnh';
-    setText(body.words, failed ?? (elsewhere ? 'Chờ ảnh từ máy khác' : asked));
+    setText(body.words, failed ?? (elsewhere ? 'Chờ ảnh từ máy khác' : readable(askedWith(item, shot)) || 'Chờ ảnh'));
     if (!body.again) return;
     setText(body.again, `Thử lại ${open} ảnh`);
     // Only the machine that made the request can ask for it again.
@@ -91,6 +96,9 @@ export function makeTile(desk: Desk, id: Id): TileView {
     el.prepend(picture.el);
     if (wanted) picture.load(wanted);
   };
+
+  /** It was asked for because of an outlined part, and all of it is new. */
+  const isWhole = ({ variant }: Tile) => variant?.check === true && Boolean(shotBehind(store.get().open!, variant)?.area);
 
   /** Its size, and the file it will be. */
   const about = ({ item, variant }: Tile): string => {
@@ -123,10 +131,10 @@ export function makeTile(desk: Desk, id: Id): TileView {
       setText(foot, about(tile));
     }
     const words = { new: '', picked: 'đã chốt', rejected: 'đã bỏ', waiting: 'đang chờ ảnh', failed: 'không tạo được ảnh' }[state];
-    const label = [called, `bản ${version}`, words, variant?.check && 'cắt chưa chắc', lack === 'both' && 'thiếu file ảnh'].filter(Boolean).join(', ');
+    const label = [called, `bản ${version}`, words, variant?.check && (isWhole(tile) ? 'AI vẽ lại cả ảnh' : 'cắt chưa chắc'), lack === 'both' && 'thiếu file ảnh'].filter(Boolean).join(', ');
     if (el.ariaLabel !== label) el.ariaLabel = label;
     if (!isHovered) return;
-    const asked = variant ? wordsOf(store.get().open!, id) : coming!.failed ?? '';
+    const asked = variant ? readable(wordsOf(store.get().open!, id)) : coming!.failed ?? '';
     const whole = [called, item.code.trim(), version > 1 && `bản ${version}`].filter(Boolean).join(' ');
     el.title = [whole, lack ? missingText(variant!.file) : asked].filter(Boolean).join('\n');
   };
@@ -144,7 +152,7 @@ export function makeTile(desk: Desk, id: Id): TileView {
       shown = { ...next };
       if (tile.variant) fillPicture(tile); else fillEmpty(tile, open);
       mark('tile-tick', state === 'picked', 'Đã chốt', '');
-      mark('tile-doubt', tile.variant?.check === true, CHECK, '!');
+      mark('tile-doubt', tile.variant?.check === true, isWhole(tile) ? WHOLE : CHECK, '!');
       say();
     },
     lie(x, y, dx, dy) {

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { meets, type Box } from '../../../src/core/box.ts';
 import { pull } from '../../../src/web/canvas/edge.ts';
 import { snap } from '../../../src/web/canvas/snap.ts';
+import { timeOf } from '../../speed.ts';
 
 const box = (x: number, y: number, w = 40, h = 20): Box => ({ x, y, w, h });
 /** A frame from 0 to 100 and from 0 to 60. */
@@ -42,11 +43,8 @@ test('the nearest line wins, and of several as near the closest frame', () => {
 
 test('with 1500 frames in sight a step is quick', () => {
   const many = Array.from({ length: 1500 }, (_, n) => box((n % 50) * 190, Math.floor(n / 50) * 220, 100 + (n * 37) % 68, 168));
-  const times = Array.from({ length: 200 }, (_, n) => {
-    const from = performance.now();
-    snap(box(n * 41.3, n * 29.7, 168, 131), many.filter((one) => meets(one, { x: -9, y: -9, w: 1e4, h: 1e4 })), 46);
-    return performance.now() - from;
-  }).sort((a, b) => a - b);
+  const step = (n: number) => snap(box(n * 41.3, n * 29.7, 168, 131), many.filter((one) => meets(one, { x: -9, y: -9, w: 1e4, h: 1e4 })), 46);
+  const times = Array.from({ length: 200 }, (_, n) => timeOf(() => step(n))).sort((a, b) => a - b);
   assert.ok(times[100]! < 1, `${times[100]} ms`);
 });
 

@@ -1,11 +1,12 @@
 /** The calls of the page, one line each, in the order of `Api` in shared/types.ts. */
 import { readBoard, readItem, readLayout, readRequest, readStyle } from '../core/files.ts';
-import { isSafeName } from '../core/ids.ts';
+import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
 import type { OpenProject, Reader } from './project.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
+import { saveSingle } from './singles.ts';
 
 export interface Call extends Reader {
   query: URLSearchParams;
@@ -38,7 +39,11 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
   const picture = (folder: 'images' | 'thumbs'): Route[2] => async (call, slug, file) => {
     const place = ['boards', slug, folder, png(file)];
     const data = await call.png();
-    return change(async () => { await boards.mustExist(slug); await disk.write(place, data); });
+    return change(async () => {
+      await boards.mustExist(slug);
+      if (isOutline(file)) await disk.ignoreNew();
+      await disk.write(place, data);
+    });
   };
   const drop = (place: string[]) => change(() => disk.trash(place));
   const inInbox = (slug: string, file: string) => { if (isInboxName(file)) return ['boards', slug, 'inbox', file]; throw noFile(); };
@@ -94,6 +99,12 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
     }],
     ['GET', 'boards/:/exports', (_, slug) => boards.exported(slug)],
     ['DELETE', 'boards/:/exports/:', async (_, slug, file) => { const gone = png(file); return change(() => exports.drop(slug, gone)); }],
+    ['PUT', 'boards/:/png/:', async (call, slug, file) => {
+      const to = png(file);
+      const data = await call.png();
+      // The board may be gone: what somebody still had in hand is saved all the same.
+      return change(() => saveSingle(disk, slug, to, data));
+    }],
     ['PUT', 'styles/:', async (call, id) => {
       const style = matching(readStyle(await call.json()), id);
       return changeThing(call.page, `styles/${id}`, () => styles.save(call.page, style));

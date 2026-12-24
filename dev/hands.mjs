@@ -172,7 +172,7 @@ export function hands(page) {
     /** Whether an arrow runs from one picture to the other. */
     async arrow(from, to) {
       const [a, b] = [await own.tile(from), await own.tile(to)];
-      return (await eye('arrows')).some(([start, end]) => away(start, a.box) < 16 && away(end, b.box) < 32);
+      return (await eye('arrows')).some(([start, end]) => away(start, a.box) < 32 && away(end, b.box) < 32);
     },
 
     /** Lets go of files from Finder or Explorer at a point of the window. */

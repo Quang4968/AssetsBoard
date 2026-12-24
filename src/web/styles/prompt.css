@@ -8,6 +8,8 @@
 .marks > textarea:read-only { color: var(--muted); }
 .marks-back { color: transparent; pointer-events: none; }
 .marks-back mark { border-radius: 3px; background: var(--token); box-shadow: 0 0 0 1px var(--token); color: transparent; }
+/* It names a picture that is not on the board any more. */
+.marks-back mark.gone { background: none; box-shadow: 0 0 0 1px var(--bad); }
 
 /* The box at the bottom, see panels/prompt.ts. It stays below the bars at the top: in a low window the table gives way. --aside: so far
    from the middle of the page, see panels/room.ts. */
@@ -29,12 +31,16 @@
 .panels[data-room='small'] .prompt-lots span { display: none; }
 .few, .few-list { display: flex; flex: none; align-items: center; gap: 7px; }
 .few img { width: 26px; height: 26px; object-fit: contain; }
+/* Its file is not there: an empty place, not the broken picture of the browser. */
+.few img.gone { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"); }
 .prompt-line .few-more { color: var(--text); font-weight: 600; }
 
 /* Open: style and pictures, the text, the table, and the last row */
 .prompt-full { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
 .prompt-top { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 7px; margin-bottom: 10px; }
 .prompt-top > .icon-btn { margin: 6px 0; }
+/* The picture with its outlined part is higher than a line is otherwise. In a narrow window it stands on a line of its own. */
+@media (min-width: 501px) { .prompt-top:has(.prompt-from:not([hidden]) > .prompt-area:not([hidden])) > .icon-btn { margin-top: 15px; } }
 .prompt-with, .prompt-from { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 .prompt-style { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: min(100%, 280px); height: 40px; padding: 0 10px 0 6px;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); }
@@ -42,9 +48,18 @@
 .prompt-refs { display: flex; flex: none; margin-right: 2px; }
 .prompt-refs img { width: 26px; height: 26px; object-fit: contain; }
 .prompt-refs img + img { margin-left: -1px; }
+.prompt-refs .left-out { opacity: .25; filter: grayscale(1); }
 .prompt-refs[hidden] + .cut { padding-left: 4px; }
 .prompt-from .few img { width: 40px; height: 40px; padding: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--tile); }
 .prompt-from .few-more { color: var(--muted); }
+/* The picture with its outlined part. --part: the file that shows it. Both are equally large, so the colour lies where the part is, with a white edge
+   that is seen on every picture. */
+.prompt-area { display: flex; flex: none; align-items: center; gap: 2px; }
+.prompt-area > button:first-child { position: relative; width: 58px; height: 58px; padding: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--tile); }
+.prompt-area > button:first-child:hover { border-color: var(--edge); }
+.prompt-area img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.prompt-area i { position: absolute; inset: 3px; filter: drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff); }
+.prompt-area i::before { content: ''; position: absolute; inset: 0; background: #ff3b6bb0; mask: var(--part) center / contain no-repeat; }
 /* 3 to 8 lines */
 .prompt .marks { flex: 0 1 auto; min-height: 88px; max-height: 198px; border-radius: var(--r-m); font-size: 15px; }
 .prompt .marks > * { padding: 10px 11px; line-height: 22px; }
@@ -57,6 +72,36 @@
 .prompt-go[aria-busy='true'] { opacity: .7; cursor: default; }
 .panels[data-room='small'] .prompt-sum { flex-basis: 100%; justify-content: flex-start; order: -1; min-height: 0; text-align: left; }
 .panels[data-room='small'] .prompt-sum:empty { display: none; }
+
+/* The pictures that `@` can name, see panels/mentions.ts: it says where the list lies, and draws only the lines that can be seen. */
+.mentions { position: absolute; z-index: 61; width: min(300px, calc(100% - 16px)); padding: 6px; overflow: hidden auto; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--pop); box-shadow: var(--shadow); }
+.mentions::before { content: ''; display: block; height: calc(var(--lines) * 38px); }
+.mentions > li { position: absolute; right: 6px; left: 6px; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 9px;
+  border-radius: var(--r-s); cursor: pointer; }
+.mentions > li:hover { background: var(--hover); }
+.mentions > li[aria-selected='true'] { background: var(--on); }
+.mentions img { flex: none; width: 30px; height: 30px; object-fit: contain; }
+/* A long name is cut. What tells two items of one name apart stays. */
+.mention-called { display: flex; }
+.mention-called > :last-child { flex: none; white-space: pre; }
+.mention-version { flex: none; color: var(--muted); font: 11px var(--mono); }
+
+/* The values that stand for the marks a person made up, see panels/values.ts */
+.values { flex: 0 1000 auto; min-height: 88px; max-height: 210px; margin-top: 10px; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: var(--r-m); }
+.values-head { position: sticky; top: 0; z-index: 1; display: block; padding: 8px 11px; background: var(--well); font-weight: 600; }
+.values-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 9px 11px; }
+.values-line + .values-line { border-top: 1px solid var(--line); }
+.values-fields { display: contents; }
+.values-mark { max-width: 100%; padding: 1px 6px; border-radius: 4px; background: var(--token); overflow-wrap: anywhere; }
+.values-one { position: relative; max-width: min(100%, 260px); }
+.values-one > .field { width: 112px; text-overflow: ellipsis; }
+/* As wide as its value, up to a point. */
+@supports (field-sizing: content) { .values-one > .field { width: auto; min-width: 112px; max-width: 100%; field-sizing: content; } }
+.values-one > .icon-btn { position: absolute; top: 4px; right: 4px; min-width: 22px; height: 22px; padding: 0; background: var(--field); }
+.values-one > .icon-btn .icon { width: 11px; height: 11px; }
+@media (hover: hover) { .values-one:not(:hover, :focus-within) > .icon-btn { opacity: 0; } }
 
 /* The table for a whole batch, see panels/many.ts */
 .many { display: flex; flex: 0 1000 auto; flex-direction: column; min-height: 102px; margin-top: 10px; overflow: hidden; border: 1px solid var(--line);
@@ -93,6 +138,9 @@
   .prompt[data-open] { padding: 10px; }
   .prompt-top { margin-bottom: 6px; }
   .prompt .marks { min-height: 44px; }
+  .values { min-height: 48px; margin-top: 6px; }
+  .values-head { display: none; }
+  .values-line { padding-block: 8px; }
   .many { min-height: 74px; margin-top: 6px; }
   .prompt-foot { margin-top: 7px; }
 }

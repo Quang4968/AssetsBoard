@@ -5,6 +5,8 @@
 
 /** Version of the files on disk. A newer number is refused, never rewritten. */
 export const FORMAT = 1;
+/** That of a request with named pictures, filled marks or an outlined part: a version from before there were any would write it without them. */
+export const REQUEST_FORMAT = 2;
 /** Version of the contract between the module and the app that hosts it. */
 export const CONTRACT = 1;
 
@@ -44,7 +46,7 @@ export interface Board {
   /** Pictures asked for per item and request. */
   variants: number;
   mode: ShotMode;
-  /** Sentence with `<ten>`, `<mo_ta>` marks that starts every prompt. */
+  /** Sentence with `<ten>`, `<mo_ta>` marks that starts every prompt. It can name pictures as `@[id]` and hold marks of the person's own. */
   template: string;
   export: ExportPreset;
 }
@@ -113,13 +115,16 @@ export interface Variant {
    * Exported number = item.start + slot - 1.
    */
   slot: number | null;
-  /** Request that made it; null for a picture dropped in by hand. */
+  /** Request that made it; null for one that a person brought, or made out of `parent`. */
   requestId: Id | null;
   /** Model the tool reported, when known. */
   model: string | null;
   /** The variant it was redone from. */
   parent: Id | null;
-  /** The cut was uncertain (no transparency, or a sheet that did not split into the expected number). */
+  /**
+   * Somebody should look at it: the cut was uncertain (no transparency, or a sheet that did not split into the expected number), or only a part was asked
+   * for and all of it is new, see Shot.area.
+   */
   check: boolean;
   /** For a picture from the inbox the time of its file, so that two windows that take it in write the same. */
   createdAt: string;
@@ -132,6 +137,7 @@ export type ShotState = 'waiting' | 'done' | 'failed' | 'cancelled';
 
 /** `asset-board/boards/<slug>/requests/R001kqvm.json`, with the text for the agent beside it in `R001kqvm.md`. */
 export interface Request {
+  /** REQUEST_FORMAT where an older version would lose something of it, otherwise FORMAT. */
   format: number;
   /** R001 and up per board, with four letters behind it (R001kqvm): two people may both make the next one before they share their work. People see R001. */
   id: Id;
@@ -157,8 +163,14 @@ export interface Shot {
   from: Id | null;
   /** More variants whose pictures are sent along, behind the one of `from`: one new picture is made out of all of them. */
   also: Id[];
-  /** What the person typed for this very picture. Empty when it was asked for in the words of the board's template. */
+  /** Variants that its words name with `@`. Their pictures are sent along as well, behind those of `from` and `also`. */
+  named: Id[];
+  /** What the person typed for this very picture, a named picture as `@[id]`. Empty when it was asked for in the words of the board's template. */
   wish: string;
+  /** What stood for the marks a person made up in the template, e.g. { "màu": "đỏ" } for `<màu>`. */
+  fill: Record<string, string>;
+  /** File in `images/` that shows the picture of `from` with one part outlined: only that part shall be drawn anew. */
+  area: string | null;
   /** An item on it had all the settled pictures it needs when this one was asked for: the person wants to see another all the same. */
   extra: boolean;
   state: ShotState;
@@ -239,6 +251,7 @@ export type ServerEvent =
  * PUT    /api/boards/:slug/exports/:file?from=<what it shows>  PNG bytes  -> {changed: boolean, kept: boolean, path: string}
  * GET    /api/boards/:slug/exports                                     -> string[], the PNG files there
  * DELETE /api/boards/:slug/exports/:file                               (moved to asset-board/trash/)
+ * PUT    /api/boards/:slug/png/:file         PNG bytes                 -> {file: string, path: string}, under another name when that one is taken
  * PUT    /api/styles/:id                     StyleSet
  * PUT    /api/styles/:id/refs/:file          PNG bytes
  * POST   /api/open                           {path}                    (opens a folder, only where Project.opens is true)
@@ -272,6 +285,8 @@ export interface Api {
   putExport(slug: string, file: string, png: Blob, from: string): Promise<{ changed: boolean; kept: boolean; path: string }>;
   exported(slug: string): Promise<string[]>;
   dropExport(slug: string, file: string): Promise<void>;
+  /** One picture as a file to take along. What is there is never written over: somebody may be working on it. */
+  savePng(slug: string, file: string, png: Blob): Promise<{ file: string; path: string }>;
   saveStyle(style: StyleSet): Promise<void>;
   putRef(styleId: Id, file: string, png: Blob): Promise<void>;
   /** The path is relative to the project folder, like in the message `reveal`. */
@@ -283,6 +298,11 @@ export interface Api {
 }
 
 // ---------------------------------------------------------------- pictures
+
+/** A picture in memory, four bytes per pixel: red, green, blue, alpha. Colours are not multiplied with alpha. */
+export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
+/** Part of a picture in its pixels. `right` and `bottom` are the first column and row outside. */
+export interface Frame { left: number; top: number; right: number; bottom: number }
 
 /** One object cut out of a picture, trimmed to its pixels. */
 export interface Cut { png: Blob; thumb: Blob; width: number; height: number }
@@ -304,6 +324,17 @@ export interface Pictures {
   takeIn(picture: Blob, columns: number, rows: number, used: number): Promise<TakenIn>;
   /** A picture dropped in by hand, or a style reference: decoded, trimmed when it has transparency, re-encoded as PNG. */
   normalise(picture: Blob, longest: number): Promise<Cut>;
+  /** The pixels of a picture, exactly as they are in its file. */
+  open(picture: Blob): Promise<Pixels>;
+  /** A part of a picture, just as large as the frame says. */
+  cut(picture: Blob, frame: Frame): Promise<Cut>;
+  /** A picture that was worked on, as files. Trimmed when its background is see-through, unless it has to stay `whole`. */
+  finish(picture: Pixels, whole?: boolean): Promise<Cut>;
+  /**
+   * The original with only one part of the new picture in it, see Shot.area. Everything around that part stays pixel for pixel. `inside`: see Store.keepArea.
+   * Null when the new picture does not fit: it shows something else around the part.
+   */
+  graft(original: Blob, came: Blob, inside: Blob): Promise<Cut | null>;
   /** The picture as it is exported. */
   exportPicture(png: Blob, options: { size: number | null; square: boolean; margin: number }): Promise<Blob>;
   /** One PNG with every item in the right relative size and its name below. */
@@ -340,7 +371,7 @@ export interface Host {
   can: { askAgent: boolean; reveal: boolean };
   post(message: PageMessage): void;
   listen(on: (message: HostMessage) => void): () => void;
-  /** Loads the page anew, once everything is saved. */
+  /** Loads the page anew, once everything is saved and nobody has anything in hand. */
   renew(): void;
 }
 
@@ -383,6 +414,8 @@ export interface Notice {
   offersAll?: true;
   /** The notice has a button that takes back the last step. It goes with the next step. */
   undoes?: true;
+  /** The notice has a button that opens this folder, where the page can do that. */
+  folder?: string;
 }
 
 export interface AppState {
@@ -437,14 +470,24 @@ export interface ExportResult {
   old: string[];
 }
 
-/** What the person asks for in the box at the bottom. */
-export type Ask =
+/** What an ask can have besides, whatever it is about. */
+export interface AskMore {
+  /** What shall stand for each mark that a person made up, e.g. { "màu": ["đỏ", "vàng"] }: everything is drawn once with every value. */
+  values?: Record<string, string[]>;
+  /** So many versions, in place of the number the board has. */
+  versions?: number;
+}
+/** What the person asks for in the box at the bottom. In its words a picture stands as `@[id]`, see core/words.ts. */
+export type Ask = AskMore & (
   /** Pictures of these items, in the words of the board's template. */
   | { kind: 'items'; items: Id[] }
-  /** New versions of pictures on the canvas, `wish` says what shall be different. `together`: one new picture out of all of them, for the item of the first. */
-  | { kind: 'again'; pictures: Id[]; wish: string; together: boolean }
+  /**
+   * New versions of pictures on the canvas, `wish` says what shall be different. `together`: one new picture out of all of them, for the item of
+   * the first. `area`: of the one picture only the outlined part, see Shot.area.
+   */
+  | { kind: 'again'; pictures: Id[]; wish: string; together: boolean; area?: string | null }
   /** An item that is not on the board yet, in the person's own words. */
-  | { kind: 'new'; text: string };
+  | { kind: 'new'; text: string });
 /** `line`: the sentence for the chat. */
 export interface Asked { line: string; request: Id }
 
@@ -496,6 +539,29 @@ export interface Store {
   /** Add pictures by hand to an item; null: each becomes a new one, called like its file. `at`: where on the canvas, otherwise beside its other pictures. */
   dropPictures(itemId: Id | null, files: File[], at?: Spot): Promise<void>;
 
+  // one picture by hand
+  /** The pixels of a picture of the board, and of a reference picture of a style. */
+  openPicture(id: Id): Promise<Pixels>;
+  openRef(styleId: Id, file: string): Promise<Pixels>;
+  /** Cuts a frame out of a picture. What is in it becomes a new version beside it, which this resolves to. The picture itself stays. */
+  cropPicture(id: Id, frame: Frame): Promise<Id>;
+  /**
+   * What a person made of a picture becomes a new version beside it, as one step. `instead`: when that picture is settled, the new one is settled
+   * in its place and gets its number.
+   */
+  addTouchedUp(id: Id, picture: Pixels, instead: boolean): Promise<Id>;
+  /**
+   * Keeps a picture with a part of it outlined, for a request that is about that part only. `inside`: as large as the picture, full where the part
+   * is and empty elsewhere. Resolves to what Ask.area wants.
+   */
+  keepArea(outlined: Pixels, inside: Pixels): Promise<string>;
+  /** Saves pictures as PNG files with names a person can read. `folder` is for `reveal`. */
+  savePngs(ids: Id[]): Promise<{ folder: string; files: string[] }>;
+  /** The same for a picture that is on no board, beside those of this board, which may be gone itself. */
+  saveFile(slug: string, name: string, picture: Pixels): Promise<{ folder: string; files: string[] }>;
+  /** Something is being made that is not on the board yet. As long as that is so the browser asks before the page goes, and the host is told that there is something to save. */
+  setUnsaved(isUnsaved: boolean): void;
+
   // style
   createStyle(name: string): Promise<void>;
   editStyle(id: Id, patch: Partial<Pick<StyleSet, 'name' | 'rules'>>): void;
@@ -510,7 +576,7 @@ export interface Store {
 
   // view
   setView(patch: Partial<ViewState>): void;
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes'>): void;
+  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void;
   dismiss(id: number): void;
   /** Send text to the chat when the host can, otherwise copy it. Resolves to what happened. */
   sendToChat(text: string): Promise<'sent' | 'copied'>;

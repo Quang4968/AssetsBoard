@@ -110,7 +110,7 @@ suite('a round', { concurrency: true }, () => {
       'asset-board/styles/mem/style.json',
     ]);
     const text = (path: string) => readFileSync(join(project, 'asset-board', path), 'utf8');
-    assert.equal(text('.gitignore'), '/.lock\n/trash/\n/boards/*/inbox/\n/boards/*/requests/*.md\n/exports/*/tong-quan-*.png\n*.tmp\n');
+    assert.equal(text('.gitignore'), '/.lock\n/trash/\n/boards/*/inbox/\n/boards/*/requests/*.md\n/boards/*/images/vung-*.png\n/exports/*/tong-quan-*.png\n/png/\n*.tmp\n');
     assert.equal(text('boards/do-choi/items/xe.json'), writeJson(xe));
   });
 

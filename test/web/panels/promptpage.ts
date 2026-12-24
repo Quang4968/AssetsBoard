@@ -62,3 +62,19 @@ export const goTo = async (slug: string) => {
   await see(`store.get().open.slug === '${slug}'`, slug);
   await page.sleep(50);
 };
+/** The names the open list offers, with their version, and > before the one that would be taken. Null when there is no list. */
+export const listed = () => js<string[] | null>(`(() => { const list = document.querySelector('.mentions'); return list?.checkVisibility()
+  ? [...list.children].map((line) => (line.ariaSelected === 'true' ? '> ' : '') + line.innerText.replace(/\\s+/g, ' ')) : null; })()`);
+/** What stands on a coloured ground in the field. One that names nothing any more has a ? before it. */
+export const marked = () => js<string[]>(`[...document.querySelectorAll('.marks-back mark')].map((mark) => (mark.className ? '?' : '') + mark.textContent)`);
+/** Undo of the browser itself, as with the keys of the person. */
+export const undo = () => page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: 4, commands: ['undo'] });
+/** Another window calls an item otherwise. */
+export const renamedElsewhere = (id: string, name: string) => elsewhere(`items.set('${id}', { ...items.get('${id}'), name: '${name}' })`,
+  `store.get().open.items.some((item) => item.id === '${id}' && item.name === '${name}')`);
+/** Each mark of the card with what stands in its fields, and > before the one with the keyboard. */
+export const values = () => js<string[]>(`[...document.querySelectorAll('.values-line')].filter((line) => line.checkVisibility())
+  .map((line) => [line.querySelector('.values-mark').innerText, ...[...line.querySelectorAll('input')].map((one) => (one === document.activeElement ? '>' : '') + one.value)].join(' | '))`);
+/** Clicks into a field of the card, all of them counted from the first one of the first mark. */
+export const into = async (n: number) => page.click(...await js<[number, number]>(
+  `(() => { const r = document.querySelectorAll('.values-one input')[${n}].getBoundingClientRect(); return [r.x + 12, r.y + r.height / 2]; })()`));

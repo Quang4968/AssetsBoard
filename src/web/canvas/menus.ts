@@ -25,6 +25,7 @@ export function pictureMenu(desk: Desk, at: Point, ids: Id[]): void {
   const n = pictures.length > 1 ? ` (${pictures.length})` : '';
   const off = !project?.writer;
   const are = (state: VariantState) => there.every(({ variant }) => variant.state === state);
+  const isComparable = pictures.length === 2 || (!n && pictureOf(open, there[0]!.variant.parent ?? '') !== null);
   const visible = new Set(shown(store.get()).map(({ id }) => id));
   const family = n ? [] : act.family(pictures[0]!).filter((id) => visible.has(id));
   const tidy: MenuLine[] = [{ text: 'Xếp gọn', icon: 'grid', key: 'A', off, act: () => desk.canvas.arrange('tidy') }, '-'];
@@ -37,11 +38,15 @@ export function pictureMenu(desk: Desk, at: Point, ids: Id[]): void {
     { text: `Vẽ lại từ ảnh này${n}`, icon: 'refresh', key: 'R', off, act: () => act.again(pictures) },
     { text: `Tạo thêm bản mới${n}`, icon: 'plus', key: 'N', off, act: () => act.more(pictures) },
     { text: 'Lấy lại câu mô tả', icon: 'copy', key: 'L', off: Boolean(n), act: () => act.words(pictures[0]!) },
+    { text: pictures.length === 2 ? 'So hai ảnh này' : 'So với ảnh gốc', icon: 'compare', key: 'V', off: !isComparable, act: () => act.compare(pictures) },
     '-',
+    { text: 'Sửa ảnh', icon: 'brush', key: 'E', off: off || Boolean(n), act: () => act.edit(pictures[0]!) },
+    { text: 'Cắt khung', icon: 'crop', key: 'C', off: off || Boolean(n), act: () => act.crop(pictures[0]!) },
     { text: `Dùng làm ảnh mẫu${n}`, icon: 'pencil', off, act: () => void act.asModel(pictures) },
     { text: `Chuyển sang món khác${n}`, icon: 'move', off, act: () => act.give(pictures) },
     ...(family.length > 1 ? [kin] : []),
     { text: 'Sửa món', icon: 'table', off: there.some((one) => one.item !== item), act: () => store.setView({ left: 'items', item: item.id }) },
+    { text: `Lưu PNG${n}`, icon: 'download', off, act: () => void act.savePngs(pictures) },
   ], { label: 'Ảnh' });
 }
 

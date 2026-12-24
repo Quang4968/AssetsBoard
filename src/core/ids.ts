@@ -39,3 +39,11 @@ export function plainSlug(name: string): string {
 export function isSafeName(name: string): boolean {
   return name.length > 0 && name.length <= 120 && !/[\p{Cc}\p{Cs}<>:"/\\|?*]/u.test(name) && !/^\.|[. ]$/.test(name) && !RESERVED.test(name);
 }
+
+/** Windows and macOS take two names that differ only in this for one file. */
+export const oneName = (file: string): string => file.normalize('NFC').toLowerCase();
+
+/** A picture with one part outlined, for a request that is about that part only. The part itself lies beside it, under a name of its own. */
+export const outlineFile = (id: string): string => `vung-${id}.png`;
+export const isOutline = (file: string): boolean => /^vung-.*\.png$/i.test(file);
+export const insideOf = (outline: string): string => outline.replace(/\.png$/, '-trong.png');

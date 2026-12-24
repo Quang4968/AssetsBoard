@@ -1,5 +1,5 @@
 /** Pictures the person brings: onto an item, or as references of a style. And the styles themselves. */
-import { called, newStyle } from '../../core/board.ts';
+import { called, isDone, newStyle } from '../../core/board.ts';
 import { frameOf, TILE } from '../../core/places.ts';
 import { newId, newLetters, slugify } from '../../core/ids.ts';
 import { same } from '../../core/merge.ts';
@@ -86,7 +86,8 @@ export function createByHand({ state, saving, edits, api, pictures, now }: Parts
     if (!there) state.notify('error', `Chưa thêm được ${listed(made.map(({ file }) => file), 'ảnh khác', 3)}: ${NO_PLACE}`);
     const { open } = state.get();
     const item = open?.items.find(({ id }) => id === itemId);
-    if (item) state.notify('done', `Đã thêm ${made.length} ảnh vào ${called(open!, item)}.`, { undoes: true });
+    // Whoever brings a picture back from another program easily takes it for the settled one.
+    if (item) state.notify('done', `Đã thêm ${made.length} ảnh vào ${called(open!, item)}.${isDone(item) ? ' Ảnh đang chốt vẫn như cũ.' : ''}`, { undoes: true });
   }
 
   async function add(id: Id, files: File[]): Promise<void> {

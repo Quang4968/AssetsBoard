@@ -50,7 +50,7 @@ export const visible = (at: string) => `[...document.querySelectorAll(${JSON.str
 /** The words of what can be seen, one text for each element. */
 export async function words(at: string): Promise<string[]> {
   // What the browser has put off drawing has no words yet, like the rows of a long list on a busy machine.
-  await js('new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); })');
+  await js('await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); })');
   return js(`${visible(at)}.map((one) => one.innerText.replace(/\\s+/g, ' ').trim())`);
 }
 /** Clicks the button with these words or this name. */

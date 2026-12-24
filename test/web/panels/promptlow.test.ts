@@ -1,6 +1,6 @@
 /** The open box in low and narrow windows, e.g. a pane above a terminal. */
 import assert from 'node:assert/strict';
-import { act, begin, choose, js, page, press, see, ticked } from './promptpage.ts';
+import { act, begin, choose, into, js, page, paste, press, see, ticked } from './promptpage.ts';
 
 const LINES = Array.from({ length: 8 }, (_, n) => `dòng ${n + 1}`).join('\n');
 /** What is wrong with the last row: a part of it out of sight, or something that lies over it. And with the box: below the bars, nothing to scroll. */
@@ -49,5 +49,33 @@ for (const [width, height] of [[1100, 420], [900, 460], [560, 420], [560, 600]] 
     await page.key('ArrowDown');
     await page.type(`\n${LINES}`);
     assert.deepEqual(await wrong(), [], 'the table and eight lines');
+  }, 'items=40', [width, height]);
+}
+
+act('900x560: the line of a new mark comes into sight, also where the table leaves room for one only', async () => {
+  await js(`desk.prompt.many()`);
+  await page.type(', tông <màu>');
+  await page.type(', nền <kiểu nền>');
+  assert.ok(await js(`(() => { const [line, card] = ['.values-line:last-child', '.values'].map((at) => document.querySelector(at).getBoundingClientRect()); return line.top >= card.top && line.bottom <= card.bottom; })()`));
+  assert.deepEqual(await wrong(), []);
+}, 'items=40', [900, 560]);
+
+for (const [width, height] of [[1100, 420], [560, 420], [560, 600]] as const) {
+  act(`${width}x${height}: the same with values, and with values, a table and eight lines at once`, async () => {
+    const seen = () => js<number[]>(`['.marks', '.values', '.many-list'].map((at) => document.querySelector(at).clientHeight)`);
+    await choose('v1x0');
+    await begin();
+    await page.type(`<màu>, <dây>\n${LINES}`);
+    await into(0);
+    await paste(Array.from({ length: 30 }, (_, n) => `màu ${n}`).join('\n'));
+    assert.deepEqual(await wrong(), [], 'eight lines, two marks and thirty values');
+    await js(`document.querySelector('#prompt-text').focus(); document.querySelector('#prompt-text').setSelectionRange(0, 0)`);
+    await page.type('<tên> ');
+    await js(`desk.prompt.many(store.get().open.items.map(({ id }) => id)); document.querySelector('.values').scrollTop = 0`);
+    assert.equal((await ticked()).length, 40);
+    assert.deepEqual(await wrong(), [], 'and the table');
+    const [text, values, table] = await seen();
+    assert.ok(text! >= 42 && values! >= 44 && table! >= 28, `of each something can be seen: ${text} ${values} ${table}`);
+    assert.ok(await js(`(() => { const [field, card] = ['.values-one input', '.values'].map((at) => document.querySelector(at).getBoundingClientRect()); return field.top >= card.top && field.bottom <= card.bottom; })()`), 'a whole field of the values');
   }, 'items=40', [width, height]);
 }

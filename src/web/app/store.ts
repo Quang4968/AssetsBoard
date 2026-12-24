@@ -13,6 +13,7 @@ import { createRequests } from './requests.ts';
 import { createSaving } from './saving.ts';
 import { createState, refusal, type Tastes } from './state.ts';
 import { followTheme } from './theme.ts';
+import { createVersions } from './versions.ts';
 
 export interface StoreParts { api: Connection; pictures: Pictures; host: Host; now?: () => string }
 
@@ -39,6 +40,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
   const boards = createBoards({ state, disk, saving, edits, intake, api, host });
   const requests = createRequests({ state, disk, saving, edits, intake, now });
   const byHand = createByHand({ state, saving, edits, api, pictures, now });
+  const versions = createVersions({ state, saving, edits, api, pictures, now });
   const exporting = createExporting({ state, api, pictures });
   const chat = createChat(state, host, api);
 
@@ -57,6 +59,11 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
 
     planRequest: requests.planRequest, stopRequest: requests.stopRequest,
     makeRequest: told(requests.makeRequest), resumeRequests: told(requests.resumeRequests),
+
+    openPicture: told(versions.openPicture), openRef: told(versions.openRef), cropPicture: told(versions.cropPicture),
+    addTouchedUp: told(versions.addTouchedUp), keepArea: told(versions.keepArea), savePngs: told(versions.savePngs), saveFile: told(versions.saveFile),
+
+    setUnsaved: saving.hold,
 
     dropPictures: told(byHand.dropPictures),
     createStyle: told(byHand.createStyle), editStyle: byHand.editStyle, addRefs: told(byHand.addRefs), removeRef: told(byHand.removeRef),

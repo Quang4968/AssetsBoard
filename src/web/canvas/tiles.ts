@@ -18,6 +18,8 @@ export interface Layer extends Tiles {
   update(state: AppState): void;
   /** The surface was drawn in another place or size. */
   follow(): void;
+  /** Where a picture is drawn now, also on its way to another place. */
+  drawn(id: Id): Box | undefined;
 }
 
 /** Frames so many px of the screen beside the page are there before it gets to them: fewer from afar, where each px has more of them. */
@@ -32,7 +34,8 @@ const PAUSE = 100;
 /** A picture of the board, and its frame once the page has come near it. */
 interface Entry extends Shown { view: TileView | null; isOn: boolean }
 
-export function createTiles(desk: Desk, ground: Ground): Layer {
+/** `moved`: hears when pictures were drawn, maybe elsewhere. */
+export function createTiles(desk: Desk, ground: Ground, moved: () => void): Layer {
   const layer = h('div', { class: 'tiles' });
   const arrows = createArrows();
   const moves = createMoves();
@@ -70,6 +73,7 @@ export function createTiles(desk: Desk, ground: Ground): Layer {
       if (entry.isOn) lay(entry); else if (region && meets(boxOf(entry), region)) isFull = false;
     }
     follow();
+    moved();
     if (moves.isBusy()) ask();
   };
 
@@ -206,6 +210,7 @@ export function createTiles(desk: Desk, ground: Ground): Layer {
     update, follow,
     list() { fresh(); return list; },
     tile(id) { fresh(); return entries.get(id)?.tile; },
+    drawn(id) { const entry = entries.get(id); return entry && boxOf(entry); },
     carry(places) { moves.carry(places); ask(); },
   };
 }

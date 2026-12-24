@@ -30,7 +30,8 @@ export function board(items: Item[], patch: Partial<Board> = {}, requests: Reque
 }
 
 export function shot(file: string, items: Id[], state: ShotState, patch: Partial<Shot> = {}): Shot {
-  const plain: Pick<Shot, 'prompt' | 'from' | 'also' | 'wish' | 'extra' | 'reason'> = { prompt: 'p', from: null, also: [], wish: '', extra: false, reason: null };
+  const plain: Pick<Shot, 'prompt' | 'from' | 'also' | 'named' | 'wish' | 'fill' | 'area' | 'extra' | 'reason'> =
+    { prompt: 'p', from: null, also: [], named: [], wish: '', fill: {}, area: null, extra: false, reason: null };
   return { file: `${file}.png`, items, columns: items.length, rows: 1, width: 1024, height: 1024, ...plain, state, ...patch };
 }
 

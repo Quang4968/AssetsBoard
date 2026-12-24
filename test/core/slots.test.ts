@@ -150,7 +150,7 @@ test('pictures given to another item are new there, and undo puts them back as t
   assert.deepEqual([marks(back(taken, change)), marks(back(taken, change), 1)], ['x2 y- z- v1', 'w1 u-'], 'its number is taken by now, and what came since stays');
   assert.deepEqual(marks(run(back(taken, change), change), 1), 'w1 x- z- u-');
   const liked = run(next, pick(next, ['x']));
-  assert.equal(marks(back(liked, change)), 'x1 y2 z-', 'back in its row whatever was thought of it meanwhile');
+  assert.deepEqual([marks(back(liked, change)), marks(back(liked, change), 1)], ['y2 z-', 'w- x1'], 'one that somebody settled on there stays');
   assert.equal(named(carry(full, ['w', 'x'], 'b')), 'x', 'one that is there already is not touched');
   for (const [ids, to] of [['x', 'a'], ['x', 'gone'], ['w', 'b'], ['', 'b']] as const) assert.equal(carry(full, [...ids], to), null);
   assert.equal(carry(full, ['gone'], 'b'), null);

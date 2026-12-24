@@ -2,6 +2,7 @@
  * The export folder of a board. People polish their pictures right there, so what they made is never written over. A list beside
  * the pictures says what the board wrote into each file: one that holds something else was changed by hand.
  */
+import { oneName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
 import { EXPORT_LIST, type Disk } from './disk.ts';
 import { JSON_LIMIT, type Mend } from './json.ts';
@@ -19,8 +20,6 @@ export interface Exports {
 /** What the board wrote into a file, and a hash of it. A file has two lines when two people exported it before they shared their work. */
 interface Line { file: string; from: string; hash: string }
 
-/** Windows and macOS take two names that differ only in this for one file. */
-const oneName = (file: string) => file.normalize('NFC').toLowerCase();
 /** Git does not share the overview, see .gitignore. */
 const isOverview = (file: string) => /^tong-quan-/i.test(file);
 

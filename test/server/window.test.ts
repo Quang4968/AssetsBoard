@@ -17,7 +17,7 @@ const picture = (id: string, more: object = {}) => ({
 });
 const row = (id: string, n: number, variants: object[]) =>
   ({ format: 1, id, rank: `n${n}`, code: String(60 + n), name: `Món ${id}`, note: 'gỗ', wanted: 1, size: 224, start: 1, variants });
-/** Neither `also` nor `wish` nor `extra`. */
+/** As it was before there were `also`, `wish` and `extra`, or `named`, `fill` and `area`. */
 const shot = (name: string, items: string[], state: string, from: string | null = null) => ({
   file: `${name}.png`, items, columns: items.length, rows: 1, width: 96 * items.length, height: 96,
   prompt: 'a toy', from, state, reason: state === 'failed' ? 'Hết lượt' : null,
@@ -75,7 +75,7 @@ suite('windows', { concurrency: true }, () => {
     const { store, places, texts } = await open(t, server);
     const { open: full } = store.get();
     assert.deepEqual([full!.items.length, full!.problems, texts()], [5, [], []]);
-    assert.deepEqual(full!.requests[1]!.shots.map(({ also, wish, extra }) => [also, wish, extra]), Array(2).fill([[], '', false]));
+    assert.deepEqual(full!.requests[1]!.shots.map(({ also, wish, extra, named, fill, area }) => [also, wish, extra, named, fill, area]), Array(2).fill([[], '', false, [], {}, null]));
     // Six pictures and one place each for three that are to come: the one that failed is still needed.
     assert.deepEqual([Object.keys(places()).length, overlaps(full!)], [9, []]);
     await until(() => existsSync(join(project, LAYOUT)));

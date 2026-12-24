@@ -216,3 +216,17 @@ test('a new item that is taken back while its request is being written: there is
     assert.deepEqual([names(at).at(-1), frames(at)], ['Gấu trúc 0', 0], 'the item alone comes back');
   }
 });
+
+test('a new item is called by the words that were typed for it, without marks and with the name of a picture; its pictures are asked for in all of them', async () => {
+  const at = await open(two());
+  const { store, disk } = at;
+  const ask: Ask = { kind: 'new', text: 'gấu bông <màu>, nơ như @[v1]', values: { màu: ['đỏ', 'vàng'] } };
+  assert.deepEqual([store.planRequest(ask).pictures, store.planRequest(ask).problem], [2, null]);
+  await store.makeRequest(ask);
+  const { name, note, id } = store.get().open!.items.at(-1)!;
+  assert.deepEqual([name, note], ['Gấu bông', 'nơ như Món i1']);
+  const shots = store.get().open!.requests[0]!.shots;
+  assert.deepEqual(shots.map(({ items, wish, named }) => [items, wish, named]), ['đỏ', 'vàng'].map((colour) => [[id], `gấu bông ${colour}, nơ như @[v1]`, ['v1']]));
+  assert.match(told(disk), /gấu bông vàng, nơ như reference image 1\. .*\n/);
+  assert.match(told(disk), /`reference_images`: chỉ có `[^`]*\/images\/v1\.png`/);
+});

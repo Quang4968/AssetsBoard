@@ -1,6 +1,6 @@
 /** Changes to the items of the open board, and taking them back. */
 import { withRoomFor } from '../../core/places.ts';
-import { add, addVariants, apply, bring, carry, edit, giveUp, invert, move, pick, reject, remove, shift, type Change } from '../../core/board.ts';
+import { add, addVariants, apply, bring, bringVersion, carry, edit, giveUp, invert, move, pick, reject, remove, shift, type Change } from '../../core/board.ts';
 import type { BoardFull, Id, Item, Layout, Request, Store, TableRow, Variant } from '../../shared/types.ts';
 import type { Saving } from './saving.ts';
 import type { State } from './state.ts';
@@ -20,13 +20,15 @@ export interface Edits extends Pick<Store, Actions> {
   bring(itemId: Id, variants: Variant[], places: Layout['places']): boolean;
   /** The same with a new item for each of them. */
   bringNew(rows: TableRow[], variants: Variant[], places: Layout['places']): void;
+  /** Adds what a person made out of a picture, see bringVersion in core/board.ts. False when that picture is on the board no more. */
+  bringVersion(from: Id, variant: Variant, instead: boolean): boolean;
   /** Shows a request that was just written. It is a step: taken back, its pictures are given up. */
   asked(request: Request): void;
   /** Gives up on every picture of a request that has not come, failed or not. False when there is none. */
   giveUp(request: Id): boolean;
   /** Takes a new item off the board as if it had never been there, whatever was done since. One that has pictures by now stays. */
   withdraw(itemId: Id): void;
-  /** `job` ends with `bring` or `asked`. Until then an undo is meant for these pictures. */
+  /** `job` ends with `bring`, `bringVersion` or `asked`. Until then an undo is meant for these pictures. */
   coming(job: Promise<unknown>): void;
   /** Whether this picture still has to go to its item: the item is on the board, or in a step that can bring it back, and the picture is nowhere yet. */
   expects(itemId: Id, variantId: Id): boolean;
@@ -201,6 +203,7 @@ export function createEdits(state: State, saving: Saving): Edits {
       const step = open && add(open, rows);
       if (step?.type === 'add') make(open!, { ...step, items: step.items.map((item, n) => ({ ...item, variants: [variants[n]!] })) });
     },
+    bringVersion: (from, variant, instead) => change((open) => bringVersion(open, from, variant, instead)) !== null,
     coming(job) {
       const mine = way = { job, after: newest(), over: asides.at(-1) };
       const ended = () => { if (way === mine) way = null; };

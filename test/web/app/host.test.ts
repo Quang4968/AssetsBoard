@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import type { HostMessage } from '../../../src/shared/types.ts';
 import { connectHost } from '../../../src/web/host/host.ts';
 import { freshStorage } from './fake.ts';
@@ -24,7 +24,7 @@ function page(hash: string, framed = true) {
   const say = (data: unknown, source: unknown = parent, origin = HOST) => { self.dispatchEvent(Object.assign(new Event('message'), { data, source, origin })); };
   /** The frame gets another address of which only the part after # differs. */
   const go = (to: string) => { place.hash = to; self.dispatchEvent(new Event('hashchange')); return reloads; };
-  return { posted, replaced, say, go };
+  return { posted, replaced, say, go, reloads: () => reloads };
 }
 afterEach(() => { for (const name of ['window', 'location', 'history']) Reflect.deleteProperty(globalThis, name); freshStorage(); });
 
@@ -143,4 +143,27 @@ test('unsaved work goes first, but with another key there is nothing to wait for
   host.post({ source, type: 'dirty', dirty: true });
   assert.equal(go(`#ikame=${encode({ token: 't', board: 'nha-bep' })}`), 0);
   assert.equal(go(`#ikame=${encode({ token: 'new' })}`), 1);
+});
+
+test('after an update the page loads itself anew, but not while something is unsaved or in the hands of a person', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const { reloads } = page(`#ikame=${encode({ token: 't' })}`);
+    const host = connectHost();
+    let isInHand = true;
+    host.waitFor(() => isInHand);
+    host.post({ source: 'ikame-asset-board', type: 'dirty', dirty: true });
+    host.renew();
+    mock.timers.tick(5000);
+    host.post({ source: 'ikame-asset-board', type: 'dirty', dirty: false });
+    mock.timers.tick(5000);
+    assert.equal(reloads(), 0, 'words stand in the box');
+    isInHand = false;
+    mock.timers.tick(1000);
+    assert.equal(reloads(), 1);
+
+    const calm = page(`#ikame=${encode({ token: 't' })}`);
+    connectHost().renew();
+    assert.equal(calm.reloads(), 1, 'at once when nothing holds it');
+  } finally { mock.timers.reset(); }
 });

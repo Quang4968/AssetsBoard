@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach } from 'node:test';
-import { act, button, choose, chosen, click, js, menu, middle, open, page, pick, picture, root, said, see, stateOf, view } from './commands.ts';
+import { act, atRest, button, choose, chosen, click, js, menu, middle, open, page, pick, picture, root, said, see, stateOf, view } from './commands.ts';
 
 const PNG = join(root, 'docs/ban-phac.png');
 const own = mkdtempSync(join(tmpdir(), 'asset-board-notes-'));
@@ -20,14 +20,14 @@ const awaited = () => js<string>(`document.querySelector('.tile.waiting').datase
 act('the menu of one picture, and of several with their number', async () => {
   await click(picture('v1x1'), RIGHT);
   assert.deepEqual(await menu(), [
-    'Chốt', 'Bỏ ảnh', 'Vẽ lại từ ảnh này', 'Tạo thêm bản mới', 'Lấy lại câu mô tả', 'Dùng làm ảnh mẫu', 'Chuyển sang món khác', 'Chọn cả nhóm nối nhau (2)', 'Sửa món',
+    'Chốt', 'Bỏ ảnh', 'Vẽ lại từ ảnh này', 'Tạo thêm bản mới', 'Lấy lại câu mô tả', 'So với ảnh gốc', 'Sửa ảnh', 'Cắt khung', 'Dùng làm ảnh mẫu', 'Chuyển sang món khác', 'Chọn cả nhóm nối nhau (2)', 'Sửa món', 'Lưu PNG',
   ]);
   await pick('Chọn cả nhóm nối nhau (2)');
   assert.deepEqual(await chosen(), ['v1x0', 'v1x1']);
   await choose('v0x0', 'v3x0', await awaited());
   await click(picture('v3x0'), RIGHT);
   assert.deepEqual(await menu(), [
-    'Xếp gọn', 'Chốt (2)', 'Bỏ ảnh (2)', 'Vẽ lại từ ảnh này (2)', 'Tạo thêm bản mới (2)', '(Lấy lại câu mô tả)', 'Dùng làm ảnh mẫu (2)', 'Chuyển sang món khác (2)', '(Sửa món)',
+    'Xếp gọn', 'Chốt (2)', 'Bỏ ảnh (2)', 'Vẽ lại từ ảnh này (2)', 'Tạo thêm bản mới (2)', '(Lấy lại câu mô tả)', 'So hai ảnh này', '(Sửa ảnh)', '(Cắt khung)', 'Dùng làm ảnh mẫu (2)', 'Chuyển sang món khác (2)', '(Sửa món)', 'Lưu PNG (2)',
   ]);
   await pick('Chốt (2)');
   assert.deepEqual([await stateOf('v0x0'), await stateOf('v3x0')], ['picked', 'picked']);
@@ -38,6 +38,15 @@ act('the menu of one picture, and of several with their number', async () => {
   await click(picture('v3x0'), RIGHT);
   await pick('Sửa món');
   assert.deepEqual([await view('left'), await view('item')], ['items', 'i3']);
+});
+
+act('in a very low window the menu stays on the page, and its last line can be reached', async () => {
+  await open('', [560, 360]);
+  await click(picture('v1x1'), RIGHT);
+  const isInside = (at: string) => js<boolean>(`(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(${at}.getBoundingClientRect())`);
+  assert.ok(await isInside(`document.querySelector('.menu')`), 'the menu');
+  await page.key('ArrowUp');
+  assert.deepEqual([await js('document.activeElement.textContent'), await isInside('document.activeElement')], ['Lưu PNG', true]);
 });
 
 act('a place that waits is given up or asked for again with its whole request', async () => {
@@ -86,7 +95,7 @@ act('the menu of the ground shows, hides and chooses, and has the backdrops', as
 act('in a window that only shows, whatever would change something is off', async () => {
   await open('reading');
   await click(picture('v1x1'), RIGHT);
-  assert.deepEqual((await menu()).filter((line) => !line.startsWith('(')), ['Lấy lại câu mô tả', 'Chọn cả nhóm nối nhau (2)', 'Sửa món']);
+  assert.deepEqual((await menu()).filter((line) => !line.startsWith('(')), ['Lấy lại câu mô tả', 'So với ảnh gốc', 'Chọn cả nhóm nối nhau (2)', 'Sửa món']);
   await page.key('Escape');
   await page.click(...GROUND, RIGHT);
   assert.deepEqual((await menu()).slice(0, 3), ['(Tạo cả loạt từ danh sách)', '(Thêm ảnh từ máy)', 'Ẩn tên món']);
@@ -107,7 +116,9 @@ act('files dropped on a picture go to its item, on the ground the board asks, an
   const lit = () => js<string[]>(`[...document.querySelectorAll('.receiving')].map((one) => one.dataset.id)`);
   await drop([PNG, NOTE], await middle(picture('v3x0')), async () => { assert.deepEqual([await lit(), await js('effects.at(-1)')], [['v3x0'], 'copy']); });
   assert.deepEqual([await lit(), await said()], [[], 'Không thêm được ghi chú.txt vì đó không phải ảnh.']);
-  await see(`store.get().open.items[3].variants.length === 3`, 'it is one of the item');
+  await see(`store.get().view.chosen[0] === store.get().open.items[3].variants[2]?.id`, 'it is one of the item');
+  // The canvas moves to where the new one can be seen.
+  await atRest();
   const [x, y] = await middle(picture('v3x0'));
   const data = { items: [], files: [PNG], dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'dragOver', 'dragCancel']) await page.send('Input.dispatchDragEvent', { type, x, y, data });

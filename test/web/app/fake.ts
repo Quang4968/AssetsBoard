@@ -33,6 +33,16 @@ export const pictures: Pictures = {
     if (text === 'broken') throw new Error('Đây không phải file ảnh.');
     return { png: new Blob([`${text} ${longest}`]), thumb: new Blob([`small ${text}`]), width: longest, height: 100 };
   },
+  /** The signs of the text are its pixels. */
+  open: async (picture) => { const data = new Uint8ClampedArray(await picture.arrayBuffer()); return { data, width: data.length, height: 1 }; },
+  cut: async (picture, { left, top, right, bottom }) =>
+    ({ png: new Blob([`${await picture.text()} ${left},${top},${right},${bottom}`]), thumb: new Blob(['small']), width: right - left, height: bottom - top }),
+  finish: async ({ data, width, height }, whole = false) => ({ png: new Blob([`${new TextDecoder().decode(data)} ${whole ? 'whole' : 'trimmed'}`]), thumb: new Blob(['small']), width, height }),
+  /** The part comes behind the original. A picture that says `other` does not fit. */
+  graft: async (original, came, inside) => {
+    const [old, next, part] = await Promise.all([original.text(), came.text(), inside.text()]) as [string, string, string];
+    return next.includes('other') ? null : { png: new Blob([`${old} + ${next} in ${part}`]), thumb: new Blob(['small']), width: old.length, height: 1 };
+  },
   exportPicture: async (png, { size, square, margin }) => new Blob([`${await png.text()} ${size} ${square} ${margin}`]),
   overview: async (entries, title) => new Blob([[title, ...entries.map(({ label, width, height }) => `${label} ${width}x${height}`)].join('\n')]),
 };

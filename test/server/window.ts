@@ -45,7 +45,7 @@ const pictures: Pictures = {
     const cuts = await Promise.all(Array.from({ length: columns * rows }, (_, n) => (n < used ? cut() : null)));
     return { cuts, transparent: true, check: false };
   },
-  normalise: cut, exportPicture: async (picture) => picture, overview: async () => (await cut()).png,
+  normalise: cut, open: async () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }), cut, finish: cut, graft: cut, exportPicture: async (picture) => picture, overview: async () => (await cut()).png,
 };
 
 /** Opens a window. It is closed after the test, before its server. */

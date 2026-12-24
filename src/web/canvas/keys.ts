@@ -91,10 +91,14 @@ export function listenToKeys(desk: Desk): void {
 
   const turnDown: Key = (event) => pictures(act.turnDown)(event) ?? (chosen().length
     ? () => store.notify('info', 'Ảnh này chưa về. Không cần nữa thì bấm chuột phải rồi chọn Bỏ chờ.') : null);
+  /** Of several pictures it is not clear which one is meant. */
+  const single = (run: (picture: Id) => void, done: string, letter: string): Key => (event) => pictures(([one]) => run(one!), 1)(event)
+    ?? (chosen().length > 1 ? () => store.notify('info', `Mỗi lần chỉ ${done} được một ảnh. Chọn một ảnh rồi nhấn ${letter}.`) : null);
   const plain: Record<string, Key> = {
     Escape: escape, Tab: tab, ArrowLeft: arrow(-1, 0), ArrowRight: arrow(1, 0), ArrowUp: arrow(0, -1), ArrowDown: arrow(0, 1),
     k: pictures(act.settle), x: turnDown, Delete: turnDown, Backspace: turnDown,
     r: pictures(act.again), n: pictures(act.more), l: pictures(([one]) => act.words(one!), 1),
+    e: single(act.edit, 'sửa', 'E'), c: single(act.crop, 'cắt', 'C'), v: pictures(act.compare, 2),
     a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(root),
   };
   const zoom = (steps: 1 | -1): Key => () => () => desk.canvas.zoomBy(steps);
@@ -140,7 +144,7 @@ export function listenToKeys(desk: Desk): void {
     clearTimeout(backspace);
     if (!repeat) last = '';
     if (event.defaultPrevented || event.isComposing || event.key === 'Process' || event.altKey || (event.metaKey && event.ctrlKey)) return;
-    if (!ready || !open || isWindowOpen() || desk.menus.isOpen()) return;
+    if (!ready || !open || isWindowOpen() || desk.menus.isOpen() || desk.crop.isOn()) return;
     const isCommand = event.metaKey || event.ctrlKey;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (isWriting(target) && key !== 'Escape') {

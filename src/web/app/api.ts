@@ -121,6 +121,7 @@ export function createApi(token: string): Connection {
     putExport: async (slug, file, png, from) => read((await call('PUT', ['boards', slug, 'exports', file], png, `?from=${encodeURIComponent(from)}`)).json()),
     exported: (slug) => get<string[]>('boards', slug, 'exports'),
     dropExport: (slug, file) => send('DELETE', ['boards', slug, 'exports', file]),
+    savePng: async (slug, file, png) => read((await call('PUT', ['boards', slug, 'png', file], png)).json()),
     saveStyle: (style) => send('PUT', ['styles', style.id], style),
     putRef: (styleId, file, png) => send('PUT', ['styles', styleId, 'refs', file], png),
     openFolder: (path) => send('POST', ['open'], { path }),

@@ -1,13 +1,13 @@
 /** Whatever two people do on one board: what must hold when their work is joined. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { add, addVariants, apply, bring, carry, edit, invert, move, pick, reject, remove, shift, type Change } from '../../src/core/board.ts';
+import { add, addVariants, apply, bring, bringVersion, carry, edit, invert, move, pick, reject, remove, shift, type Change } from '../../src/core/board.ts';
 import { readItem, readLayout, readRequest } from '../../src/core/files.ts';
 import { joinItem, joinLayout, joinRequest, mergeBoard } from '../../src/core/merge.ts';
 import { tilesOf, withPlaces } from '../../src/core/places.ts';
 import { byRank } from '../../src/core/rank.ts';
 import { makeRequest } from '../../src/core/request.ts';
-import type { Board, BoardFull, Id, Request, ShotState, Spot } from '../../src/shared/types.ts';
+import type { Ask, Board, BoardFull, Id, Request, ShotState, Spot } from '../../src/shared/types.ts';
 import { LATER, NOW, board, chance, item, picked, request, shot, variant } from './sample.ts';
 
 const ITEMS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -59,7 +59,18 @@ function work(from: BoardFull, random: (below: number) => number, who: 'An' | 'B
       },
       () => set(who === 'An' ? { variants: 1 + random(8) } : { name: text }),
       () => set({ export: { ...at.board.export, ...(who === 'An' ? { margin: random(40) } : { pattern: text }) } }),
-    ][random(15)]!();
+      // A version made by hand, and new ones in two colours that name another picture.
+      () => step(bringVersion(at, some[0] ?? '', variant(`${who}${n}tay${random(1000)}`, { parent: some[0] ?? null, width: 100 + random(900), createdAt: who === 'An' ? NOW : LATER }), Boolean(random(2)))),
+      () => {
+        const [one] = variants;
+        const other = at.items.flatMap((row) => row.variants).at(random(5));
+        if (!one || !other) return;
+        const ask: Ask = { kind: 'again', pictures: [one.id], wish: `nơ <màu> như @[${other.id}]`, together: false, values: { màu: ['đỏ', 'vàng'] } };
+        const made = makeRequest(at, ask, null, who === 'An' ? NOW : LATER);
+        const own = `R00${at.requests.length + 1}${who.toLowerCase()}`;
+        at = { ...at, requests: [...at.requests, { ...made, id: own, shots: made.shots.map((shot, i) => ({ ...shot, file: `${own}-s0${i + 1}.png` })) }] };
+      },
+    ][random(17)]!();
     at = withPlaces(at);
   }
   return at;
@@ -102,7 +113,7 @@ test('whatever two people do at the same things, no picture gets lost or doubled
   for (let round = 0; round < 1500; round++) {
     const base = start();
     const [an, binh] = [work(base, random, 'An', ITEMS.slice(0, 4)), work(base, random, 'Binh', ITEMS.slice(0, 4))];
-    const next = mergeBoard(base, an, read(binh));
+    const next = withPlaces(mergeBoard(base, an, read(binh)));
     const [before, mine, theirs, all] = [base, an, binh, next].map(pictures) as [Id[], Id[], Id[], Id[]];
     assert.equal(new Set(all).size, all.length, 'none is there twice');
     for (const id of new Set([...mine, ...theirs])) {
@@ -116,7 +127,7 @@ test('whatever two people do at the same things, no picture gets lost or doubled
       const [was, now] = [own(base, one.id), own(next, one.id)];
       for (const field of TEXTS) if (was && now && one[field] !== was[field]) assert.equal(now[field], one[field], 'what I typed stays');
     }
-    assert.deepEqual(mergeBoard(binh, next, read(binh)), next, 'joined once more before it was saved, nothing changes');
+    assert.deepEqual(withPlaces(mergeBoard(binh, next, read(binh))), next, 'joined once more before it was saved, nothing changes');
   }
   assert.ok(kept > 10_000);
 });

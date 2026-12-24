@@ -26,7 +26,7 @@ export interface State {
   /** The same for what belongs to the project and not to a board. */
   writable(): boolean;
   /** A notice with the same text is replaced, so one thing is never told twice. One that offers all requests stays while something waits. */
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes'>): void;
+  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void;
   /** Pictures that a person put somewhere on this page: there they stay, whatever place another window finds for them meanwhile. */
   readonly placed: Set<Id>;
   /** Another step was made or taken back, or another board is open: what a notice offers to undo is not the last one any more. */
@@ -81,14 +81,14 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
 
   const withdraw = (text: string) => { for (const notice of state.notices) if (notice.text === text) dismiss(notice.id); };
 
-  function notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes'>): void {
+  function notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void {
     const id = ++last;
     const offer = more?.offersAll && isAwaiting(state.open);
     withdraw(text);
     // The later one offers the same and more.
     if (offer) for (const notice of state.notices) if (notice.offersAll) dismiss(notice.id);
-    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...(more?.undoes && { undoes: true }) }] });
-    if (kind !== 'error' && !offer) timers.set(id, setTimeout(() => dismiss(id), more?.undoes ? SHOWN_LONGER : SHOWN));
+    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...(more?.undoes && { undoes: true }), ...(more?.folder && { folder: more.folder }) }] });
+    if (kind !== 'error' && !offer) timers.set(id, setTimeout(() => dismiss(id), more?.undoes || more?.folder ? SHOWN_LONGER : SHOWN));
   }
 
   function demand(): BoardFull {
@@ -146,15 +146,15 @@ export const styleOf = (now: AppState): StyleSet | null => styleWith(now, now.op
 /** Errors of the program itself, in English, never written for a person. */
 const BUGS = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, DOMException];
 
-/** The sentence for the person. An error that was not written for them keeps its own words at the end, for whoever helps. */
-export function sentence(error: unknown): string {
+/** The sentence for the person. An error that was not written for them keeps its own words at the end, for whoever helps. `advice`: what to do then. */
+export function sentence(error: unknown, advice = 'Hãy đóng tab này rồi mở lại. '): string {
   if (error instanceof Error && error.message && !BUGS.some((kind) => error instanceof kind)) return error.message;
   console.error(error);
-  return `Asset Board gặp lỗi ngoài dự kiến. Hãy đóng tab này rồi mở lại. (${error instanceof Error ? error.message : String(error)})`;
+  return `Asset Board gặp lỗi ngoài dự kiến. ${advice}(${error instanceof Error ? error.message : String(error)})`;
 }
 
-/** Only what happened, for a part that says itself what comes next. */
-export const cause = (error: unknown): string => (isSilent(error) ? 'Không kết nối được với Asset Board.' : sentence(error));
+/** Only what happened, for a part that says itself what comes next, or has something in hand that would be gone with the page. */
+export const cause = (error: unknown): string => (isSilent(error) ? 'Không kết nối được với Asset Board.' : sentence(error, ''));
 
 /** What a rejected action carries: the screens show the message of an ApiError as it is. */
 export const refusal = (why: unknown): ApiError =>

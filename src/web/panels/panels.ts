@@ -28,7 +28,7 @@ export function mountPanels(desk: Desk): void {
   const notices = noticesPanel(desk);
   const pages = pagesPanel(desk);
   const paste = pasteWindow(desk);
-  layer.append(bars.el, h('div', { class: 'news' }, strips.el, notices.el), left.el, right.el, prompt.el, pages.el, paste.el);
+  layer.append(bars.el, h('div', { class: 'news' }, strips.el, notices.el), left.el, right.el, desk.crop.bar, prompt.el, pages.el, paste.el);
   // Under the menu, which was there first.
   root.querySelector('.menu')!.before(layer);
 
@@ -42,7 +42,7 @@ export function mountPanels(desk: Desk): void {
       if (now) menus.close();
     },
   };
-  const rooms = createRooms(desk, layer, { top: bars.el, strips: strips.el, left: left.el, right: right.el, bottom: prompt.el });
+  const rooms = createRooms(desk, layer, { top: bars.el, strips: strips.el, left: left.el, right: right.el, bottom: [desk.crop.bar, prompt.el] });
   // Each listens for itself, so that one that breaks does not keep the others from the news.
   for (const part of [page, left, right, bars, strips, notices, prompt, pages, paste, rooms]) {
     part.update(store.get());

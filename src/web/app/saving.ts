@@ -33,6 +33,8 @@ export interface Saving {
   busy(): boolean;
   /** Nothing can be saved for now. The person knows, and `renewed` follows. */
   failing(): boolean;
+  /** Somebody works on something that is not on the board yet, see Store.setUnsaved. */
+  hold(isOn: boolean): void;
   /** Writes a new request, then lets it be shown. Whoever makes it hears when that fails; it is not tried again. */
   request(request: Request, show: () => void): Promise<void>;
   /** This board is gone, and whatever was not saved of it with it. */
@@ -71,6 +73,7 @@ export function createSaving({ state, disk, api, host, renewed, lost }: Parts): 
   /** The one notice of a row of failures. */
   let trouble: { text: string; unsaved: boolean } | null = null;
   let told = false;
+  let held = false;
 
   const want = (board: boolean) => { wanted = { board: board || wanted?.board === true }; };
   const pending = (): Write[] =>
@@ -183,7 +186,7 @@ export function createSaving({ state, disk, api, host, renewed, lost }: Parts): 
 
   /** Tells the host whether something is still unsaved, once per change. */
   function report(): void {
-    const now = disk.dirty();
+    const now = held || disk.dirty();
     if (now !== told) { told = now; host.post({ source: 'ikame-asset-board', type: 'dirty', dirty: now }); }
   }
 
@@ -197,7 +200,7 @@ export function createSaving({ state, disk, api, host, renewed, lost }: Parts): 
   }
   const hidden = () => { if (document.visibilityState === 'hidden') hurry(); };
   const leaving = (event: BeforeUnloadEvent) => {
-    if (!disk.dirty()) return;
+    if (!held && !disk.dirty()) return;
     hurry();
     event.preventDefault();
     event.returnValue = true; // Chromium before 119 asks only for this.
@@ -212,6 +215,7 @@ export function createSaving({ state, disk, api, host, renewed, lost }: Parts): 
     async flush() { while (running || blocked || wanted || pending().length) await run(); },
     busy: () => wanted !== null || pending().length > 0,
     failing: () => blocked,
+    hold(isOn) { held = isOn; report(); },
     request: (request, show) => inTurn(async () => { sent++; await disk.addRequest(request); show(); }),
     forget(slug) {
       disk.forget(slug);
