@@ -18,7 +18,10 @@ const nodeTypes = [process.env.NODE_TYPES, ...(existsSync(cache) ? readdirSync(c
 const config = ts.parseJsonConfigFileContent(ts.readConfigFile(join(root, 'tsconfig.json'), ts.sys.readFile).config, ts.sys, root);
 const only = process.argv.slice(2);
 if (nodeTypes) Object.assign(config.options, { types: ['node'], typeRoots: [dirname(nodeTypes)] });
-else console.log('no @types/node found: server and test files will report missing node: modules');
+else {
+  config.fileNames = config.fileNames.filter((name) => /[\\/]src[\\/](core|shared|web)[\\/]/.test(name));
+  console.log('no @types/node found: src/server, dev and the tests are left out');
+}
 const program = ts.createProgram(config.fileNames, config.options);
 const problems = ts.getPreEmitDiagnostics(program).filter((d) => !only.length || only.some((part) => d.file?.fileName.includes(part)));
 if (problems.length) console.log(ts.formatDiagnostics(problems, { getCanonicalFileName: (f) => f, getCurrentDirectory: () => root, getNewLine: () => '\n' }));

@@ -67,6 +67,8 @@ async function retire(old) {
   process.exit(1);
 }
 
+// Two starts at the same moment, or a file that something else held, can leave half a build without its package.json. build.mjs would refuse it for ever.
+if (hasSources && !existsSync(join(here, 'dist/package.json'))) rmSync(join(here, 'dist'), { recursive: true, force: true, maxRetries: 5 });
 // Each time, so that an update is never left out.
 if (hasSources) execFileSync(process.execPath, [join(here, 'build.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
 const { startServer } = await import(pathToFileURL(join(here, 'dist/server/server.js')).href);
@@ -79,7 +81,7 @@ rmSync(note, { force: true });
 writeFileSync(note, JSON.stringify({ origin: server.origin, token: server.token, address, pid: process.pid, stamp }), { mode: 0o600, flag: 'wx' });
 
 console.log(`Asset Board đang chạy cho ${project}
-Giữ cửa sổ này mở trong lúc làm; đóng nó là tắt board.
+Giữ cửa sổ này mở trong lúc làm; đóng nó là tắt Asset Board.
 
 Muốn xem board trong iVisual: mở tab Browser rồi dán địa chỉ này. Đừng gửi địa chỉ cho người khác.
 ${address}`);

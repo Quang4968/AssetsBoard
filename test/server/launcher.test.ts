@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -71,4 +71,11 @@ test('a second double click goes back to the board that runs; after an update th
   await third.ended;
   assert.match(await start().said, new RegExp(RUNS));
   assert.deepEqual([read().origin, read().token === after.token], [after.origin, false], 'its pages cannot follow, so they are shut out');
+});
+
+test('half a build that a start left behind does not stop the next one', async (t) => {
+  const { home, start } = installed(t);
+  mkdirSync(join(home, 'dist/web'), { recursive: true });
+  writeFileSync(join(home, 'dist/web/index.html'), '');
+  assert.match(await start().said, new RegExp(RUNS));
 });
