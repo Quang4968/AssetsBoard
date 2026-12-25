@@ -35,13 +35,13 @@ test('every settled picture under its name, three at a time, with a step after e
   const items = ['1', '2', '3', '4', '5', '6', '7'].map((id) => item(id, { size: 100, variants: [locked(`v${id}`), variant(`w${id}`)] }));
   const { disk, store } = await board(items, { useSize: true, square: true }, slow);
   const steps: [number, number][] = [];
-  assert.deepEqual(await store.runExport((done, all) => steps.push([done, all])), { written: 7, same: 0, folder: FOLDER, kept: [], old: [] });
+  assert.deepEqual(await store.runExport((done, all) => steps.push([done, all])), { written: 7, same: 0, folder: FOLDER, kept: [], moved: [], old: [] });
   assert.equal(most, 3);
   assert.deepEqual(steps, [1, 2, 3, 4, 5, 6, 7].map((n) => [n, 7]));
   assert.deepEqual([...disk.exports.keys()].sort(), items.map(({ id }) => `${FOLDER}/${id}-1.png`));
   assert.equal(disk.exports.get(`${FOLDER}/3-1.png`), 'v3.png 100 true 4');
   disk.boards.get('do-choi')!.pictures.set('images/v3.png', new Blob(['khác']));
-  assert.deepEqual(await store.runExport(() => {}), { written: 1, same: 6, folder: FOLDER, kept: [], old: [] });
+  assert.deepEqual(await store.runExport(() => {}), { written: 1, same: 6, folder: FOLDER, kept: [], moved: [], old: [] });
 });
 
 test('the overview shows every picture as large as it is in its file, and does not count as an exported one', async () => {
@@ -53,7 +53,7 @@ test('the overview shows every picture as large as it is in its file, and does n
   ];
   const { disk, store } = await board(items, { useSize: true, overview: true });
   const steps: number[] = [];
-  assert.deepEqual(await store.runExport((done) => steps.push(done)), { written: 4, same: 0, folder: FOLDER, kept: [], old: [] });
+  assert.deepEqual(await store.runExport((done) => steps.push(done)), { written: 4, same: 0, folder: FOLDER, kept: [], moved: [], old: [] });
   assert.deepEqual(steps, [1, 2, 3, 4]);
   const overview = () => disk.exports.get(`${FOLDER}/tong-quan-do-choi.png`);
   assert.equal(overview(), 'Đồ chơi\nGấu (1) 100x50\nGấu (2) 100x50\nXe 400x200\nVịt 400x200');
@@ -102,7 +102,9 @@ test('what a person painted over in the folder stays and is named, until the pic
   assert.deepEqual([await run(), file('62-1')], [[1, 2, [], []], 'v4.png null false 4']);
   paint('62-1');
   store.setBoard({ export: { square: true, margin: 10 } });
-  assert.deepEqual([await run(), file('62-1')], [[3, 0, [], []], 'v4.png null true 10']);
+  const { written, moved } = await store.runExport(() => {});
+  assert.deepEqual([written, moved, file('62-1')], [3, ['62-1.png'], 'v4.png null true 10'], 'the picture somebody painted is said to be in the trash');
+  assert.deepEqual((await store.runExport(() => {})).moved, []);
 });
 
 test('a picture that cannot be exported stops the rest and is named', async () => {
@@ -113,6 +115,33 @@ test('a picture that cannot be exported stops the rest and is named', async () =
   await settle();
   assert.ok(disk.log.length <= 5, disk.log.join());
   assert.equal(disk.log.some((call) => call.includes('tong-quan')), false);
+});
+
+test('an export that broke off says nothing more of how far it is, whatever is still being written', async () => {
+  const { disk, store } = await board(['1', '2', '3'].map((id) => item(id, { variants: [locked(`v${id}`)] })));
+  let letGo = () => {};
+  const slow = new Promise<void>((done) => { letGo = done; });
+  disk.before = (call) => { if (call === 'putExport 3-1.png') throw new ApiError(500, 'Ổ đĩa đã đầy.'); return call.startsWith('putExport') ? slow : undefined; };
+  const steps: number[] = [];
+  await assert.rejects(store.runExport((done) => steps.push(done)), { message: /dừng ở 3-1\.png/ });
+  letGo();
+  await settle();
+  assert.deepEqual([steps, disk.exports.size], [[], 2], 'the card would say for ever that it is at work');
+});
+
+test('what went to the trash is told by the next export when this one broke off, and so is an overview that somebody drew on', async () => {
+  const items = ['1', '2', '3', '4', '5', '6'].map((code) => item(code, { variants: [locked(`v${code}`), ...(code === '1' ? [variant('w1')] : [])] }));
+  const { disk, store } = await board(items, { overview: true });
+  await store.runExport(() => {});
+  disk.exports.set(`${FOLDER}/1-1.png`, 'vẽ tay');
+  store.togglePick(['w1']);
+  disk.before = (call) => { if (call === 'putExport 6-1.png') throw new ApiError(500, 'Ổ đĩa đã đầy.'); };
+  await assert.rejects(store.runExport(() => {}));
+  await settle();
+  disk.before = () => undefined;
+  disk.exports.set(`${FOLDER}/tong-quan-do-choi.png`, 'ghi chú');
+  assert.deepEqual((await store.runExport(() => {})).moved, ['1-1.png', 'tong-quan-do-choi.png']);
+  assert.deepEqual((await store.runExport(() => {})).moved, [], 'once');
 });
 
 test('references: at most three, 1024 px, the picture before the style names it, and it stays when the style lets go of it', async () => {

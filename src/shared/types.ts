@@ -248,7 +248,7 @@ export type ServerEvent =
  * DELETE /api/boards/:slug/inbox/:file                                 (after it was taken in)
  * PUT    /api/boards/:slug/images/:file      PNG bytes
  * PUT    /api/boards/:slug/thumbs/:file      PNG bytes
- * PUT    /api/boards/:slug/exports/:file?from=<what it shows>  PNG bytes  -> {changed: boolean, kept: boolean, path: string}
+ * PUT    /api/boards/:slug/exports/:file?from=<what it shows>  PNG bytes  -> {changed, kept, moved: boolean, path: string}
  * GET    /api/boards/:slug/exports                                     -> string[], the PNG files there
  * DELETE /api/boards/:slug/exports/:file                               (moved to asset-board/trash/)
  * PUT    /api/boards/:slug/png/:file         PNG bytes                 -> {file: string, path: string}, under another name when that one is taken
@@ -280,9 +280,9 @@ export interface Api {
   putPicture(slug: string, folder: 'images' | 'thumbs', file: string, png: Blob): Promise<void>;
   /**
    * `from` names the picture and the way it was exported. A file that a person changed by hand since the board wrote it stays
-   * as it is (`kept`) while `from` is the same; when another picture takes its name, the old file goes to the trash first.
+   * as it is (`kept`) while `from` is the same; when another picture takes its name, the old file goes to the trash first (`moved`).
    */
-  putExport(slug: string, file: string, png: Blob, from: string): Promise<{ changed: boolean; kept: boolean; path: string }>;
+  putExport(slug: string, file: string, png: Blob, from: string): Promise<{ changed: boolean; kept: boolean; moved: boolean; path: string }>;
   exported(slug: string): Promise<string[]>;
   dropExport(slug: string, file: string): Promise<void>;
   /** One picture as a file to take along. What is there is never written over: somebody may be working on it. */
@@ -466,6 +466,8 @@ export interface ExportResult {
   folder: string;
   /** Files that somebody changed by hand after an earlier export. They were left as they are. */
   kept: string[];
+  /** Files that somebody changed or put there, and whose name another picture has now. They are in the trash. */
+  moved: string[];
   /** Other pictures in the folder: of earlier exports, or put there by somebody. */
   old: string[];
 }

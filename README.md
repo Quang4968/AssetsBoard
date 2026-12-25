@@ -11,11 +11,12 @@ duyệt.
 1. Tạo board rồi dán danh sách món từ Google Sheets hoặc Excel. Chỉ cần một món thì gõ thẳng mô tả vào khung ở dưới.
 2. Mở khung ở dưới, chọn bộ phong cách: tối đa 3 ảnh mẫu và một câu quy tắc vẽ, đi kèm mọi yêu cầu.
 3. Bấm **Tạo cả loạt**, đánh dấu món cần vẽ và chọn số bản, rồi bấm **Chép yêu cầu**. Dán vào chat của iVisual rồi gửi. Canvas
-   để sẵn ô chờ, ảnh xong tự về đúng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó.
+   để sẵn ô chờ, ảnh xong tự về từng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó.
 4. Bấm vào ảnh ưng rồi nhấn `K` để chốt, ảnh có dấu tích xanh. Muốn đổi gì thì nhấn `R` rồi gõ điều muốn đổi: bản mới nằm cạnh
    ảnh cũ, có mũi tên nối.
 5. Bấm nút xuất ở góc phải trên, rồi **Xuất vào thư mục**. Ảnh nằm trong `asset-board/exports/`. Ảnh nào đã sửa tay ở đó thì lần
-   xuất sau được giữ nguyên.
+   xuất sau được giữ nguyên. Đổi bản chốt, cỡ của món, khung vuông hay chừa mép thì
+   ảnh sửa tay chuyển vào `asset-board/trash/`, board có báo.
 
 Ảnh có sẵn thì kéo từ máy vào canvas: thả lên ảnh nào là vào món đó, thả ra chỗ trống thì board hỏi ảnh của món nào. Kéo ảnh trên
 canvas đi đâu cũng được, vị trí được lưu lại; thả ảnh lên một dòng của danh sách món thì ảnh sang món đó. Bấm chuột phải để xem mọi

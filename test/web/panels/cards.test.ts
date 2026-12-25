@@ -48,6 +48,24 @@ act('an export writes the settled pictures, keeps what was changed by hand, and 
   assert.deepEqual([await words('.came-note'), await js(held('.export-card .btn.main'))], [[], true]);
 });
 
+act('the list of requests says when each was made', async () => {
+  await open();
+  await card('waiting');
+  await see(isShown('.waiting-card'), 'the card');
+  assert.match((await words('.waiting-head > strong'))[0]!, /^Tạo lúc (\d+\/\d+ )?\d\d:\d\d, 2 món$/);
+});
+
+act('an export tells which pictures that somebody changed had to go to the trash', async () => {
+  await open();
+  await card('export');
+  await press('Xuất vào thư mục', '.export-card');
+  await see(isShown('.came'), 'what came of it');
+  await js(`disk.exports.set('${EXPORTS}/503-1.png', 'by hand'); store.setBoard({ export: { square: true } })`);
+  await press('Xuất vào thư mục', '.export-card');
+  await see(isShown('.came-note'), 'the note');
+  assert.deepEqual(await words('.came-note'), ['Đã chuyển 1 ảnh sửa tay hoặc có sẵn vào asset-board/trash, vì board có ảnh mới cho tên đó: 503-1.png.']);
+});
+
 act('the list follows the pattern, and a line of it goes to its picture', async () => {
   await open();
   await js(`store.setBoard({ export: { pattern: '{ten}-{SO2}' } })`);

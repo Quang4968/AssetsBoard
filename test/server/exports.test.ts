@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { git, pageOf, png, serve, tempFolder } from './help.ts';
 
-interface Written { changed: boolean; kept: boolean; path: string }
+interface Written { changed: boolean; kept: boolean; moved: boolean; path: string }
 
 /** A board, and what is in its export folder and in the trash. */
 async function start(t: TestContext, project?: string) {
@@ -15,11 +15,13 @@ async function start(t: TestContext, project?: string) {
   const home = join(server.project, 'asset-board');
   const at = (name: string) => join(home, 'exports/do-choi', name);
   const address = (name: string) => `/api/boards/do-choi/exports/${encodeURIComponent(name)}`;
-  /** What came out in one word, for a picture of this brightness. */
+  /** What came out in one word, for a picture of this brightness. `instead`: something that a person made had to go to the trash for it. */
   const put = async (name: string, from: string, value: number) => {
-    const { changed, kept, path } = await page.ok<Written>('PUT', `${address(name)}?from=${encodeURIComponent(from)}`, png(4, 4, value));
+    const before = trash().length;
+    const { changed, kept, moved, path } = await page.ok<Written>('PUT', `${address(name)}?from=${encodeURIComponent(from)}`, png(4, 4, value));
     assert.equal(path, `asset-board/exports/do-choi/${name}`);
-    return kept ? 'kept' : changed ? 'written' : 'same';
+    assert.ok(!moved || trash().length > before, 'what is said to be in the trash is there');
+    return kept ? 'kept' : moved ? 'instead' : changed ? 'written' : 'same';
   };
   const trash = () => (existsSync(join(home, 'trash')) ? readdirSync(join(home, 'trash')) : []);
   return {
@@ -63,7 +65,7 @@ suite('exports', { concurrency: true }, () => {
     assert.deepEqual(trash(), []);
     writeFileSync(at('101-1.png'), HAND);
 
-    assert.equal(await put('101-1.png', 'b.224', 20), 'written');
+    assert.equal(await put('101-1.png', 'b.224', 20), 'instead');
     assert.deepEqual([holds('101-1.png'), thrown('101-1.png')], [png(4, 4, 20), [HAND]]);
     assert.equal(await put('101-1.png', 'c.224', 30), 'written');
     assert.equal(trash().length, 1, 'the board\'s own picture goes without a copy');
@@ -81,7 +83,7 @@ suite('exports', { concurrency: true }, () => {
     await put('1-1.png', 'a', 10);
     for (const name of ['2-1.png', '3-1.png']) writeFileSync(at(name), HAND);
     writeFileSync(at('4-1.png'), png(4, 4, 10));
-    assert.deepEqual([await put('2-1.png', 'a', 10), await put('4-1.png', 'a', 10)], ['written', 'same']);
+    assert.deepEqual([await put('2-1.png', 'a', 10), await put('4-1.png', 'a', 10)], ['instead', 'same']);
     assert.deepEqual([holds('2-1.png'), thrown('2-1.png'), thrown('4-1.png')], [png(4, 4, 10), [HAND], []]);
     // From here on the board knows both.
     assert.deepEqual([await put('2-1.png', 'b', 20), await put('4-1.png', 'b', 20)], ['written', 'written']);
@@ -89,7 +91,7 @@ suite('exports', { concurrency: true }, () => {
     // Without its list the board knows none, and still nothing is lost.
     const old = list();
     rmSync(at('.xuat.txt'));
-    assert.deepEqual([await put('1-1.png', 'b', 20), await put('3-1.png', 'a', 10)], ['written', 'written']);
+    assert.deepEqual([await put('1-1.png', 'b', 20), await put('3-1.png', 'a', 10)], ['instead', 'instead']);
     assert.deepEqual([thrown('1-1.png'), thrown('3-1.png')], [[png(4, 4, 10)], [HAND]]);
     assert.notEqual(list(), old);
   });
@@ -108,7 +110,7 @@ suite('exports', { concurrency: true }, () => {
     assert.equal(await put('DEN-1.png', 'b', 20), 'kept');
     assert.deepEqual([names(), holds('DEN-1.png')], [['DEN-1.png'], HAND]);
     assert.equal(await put('DEN-1.png', 'b', 20), 'kept');
-    assert.equal(await put('den-1.png', 'c', 30), 'written');
+    assert.equal(await put('den-1.png', 'c', 30), 'instead');
     assert.deepEqual([names(), holds('den-1.png')], [['den-1.png'], png(4, 4, 30)]);
     assert.ok(thrown('DEN-1.png').some((picture) => picture.equals(HAND)));
     // An accent can be written in two ways, and that is no other name.
@@ -180,13 +182,13 @@ suite('exports', { concurrency: true }, () => {
     assert.ok(!readFileSync(at('.xuat.txt'), 'utf8').includes(name), 'the list is shared, the overview is not');
     assert.deepEqual(trash(), []);
     writeFileSync(at(name), HAND);
-    assert.equal(await put(name, 'anh 40', 40), 'written');
+    assert.equal(await put(name, 'anh 40', 40), 'instead');
     assert.deepEqual(thrown(name), [HAND]);
     // After a new start nobody knows any more who made it.
     await server.stop();
     const again = pageOf(await serve(t, server.project));
-    await again.ok('PUT', `/api/boards/do-choi/exports/${name}?from=x`, png(4, 4, 50));
-    assert.equal(thrown(name).length, 2);
+    const { moved } = await again.ok<Written>('PUT', `/api/boards/do-choi/exports/${name}?from=x`, png(4, 4, 50));
+    assert.deepEqual([thrown(name).length, moved], [2, false], 'so nobody is told that it was theirs');
   });
 
   test('what earlier exports left behind can be listed and thrown away', async (t) => {

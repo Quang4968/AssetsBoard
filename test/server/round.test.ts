@@ -71,7 +71,7 @@ suite('a round', { concurrency: true }, () => {
     await page.ok('PUT', `${board}/requests/R001`, { request: { ...asked, shots: [{ ...asked.shots[0]!, state: 'done' }] }, text: '' });
     await page.ok('PUT', `${board}/layout`, layout(made.board, { 'R001-s01-1': [240, -80] }));
     await page.ok('DELETE', `${board}/inbox/R001-s01.png`);
-    assert.deepEqual(await page.ok('PUT', `${board}/exports/61-1.png`, png()), { changed: true, kept: false, path: 'asset-board/exports/do-choi/61-1.png' });
+    assert.deepEqual(await page.ok('PUT', `${board}/exports/61-1.png`, png()), { changed: true, kept: false, moved: false, path: 'asset-board/exports/do-choi/61-1.png' });
 
     const { readKey, boards, styles } = await page.project();
     assert.deepEqual(boards.map(({ slug, name, items }) => [slug, name, items]), [['do-choi', 'Đồ chơi', 2]]);

@@ -10,7 +10,7 @@ import { versionOf } from './seen.ts';
 
 export interface Exports {
   /** `from`: the picture and the way it was exported. See Api.putExport. */
-  put(slug: string, file: string, png: Buffer, from: string): Promise<{ changed: boolean; kept: boolean; path: string }>;
+  put(slug: string, file: string, png: Buffer, from: string): Promise<{ changed: boolean; kept: boolean; moved: boolean; path: string }>;
   /** Moves a file to the trash. */
   drop(slug: string, file: string): Promise<void>;
   /** Clears the list when Git left a conflict in it. */
@@ -55,14 +55,15 @@ export function createExports(disk: Disk, mend: Mend): Exports {
       const isEqual = old?.equals(png) === true;
       const isOurs = old !== null && lines.some(({ hash }) => hash === versionOf(old));
       const known = lines.find((line) => line.from === origin);
-      const kept = old !== null && !isEqual && !isOurs && known !== undefined;
+      const isMade = old !== null && !isEqual && !isOurs;
+      const kept = isMade && known !== undefined;
       // Written over, a file would keep the capitals it has. What a person made is never written over.
       for (const name of there) if (name !== exact || !(isEqual || isOurs || kept)) await disk.trash(['exports', slug, name]);
       if (!exact || !(isEqual || kept)) await disk.write(['exports', slug, file], kept ? old : png);
       // Last: a file without its line is only taken for one that a person made.
       const line = kept ? { ...known, file } : { file, from: origin, hash: versionOf(png) };
       await note(slug, file, all, [...all.filter((one) => !lines.includes(one)), line]);
-      return { changed: !kept && !(exact && isEqual), kept, path: [HOME, 'exports', slug, file].join('/') };
+      return { changed: !kept && !(exact && isEqual), kept, moved: isMade && !kept && !(isOverview(file) && !lines.length), path: [HOME, 'exports', slug, file].join('/') };
     },
     async drop(slug, file) {
       await disk.trash(['exports', slug, file]);

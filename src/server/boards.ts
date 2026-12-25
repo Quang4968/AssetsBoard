@@ -35,7 +35,7 @@ export interface Boards {
   /** Refuses (404) when there is no such board. */
   mustExist(slug: string): Promise<void>;
   /** See Api.putExport. */
-  putExport(slug: string, file: string, png: Buffer, from: string): Promise<{ changed: boolean; kept: boolean; path: string }>;
+  putExport(slug: string, file: string, png: Buffer, from: string): Promise<{ changed: boolean; kept: boolean; moved: boolean; path: string }>;
   /** The PNG files in its export folder. */
   exported(slug: string): Promise<string[]>;
 }

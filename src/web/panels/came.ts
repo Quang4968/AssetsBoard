@@ -12,8 +12,9 @@ export function cameOf(desk: Desk, { rewrite, clear }: { rewrite(): void; clear(
   const said = h('p');
   const folder = folderLine(desk);
   const kept = note('pencil', 'Chuyển ảnh đã sửa vào asset-board/trash của project, rồi ghi ảnh của board vào chỗ đó', rewrite);
+  const moved = note('alert');
   const old = note('alert', 'Chuyển vào asset-board/trash của project, cần lại thì lấy từ đó', clear);
-  const all = h('div', { class: 'came', hidden: true }, said, folder.el, kept.el, old.el);
+  const all = h('div', { class: 'came', hidden: true }, said, folder.el, kept.el, moved.el, old.el);
   return {
     // Around it a place that is always there: only so a screen reader tells what comes into it.
     el: h('div', { 'aria-live': 'polite' }, all),
@@ -24,6 +25,8 @@ export function cameOf(desk: Desk, { rewrite, clear }: { rewrite(): void; clear(
       folder.update(result.folder);
       kept.el.hidden = !result.kept.length;
       kept.say(retouched(result), 'Ghi lại từ board', isOff);
+      moved.el.hidden = !result.moved.length;
+      moved.say(replaced(result));
       old.el.hidden = !result.old.length;
       old.say(others(result), `Bỏ ${result.old.length} ảnh này`, isOff);
     },
@@ -31,18 +34,19 @@ export function cameOf(desk: Desk, { rewrite, clear }: { rewrite(): void; clear(
 }
 
 /** All of it in one text, for a notice. */
-export const cameText = (result: ExportResult): string => [summary(result), retouched(result), others(result)].filter(Boolean).join(' ');
+export const cameText = (result: ExportResult): string => [summary(result), retouched(result), replaced(result), others(result)].filter(Boolean).join(' ');
 
-/** Files of the folder that need a word, and a button for what can be done about them. */
-function note(mark: IconName, title: string, act: () => void) {
+/** Files of the folder that need a word, and a button when something can be done about them. */
+function note(mark: IconName, title = '', act?: () => void) {
   const words = h('p');
-  const button = h('button', { type: 'button', class: 'btn small', title, onclick: act });
+  const button = act ? h('button', { type: 'button', class: 'btn small', title, onclick: act }) : null;
   /** Every second part of the sentence is the name of a file. */
   const nameOrWords = (part: string, n: number) => (n % 2 ? h('span', { class: 'file-name' }, part) : part);
   return {
     el: h('div', { class: 'came-note small' }, icon(mark), h('div', null, words, button)),
-    say(sentence: string, label: string, isOff: boolean) {
+    say(sentence: string, label = '', isOff = false) {
       if (words.textContent !== sentence) words.replaceChildren(...sentence.split(/(\S+\.png)/).map(nameOrWords));
+      if (!button) return;
       setText(button, label);
       button.disabled = isOff;
     },
@@ -56,4 +60,6 @@ function summary({ written, same, kept }: ExportResult): string {
   return `${written ? `Đã ghi ${written} ảnh` : 'Không ảnh nào cần ghi lại'}${rest}.`;
 }
 const retouched = ({ kept }: ExportResult): string => (kept.length ? `Giữ nguyên ${kept.length} ảnh đã sửa tay: ${listed(kept, 'ảnh nữa', 3)}.` : '');
+const replaced = ({ moved }: ExportResult): string => (moved.length
+  ? `Đã chuyển ${moved.length} ảnh sửa tay hoặc có sẵn vào asset-board/trash, vì board có ảnh mới cho tên đó: ${listed(moved, 'ảnh nữa', 3)}.` : '');
 const others = ({ old }: ExportResult): string => (old.length ? `Còn ${old.length} ảnh khác trong thư mục: ${listed(old, 'ảnh nữa', 3)}.` : '');

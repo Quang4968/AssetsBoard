@@ -13,6 +13,8 @@ export type Exporting = Pick<Store, 'planExport' | 'runExport' | 'dropOldExports
 export function createExporting({ state, api, pictures }: { state: State; api: Api; pictures: Pictures }): Exporting {
   /** The board of the last export: its old files are the ones the person was shown, also when another board is open by now. */
   let last = '';
+  /** Files that somebody had changed, by board, that went to the trash and of which nobody was told yet: an export can break off behind them. */
+  const untold = new Map<string, Set<string>>();
 
   function plan(): ExportPlan {
     const { open } = state.get();
@@ -32,6 +34,8 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
     let done = 0;
     let written = 0;
     const byHand = new Set<string>();
+    const replaced = untold.get(slug) ?? new Set<string>();
+    untold.set(slug, replaced);
     let failed = false;
 
     async function put(line: ExportLine, at: number): Promise<void> {
@@ -39,8 +43,9 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
       try {
         const png = await readPicture(api.pictureUrl(slug, 'images', variant.file));
         const picture = await pictures.exportPicture(png, { size: line.size, square, margin });
-        const { changed, kept } = await api.putExport(slug, line.file, picture, originOf(line, board.export));
+        const { changed, kept, moved } = await api.putExport(slug, line.file, picture, originOf(line, board.export));
         if (kept) byHand.add(line.file); else if (changed) written++;
+        if (moved) replaced.add(line.file);
         // The thing as large as it is in the file, without the border of its square: the overview compares the things.
         const scale = Math.min(1, (line.longest * share) / Math.max(variant.width, variant.height));
         if (overview) entries[at] = { png, label, width: Math.round(variant.width * scale), height: Math.round(variant.height * scale) };
@@ -49,7 +54,7 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
     async function worker(): Promise<void> {
       while (next < lines.length && !failed) {
         const at = next++;
-        try { await put(lines[at]!, at); onStep(++done, lines.length); } catch (error) { failed = true; throw error; }
+        try { await put(lines[at]!, at); if (!failed) onStep(++done, lines.length); } catch (error) { failed = true; throw error; }
       }
     }
     await Promise.all(Array.from({ length: AT_ONCE }, worker));
@@ -57,14 +62,16 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
     if (overview) {
       const file = `tong-quan-${slug}.png`;
       // Its origin is another one each time: whatever happened to the old one, this one is written.
-      await api.putExport(slug, file, await pictures.overview(entries, board.name), newId());
+      const { moved } = await api.putExport(slug, file, await pictures.overview(entries, board.name), newId());
+      if (moved) replaced.add(file);
       mine.push(file);
     }
     last = slug;
     const known = new Set(mine.map(oneName));
     const old = (await api.exported(slug)).filter((file) => !known.has(oneName(file)));
     const kept = lines.map(({ file }) => file).filter((file) => byHand.has(file));
-    return { written, same: lines.length - written - kept.length, folder: `${HOME}/exports/${slug}`, kept, old };
+    untold.delete(slug);
+    return { written, same: lines.length - written - kept.length, folder: `${HOME}/exports/${slug}`, kept, moved: [...replaced].sort(), old };
   }
 
   return {

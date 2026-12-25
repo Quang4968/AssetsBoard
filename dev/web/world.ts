@@ -206,7 +206,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
           // Somebody changed it by hand: it stays, unless another picture takes its name.
           const kept = now !== undefined && now !== text && now !== last?.text && from === last?.from;
           if (!kept) { it.exports.set(path, text); it.origins.set(path, { text, from }); }
-          return { changed: !kept && now !== text, kept, path };
+          return { changed: !kept && now !== text, kept, moved: !kept && now !== undefined && now !== text && now !== last?.text, path };
         });
       },
       exported: (slug) => call(`exported ${slug}`, false, () => [...it.exports.keys()].flatMap((path) => path.split(`/exports/${slug}/`)[1] ?? [])),
