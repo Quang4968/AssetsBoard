@@ -1,7 +1,7 @@
 # Gắn Asset Board vào iVisual
 
 Tài liệu cho đội iVisual. Module gồm một trang web tĩnh và một server Node nhỏ chạy trên máy người dùng, cùng khuôn với tab
-Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào. Trang cần Chromium 117 trở lên, server cần
+Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào. Trang cần Chromium 120 trở lên, server cần
 Node 22 trở lên.
 
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
@@ -12,7 +12,8 @@ iVisual và trên Windows.
 
 ## Việc cần làm
 
-1. Trong thư mục module chạy `npm run build` (Node 24 trở lên), rồi chép cả thư mục `dist/` vào app.
+1. Chép cả thư mục `dist/` vào app, đặt tên là `asset-board/`. Gói gửi đi đã có sẵn `dist/`, chỉ khi sửa mã nguồn mới phải chạy
+   `npm run build` trước (Node 24 trở lên).
 2. Khi mở tab, chạy server cho thư mục dự án và lấy địa chỉ.
 3. Hiện địa chỉ đó trong một khung (iframe) của webview.
 4. Nghe và trả lời tin nhắn của trang.
@@ -36,6 +37,9 @@ await board.stop();                              // khi xong
 ```
 
 - Mỗi dự án một server. Tab thứ hai của cùng dự án dùng lại server đang chạy, chỉ gọi `address({ board })` của nó.
+- Mở nhiều nhất 4 tab của một dự án, tính cả tab đang ẩn. Mỗi khung giữ một kết nối suốt lúc mở mà Chromium chỉ cho 6 kết nối tới một
+  server, nên từ tab thứ sáu là không tab nào lưu hay nhận ảnh được nữa. Muốn mở thêm board thì gán địa chỉ mới cho khung của một tab
+  đang mở.
 - Hai app mở cùng một dự án thì app ghi trước được sửa. App kia sửa được ngay khi server đầu dừng, hoặc khoảng một phút sau khi
   tab bên đó đóng.
 - `address` có mã truy cập ở phần sau dấu `#`. Không ghi địa chỉ này ra log.
@@ -96,7 +100,7 @@ Ví dụ: `frame.contentWindow.postMessage({ source: 'ikame-host', type: 'theme'
 ## Ảnh được tạo thế nào
 
 Board không gọi model. Nó viết một file yêu cầu vào dự án, người dùng đưa một câu vào chat, agent của iVisual đọc file đó, gọi
-`generate_image` rồi lưu ảnh vào `inbox/`. Board để sẵn một ô chờ cho mỗi ảnh; thấy ảnh thì tự cắt và đặt vào đúng ô của nó.
+`generate_image` rồi lưu ảnh vào `inbox/`. Board để sẵn một ô chờ cho mỗi ảnh; thấy ảnh thì tự cắt và đặt vào ô của nó.
 
 Agent cần làm được những việc này:
 
@@ -117,11 +121,19 @@ phải sửa trang. Mỗi ảnh có `file`, `width`, `height`, `prompt` và các
 | `area` | File trong `images/`: ảnh `from` có viền hồng quanh vùng cần vẽ lại, rộng hơn khi vùng chạm mép ảnh, hoặc `null` |
 | `named` | Id các ảnh được nhắc bằng `@` |
 | `wish`, `fill` | Câu người dùng gõ (ảnh được nhắc viết là `@[id]`) và giá trị của những từ như `<màu>`. Đã nằm sẵn trong `prompt` |
+| `state` | Chỉ vẽ ảnh đang là `waiting`. Board ghi lại file này mỗi khi có ảnh về, có ảnh lỗi, người dùng bấm **Thử lại** hoặc bỏ yêu cầu |
 
 Gửi theo thứ tự `from`, `also`, `area`, `named`, rồi thêm ảnh mẫu của bộ phong cách cho tới khi đủ bốn. Prompt không có chữ
 “reference image” kèm số thì ngược lại: ảnh mẫu trước, ảnh của board ở cuối.
 
+Chỉ vẽ yêu cầu có file `.md` cùng tên nằm cạnh. Không có file đó là yêu cầu tạo ở máy khác, về đây qua Git: ảnh sẽ về máy đó.
+
+Không vẽ được ảnh nào thì ghi lý do vào `inbox/`, tên file như ảnh đó nhưng đuôi là `.error.txt`, ví dụ `R001kqvm-s01.error.txt`. Ô chờ
+hiện lý do đó và nút **Thử lại**.
+
 ## File trong dự án
+
+Board tự ghi `asset-board/.gitignore` cho những chỗ không đưa vào Git, app không phải làm gì.
 
 ```text
 asset-board/
@@ -131,7 +143,7 @@ asset-board/
   boards/<board>/layout.json           chỗ của từng ảnh và ô chờ trên canvas, không có thì board tự xếp
   boards/<board>/images/, thumbs/      ảnh đã cắt
   boards/<board>/images/vung-*.png     ảnh có một vùng được khoanh, file đuôi -trong.png cạnh nó là chính vùng đó (không đưa vào Git)
-  boards/<board>/requests/             yêu cầu đã gửi
+  boards/<board>/requests/             yêu cầu đã gửi (file .md cho agent không đưa vào Git)
   boards/<board>/inbox/                nơi agent thả ảnh (không đưa vào Git)
   exports/<board>/                     ảnh đã xuất (tờ tổng không đưa vào Git)
   exports/<board>/.xuat.txt            danh sách ảnh board đã ghi, để biết ảnh nào được sửa tay

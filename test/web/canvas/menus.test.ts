@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, beforeEach } from 'node:test';
 import { act, atRest, button, choose, chosen, click, js, menu, middle, open, page, pick, picture, root, said, see, stateOf, view } from './commands.ts';
 
-const PNG = join(root, 'docs/ban-phac.png');
+const PNG = join(root, 'docs/man-hinh.png');
 const own = mkdtempSync(join(tmpdir(), 'asset-board-notes-'));
 const NOTE = join(own, 'ghi chú.txt');
 writeFileSync(NOTE, 'chỉ là chữ');
@@ -198,7 +198,7 @@ act('pictures chosen from the disk go to the point of the click', async () => {
   const { backendNodeId, mode } = await opened;
   await page.send('DOM.setFileInputFiles', { files: [PNG], backendNodeId });
   await see('brought.length === 1', 'the chosen file');
-  assert.deepEqual([mode, await js('brought[0]')], ['selectMultiple', ['ban-phac.png', ...spot, null]]);
+  assert.deepEqual([mode, await js('brought[0]')], ['selectMultiple', ['man-hinh.png', ...spot, null]]);
   await page.send('Page.setInterceptFileChooserDialog', { enabled: false });
 });
 

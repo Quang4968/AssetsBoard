@@ -3,6 +3,8 @@
 Canvas để làm ảnh item cho game: dán danh sách món, nhờ agent của iVisual vẽ theo một bộ phong cách, chốt bản ưng, rồi xuất ra
 thư mục đúng tên file của game.
 
+![Một board đã chốt xong](docs/man-hinh.png)
+
 ## Dùng ngay, chưa cần iVisual gắn vào
 
 Cần Node 24 trở lên. Bấm đúp **`Mo-Asset-Board.command`** (macOS) hoặc **`Mo-Asset-Board.bat`** (Windows), board mở trong trình
@@ -35,14 +37,17 @@ việc làm được với một ảnh.
 | `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
 | Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
 | `F`, `A` | Xem hết, xếp lại |
-| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa gửi: các ô chờ biến mất |
+| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa chép: các ô chờ biến mất. Đã gửi vào chat thì ảnh vẫn có thể về |
 | `?` | Xem hết các phím |
 
-Trên Windows dùng `Ctrl` thay cho `⌘`.
+Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.
 
-Có bản mới thì bấm đúp lại file mở board: bản mới tự thay bản đang chạy, board và ảnh giữ nguyên.
+Có bản mới thì giải nén ra một thư mục mới, đừng chép đè lên thư mục cũ. Đóng bản cũ, chuyển thư mục `asset-board/` từ thư mục cũ
+sang thư mục mới, rồi bấm đúp file mở board ở thư mục mới. Board nằm trong thư mục của game thì không phải chuyển: chạy lệnh ở dưới từ
+thư mục mới, bản mới tự thay bản đang chạy, board và ảnh giữ nguyên.
 
-Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Muốn làm trong thư mục của game:
+Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Muốn làm trong thư mục của game, ví dụ để làm chung qua Git, thì
+đóng Asset Board, chuyển thư mục `asset-board/` đó sang thư mục của game (nếu đã có board), rồi từ đó luôn mở bằng lệnh này trong thư mục của tool:
 
 ```bash
 node mo-board.mjs /duong/dan/toi/project
