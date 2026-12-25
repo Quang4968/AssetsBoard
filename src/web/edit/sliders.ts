@@ -3,14 +3,15 @@ import type { Frame, Pixels } from '../../shared/types.ts';
 import { h, setText } from '../app/dom.ts';
 import { isStill, recolour, STILL, type Shift } from './adjust.ts';
 import { slider } from './controls.ts';
-import type { Look } from './look.ts';
-import { boxOf } from './mask.ts';
+import type { Look, Mask } from './look.ts';
+import { boxOf, grown, isShort } from './mask.ts';
+import { recolourRim, rimOf, type Rim } from './rim.ts';
 import type { Studio } from './studio.ts';
 
 const SLIDERS: readonly [name: keyof Shift, label: string, most: number][] = [['light', 'Độ sáng', 60], ['contrast', 'Tương phản', 60], ['colour', 'Bão hoà', 100], ['hue', 'Tông màu', 180]];
 
 /** A slider in somebody's hand. `copy` is what the table shows meanwhile; only `part` of it differs from `from`. */
-interface Hand { look: Look; from: Pixels; copy: Pixels; part: Frame; shift: Shift }
+interface Hand { look: Look; mask: Mask | null; rim: Rim | null; from: Pixels; copy: Pixels; part: Frame; shift: Shift }
 
 export function slidersPart({ work, table }: Studio): { el: HTMLElement; update(): void } {
   let hand: Hand | null = null;
@@ -23,17 +24,21 @@ export function slidersPart({ work, table }: Studio): { el: HTMLElement; update(
     const { light, contrast, colour, hue } = look.adjust ?? STILL;
     const from = look.adjust?.from ?? look.picture;
     const whole = { left: 0, top: 0, right: from.width, bottom: from.height };
+    const mask = look.area?.mask ?? null;
+    const before = look.area?.before ?? null;
+    const rim = mask && isShort(mask) ? rimOf(from, mask, before && !isShort(before) ? before : null) : null;
     // An area that was moved out of the picture is there without a pixel.
-    const part = look.area ? boxOf(look.area.mask) ?? { ...whole, right: 0, bottom: 0 } : whole;
+    const part = mask ? boxOf(rim ? grown(mask) : mask) ?? { ...whole, right: 0, bottom: 0 } : whole;
     table.quiet(true);
-    return { look, from, copy: { ...from, data: from.data.slice() }, part, shift: { light, contrast, colour, hue } };
+    return { look, mask, rim, from, copy: { ...from, data: from.data.slice() }, part, shift: { light, contrast, colour, hue } };
   };
   const paint = () => {
     cancelAnimationFrame(frame);
     frame = 0;
     if (!hand) return;
-    const { look, from, copy, part, shift } = hand;
-    recolour(from, copy.data, shift, look.area?.mask ?? null, part);
+    const { mask, rim, from, copy, part, shift } = hand;
+    recolour(from, copy.data, shift, mask, part);
+    if (rim) recolourRim(from, copy.data, shift, rim);
     table.show(copy, part);
   };
   const move = (name: keyof Shift, value: number) => {

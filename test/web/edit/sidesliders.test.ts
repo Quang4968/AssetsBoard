@@ -94,6 +94,28 @@ act('with an area only that changes, and its line is out of the way until the ha
   assert.deepEqual([await valueOf('Bão hoà'), (await pixel(80))[0]], [0, red], 'another area begins anew on what is there');
 });
 
+act('the rim that the wand stops short of changes as well: no line of the old colour stays around the area', async () => {
+  await js(`{ stage.area(62, 98); const { byWand } = await import('/web/edit/mask.js'); const { mask } = stage.work.now().area; byWand(mask, () => mask); }`);
+  await page.sleep(60);
+  const letGo = await drag('Bão hoà', -80);
+  const [inside, rim, beyond] = [await pixel(80), await pixel(61), await pixel(60)];
+  await letGo();
+  assert.notDeepEqual(inside, BLUE);
+  assert.deepEqual([rim, beyond], [inside, BLUE]);
+});
+
+act('an edge that a person made soft stays as soft as it is, also when the wand added something to it', async () => {
+  // The share of the area goes down over four columns.
+  await js(`{ const { byWand } = await import('/web/edit/mask.js'); const share = (x) => (x < 62 || x > 100 ? 0 : x < 96 ? 255 : 255 - 51 * (x - 95));
+    const soft = () => ({ data: Uint8ClampedArray.from({ length: 200 * 140 }, (_, p) => share(p % 200)), width: 200, height: 140 });
+    const mask = soft(); byWand(mask, () => mask); stage.work.step({ area: { mask, seeds: [], before: soft() } }); }`);
+  await page.sleep(60);
+  const letGo = await drag('Bão hoà', -80);
+  const blue = await js<number[]>('[80, 96, 97, 98, 99].map((x) => stage.pixel(x, 70)[2])');
+  await letGo();
+  assert.ok(blue.every((one, n) => !n || one > blue[n - 1]!), `it goes over step by step: ${blue}`);
+});
+
 act('Escape gives a slider back that is still held, and does not close the window', async () => {
   const letGo = await drag('Tông màu', 40);
   assert.notDeepEqual(await pixel(80), BLUE);

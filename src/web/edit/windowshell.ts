@@ -27,6 +27,8 @@ function smallPicture(src: string, size: Size, zoom: (scale: number) => void): H
   const sheet = h('div', { class: 'edit-sheet' }, picture);
   const el = h('div', { class: 'edit-table' }, sheet, h('p', { class: 'edit-wait small muted', role: 'status' }, 'Đang mở ảnh'));
   new ResizeObserver(() => {
+    // The table has taken its place.
+    if (!el.clientWidth) return;
     const { x, y, scale } = fitted(size, { width: el.clientWidth, height: el.clientHeight });
     Object.assign(sheet.style, { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: `${size.width * scale}px`, height: `${size.height * scale}px` });
     zoom(scale);

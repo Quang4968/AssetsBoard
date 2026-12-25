@@ -86,6 +86,14 @@ function close(found: Uint8Array, width: number): void {
   }
 }
 
+/**
+ * What holds more than so many times its own size is an outline, a rim or a frame: whoever wants it does not want what lies in it. In anything else, a
+ * shirt with its pocket, a car with its stripe, what lies in it belongs to it, and so does its brighter side that the wand did not reach.
+ */
+const FRAME = 2;
+/** In a frame a hole up to this share of it is a speck that the wand missed. */
+const SPECK = 1 / 12;
+
 /** What the wand did to a pixel last. MISSED: it is not in the part that was to be kept, but lies inside of it. */
 const [CHOSEN, AWAY, MISSED] = [1, 2, 3];
 /** From here on a pixel is more in than out. */
@@ -105,7 +113,7 @@ export function look(picture: Pixels, seeds: readonly Seed[], before: Mask | nul
       if (inside) { if (!found[i]) done[i] = inside[i] ? MISSED : AWAY; } else if (found[i]) done[i] = way === 'less' ? AWAY : CHOSEN;
     }
   }
-  return byWand(laid(done, before, picture), () => laid(whole(done, before, width), before && bodyOf(before), picture));
+  return byWand(laid(done, before, picture), () => laid(whole(done, before, picture), before && bodyOf(before), picture));
 }
 
 /** What the wand did, as a part with an edge that is soft for one px. It is made soft once, so that no seam stays between two places. */
@@ -133,14 +141,72 @@ function holes(marked: Uint8Array, width: number): Uint8Array {
   return open;
 }
 
-/** The same with every hole chosen as well, but for those that somebody made. */
-function whole(done: Uint8Array, before: Mask | null, width: number): Uint8Array {
+/** What runs along more than half of the border of the picture is the ground: in it lies the thing itself, and nothing that the wand missed. */
+function isGround(chosen: Uint8Array, width: number): boolean {
+  const height = chosen.length / width;
+  let along = 0;
+  for (let x = 0; x < width; x++) along += chosen[x]! + chosen[chosen.length - width + x]!;
+  for (let y = 0; y < height; y++) along += chosen[y * width]! + chosen[(y + 1) * width - 1]!;
+  return along > width + height;
+}
+
+/** Numbers the pieces of what is marked, from 1, and says how many of its pixels `counts` lets through. */
+function pieces(marked: Uint8Array, width: number, counts: (i: number) => boolean) {
+  const numbers = new Int32Array(marked.length);
+  const sizes = [0];
+  const piece: number[] = [];
+  const add = (i: number) => { if (marked[i] && !numbers[i]) { numbers[i] = sizes.length; piece.push(i); } };
+  for (let from = 0; from < marked.length; from++) {
+    if (!marked[from] || numbers[from]) continue;
+    piece.length = 0;
+    add(from);
+    let size = 0;
+    for (let n = 0; n < piece.length; n++) {
+      const i = piece[n]!;
+      const x = i % width;
+      if (counts(i)) size++;
+      if (x) add(i - 1);
+      if (x < width - 1) add(i + 1);
+      if (i >= width) add(i - width);
+      if (i < marked.length - width) add(i + width);
+    }
+    sizes.push(size);
+  }
+  return { numbers, sizes };
+}
+
+/** Which holes in what is chosen are things of their own. What is see-through in a hole is no thing. */
+function ownThings(missed: Uint8Array, chosen: Uint8Array, { data, width }: Pixels): (i: number) => boolean {
+  const things = pieces(missed, width, (i) => data[i * 4 + 3]! >= FAINT);
+  const parts = pieces(chosen, width, () => true);
+  // A hole lies in the largest piece around it, there can be crumbs at its edge as well.
+  const around = things.sizes.map(() => 0);
+  for (let i = 0; i < missed.length; i++) {
+    const n = things.numbers[i]!;
+    if (!n) continue;
+    // A hole never reaches the border.
+    for (const by of [-width, -1, 1, width]) if (parts.sizes[parts.numbers[i + by]!]! > parts.sizes[around[n]!]!) around[n] = parts.numbers[i + by]!;
+  }
+  const held = parts.sizes.map(() => 0);
+  for (const [n, size] of things.sizes.entries()) held[around[n]!]! += size;
+  const isOwn = things.sizes.map((size, n) => held[around[n]!]! > FRAME * parts.sizes[around[n]!]! && size > SPECK * parts.sizes[around[n]!]!);
+  return (i) => isOwn[things.numbers[i]!]!;
+}
+
+/** The same with every hole chosen as well, but for things of their own and what somebody took away. */
+function whole(done: Uint8Array, before: Mask | null, picture: Pixels): Uint8Array {
+  const { width } = picture;
   const isBefore = (mask: Mask) => Uint8Array.from(mask.data, (share) => (share >= HALF ? 1 : 0));
   const was = before && isBefore(before);
-  const missed = holes(done.map((what, i) => (what === CHOSEN || (!what && was?.[i]) ? 1 : 0)), width);
+  const chosen = done.map((what, i) => (what === CHOSEN || (!what && was?.[i]) ? 1 : 0));
+  if (isGround(chosen, width)) return done;
+  const missed = holes(chosen, width);
   const old = before && holes(isBefore(bodyOf(before)), width);
   const meant: number[] = [];
   for (let i = 0; i < done.length; i++) if (missed[i] && (done[i] === AWAY || old?.[i])) meant.push(i);
+  // What somebody took away stays away, and says nothing about the rest.
   const kept = reached(missed, width, meant);
-  return done.map((what, i) => (missed[i] && !kept[i] ? CHOSEN : what));
+  const left = missed.map((is, i) => (is && !kept[i] ? 1 : 0));
+  const isOwn = ownThings(left, chosen, picture);
+  return done.map((what, i) => (left[i] && !isOwn(i) ? CHOSEN : what));
 }

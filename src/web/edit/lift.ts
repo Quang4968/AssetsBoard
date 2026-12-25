@@ -8,7 +8,7 @@ import { room, UPRIGHT, warp, type Part, type Pose, type Size } from './warp.ts'
 
 /** Takes the chosen part off the picture, or a copy of it. Null when there is nothing in it. */
 export function lift({ picture, area }: Pick<Look, 'picture' | 'area'>, isCopy = false): Piece | null {
-  // The holes of a wand go along with what is around them, and so does the rim it stopped short of: a thin line would stay where the part was.
+  // What lies in the holes of a wand's area goes along, see flood.ts, and so does the rim it stopped short of: a thin line would stay where the part was.
   const mask = area && withRim(area.mask, bodyOf(area.mask), 2);
   const box = mask && boxOf(mask);
   if (!box) return null;

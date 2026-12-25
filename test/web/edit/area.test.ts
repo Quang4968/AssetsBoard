@@ -108,9 +108,18 @@ act('the wand chooses one colour, or that colour everywhere, and says so when th
   assert.deepEqual([await hasArea(), await told()], [false, 'Chỗ này trong suốt, không có gì để chọn. Bấm vào chỗ có hình.']);
   await click(BUTTON);
   assert.deepEqual(await chosen(BUTTON, BLUE, RED), [true, false, false]);
-  // With the rest of the picture around it the button is a hole, and what lies in a hole goes with the wand's area.
+  // With the rest of the picture around it the button is a hole, and what lies in one goes with the wand's area.
   await click(BLUE);
   assert.deepEqual(await chosen(BLUE, BUTTON, HEM), [true, true, false]);
+});
+
+act('a button that is pressed twice in a row does its thing twice, and none of its words are marked', async () => {
+  await open();
+  await page.key('w');
+  await click(BLUE);
+  const [x, y] = await js<[number, number]>(`(() => { const r = [...document.querySelectorAll('.edit button')].find((one) => one.checkVisibility() && one.innerText.trim() === 'Nở vùng').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  for (const count of [1, 2, 3]) for (const type of ['Pressed', 'Released'] as const) await mouse(type, [x, y], [], count);
+  assert.deepEqual([await js('String(getSelection())'), await steps()], ['', 4]);
 });
 
 act('the slider looks again from every place, as one step, and an undo takes the slider back as well', async () => {

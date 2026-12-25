@@ -146,6 +146,8 @@ function lay({ desk, id, home, shell, look, ready }: Parts): Studio {
   table.el.append(row.el, said.el);
   shell.fill(bar, rail, table.el, side.el, ask.el);
   update();
+  // From here on the table tells of every other scale.
+  foot.zoom(table.scale());
   focus();
   offer();
   return studio;

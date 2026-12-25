@@ -11,7 +11,7 @@ export function question({ keep, drop }: { keep(): void; drop(): void }): Questi
   const el = h('dialog', { class: 'edit-ask', 'aria-labelledby': 'edit-ask-title', 'aria-describedby': 'edit-ask-text', onpointerdown: beside },
     h('div', { class: 'edit-ask-body' },
       h('h2', { class: 'title', id: 'edit-ask-title' }, 'Đóng mà không lưu?'),
-      h('p', { class: 'muted', id: 'edit-ask-text' }, 'Phần vừa sửa được giữ tạm: mở lại ảnh này trước khi đóng Asset Board thì lấy lại được.'),
+      h('p', { class: 'muted', id: 'edit-ask-text' }, 'Phần vừa sửa được giữ tạm: mở lại ảnh này trước khi đóng hoặc tải lại Asset Board thì lấy lại được.'),
       h('div', { class: 'edit-ask-ways' }, button('Sửa tiếp', '', () => {}), button('Không lưu', 'bad-text', drop), save)));
   return { el, ask() { el.showModal(); save.focus(); }, isOpen: () => el.open, stay: () => el.close() };
 }

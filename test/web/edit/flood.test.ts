@@ -93,6 +93,52 @@ test('what the wand missed inside of it still belongs to the body of an area', (
   assert.equal(bodyOf(all), all, 'an area by hand is its own body');
 });
 
+test('what lies in a thing goes along with it: stitches, a stripe, the hub of a wheel, a brighter side', () => {
+  const pocket = draw(40, 40, [box(0, 0, 40, 40, GOLD), box(4, 4, 36, 36, BLUE), box(8, 8, 32, 32, BROWN), box(10, 10, 30, 30, BLUE), box(8, 19, 10, 21, BLUE)]);
+  const body = bodyOf(find(pocket, put(20, 20)));
+  assert.deepEqual([[20, 8], [9, 28], [31, 15], [20, 1]].map(([x, y]) => at(body, x!, y!)), [255, 255, 255, 0]);
+  const car = draw(60, 40, [box(5, 5, 55, 35, RED), box(8, 18, 52, 24, GOLD)]);
+  assert.equal(at(bodyOf(find(car, put(10, 10))), 30, 21), 255);
+  const wheel = bodyOf(find(draw(60, 60, [disc(30, 30, 25, BROWN), disc(30, 30, 12, GOLD), disc(30, 12, 3, RED)]), put(12, 30)));
+  assert.deepEqual([[12, 30], [30, 30], [30, 12], [2, 2]].map(([x, y]) => at(wheel, x!, y!)), [255, 255, 255, 0]);
+  const cushion = draw(60, 40, [box(5, 5, 55, 35, [200, 120, 40]), box(14, 9, 50, 31, [250, 178, 96])]);
+  assert.equal(at(bodyOf(find(cushion, put(8, 8))), 30, 20), 255);
+});
+
+test('what lies in an outline or a frame is a thing of its own, only specks go along', () => {
+  const loop = bodyOf(find(draw(110, 110, [disc(55, 55, 48, RED), ring(55, 55, 46, 8, BROWN), disc(55, 9, 2.6, GOLD)]), put(9, 55)));
+  assert.deepEqual([at(loop, 9, 55), at(loop, 55, 55), at(loop, 55, 9)], [255, 0, 255]);
+  // However much is chosen elsewhere.
+  const two = draw(240, 80, [disc(40, 40, 26, RED), ring(40, 40, 25, 4, BROWN), box(90, 10, 230, 70, BLUE)]);
+  assert.equal(at(bodyOf(find(two, put(15, 40), put(150, 40, 'more'))), 40, 40), 0);
+  // Several things in one frame are counted together, or the smaller ones would go and the larger ones stay.
+  const shelf = bodyOf(find(draw(60, 40, [box(4, 4, 56, 36, BROWN), ...[0, 1, 2, 3].map((n) => box(6 + n * 12.5, 6, 17 + n * 12.5, 34, n % 2 ? RED : GOLD))]), put(5, 5)));
+  assert.deepEqual([11, 24, 36, 49].map((x) => at(shelf, x, 20)), [0, 0, 0, 0]);
+  // There may be nothing in it but a glint at its inner edge.
+  const bare = bodyOf(find(draw(60, 60, [ring(30, 30, 22, 8, BROWN), disc(30, 14, 2, RED)]), put(8, 30)));
+  assert.deepEqual([at(bare, 8, 30), at(bare, 30, 14)], [255, 255]);
+});
+
+test('the ground around a thing does not take the thing along', () => {
+  const picture = draw(50, 50, [box(0, 0, 50, 50, GOLD), disc(25, 25, 15, BLUE), disc(25, 25, 3, RED)]);
+  const ground = bodyOf(find(picture, put(2, 2)));
+  assert.deepEqual([at(ground, 2, 2), at(ground, 25, 12), at(ground, 25, 25)], [255, 0, 0]);
+  // However small it is beside the ground.
+  assert.equal(at(bodyOf(find(draw(100, 100, [box(0, 0, 100, 100, GOLD), disc(50, 50, 8, BLUE)]), put(2, 2))), 50, 50), 0);
+  // Also where the thing itself reaches the border.
+  const standing = bodyOf(find(draw(50, 50, [box(0, 0, 50, 50, GOLD), box(15, 10, 35, 50, BLUE), disc(25, 25, 4, GOLD)]), put(2, 2)));
+  assert.deepEqual([at(standing, 2, 2), at(standing, 20, 45), at(standing, 25, 25)], [255, 0, 0]);
+  const thing = bodyOf(find(picture, put(25, 12)));
+  assert.deepEqual([at(thing, 25, 12), at(thing, 25, 25), at(thing, 2, 2)], [255, 255, 0], 'and the thing still has its button');
+});
+
+test('a crumb of the area at the edge of a button does not make the button a thing of its own', () => {
+  // Between a seam and the button lie two px in the colour of the cloth that hang together with nothing.
+  const seam = [box(10, 17, 50, 20, GOLD), box(20, 19, 22, 20, BLUE), box(20, 20, 22, 21, RED), box(15, 21, 27, 31, RED)];
+  const mask = look(draw(60, 60, [box(4, 4, 56, 56, BLUE), ...seam]), [put(8, 8)], null, { tolerance: 26, isNear: false });
+  assert.deepEqual([at(mask, 21, 26), at(bodyOf(mask), 21, 26)], [0, 255]);
+});
+
 test('what somebody took away does not belong to the body', () => {
   const taken = find(cloth, put(8, 8), put(20, 28, 'less'));
   assert.deepEqual([at(bodyOf(taken), 16, 13), at(bodyOf(taken), 20, 28)], [255, 0], 'with the wand');
@@ -101,6 +147,13 @@ test('what somebody took away does not belong to the body', () => {
   assert.deepEqual([at(bodyOf(drawn), 16, 13), at(bodyOf(drawn), 20, 28)], [255, 0], 'with the lasso');
   const later = look(cloth, [put(16, 13, 'more')], drawn, NEAR);
   assert.deepEqual([at(bodyOf(later), 28, 13), at(bodyOf(later), 20, 28)], [255, 0], 'and the wand once more after that');
+});
+
+test('what somebody took away does not turn the rest into a frame', () => {
+  const picture = draw(60, 60, [box(4, 4, 56, 56, BLUE), box(10, 6, 54, 46, RED), box(10, 49, 50, 53, GOLD)]);
+  const both = (mask: Mask) => [at(bodyOf(mask), 30, 25), at(bodyOf(mask), 30, 51)];
+  assert.deepEqual(both(find(picture, put(6, 6))), [0, 0]);
+  assert.deepEqual(both(find(picture, put(6, 6), put(30, 25, 'less'))), [0, 255]);
 });
 
 test('kept within a line drawn around it, a cloth still has its stitches', () => {

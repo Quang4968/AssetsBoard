@@ -88,10 +88,11 @@ input[type='checkbox'] { width: 15px; height: 15px; margin: 0; accent-color: var
 .menu-note { font: 11px var(--font); }
 
 /* Windows */
-dialog { padding: 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--card); color: inherit; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
+dialog { user-select: none; padding: 0; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--card); color: inherit; box-shadow: var(--shadow); max-width: calc(100vw - 32px); }
 dialog::backdrop { background: var(--veil); }
 .choose { width: 340px; }
 .choose-body { display: flex; flex-direction: column; gap: 10px; max-height: min(560px, calc(100vh - 64px)); padding: 16px 16px 10px; }
+.choose-found { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .choose-list { flex: 0 1 auto; min-height: 0; margin: 0 -8px; overflow: auto; }
 .choose-list > li { display: grid; padding: 5px 8px; border-radius: var(--r-s); cursor: pointer; }
 .choose-list > li:hover { background: var(--hover); }

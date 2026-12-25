@@ -8,6 +8,14 @@ const lies = () => js<number[]>(`(() => { const r = document.querySelector('.edi
 /** The whole picture is on its way until `letThrough`. */
 const holdPicture = () => js(`{ const real = store.openPicture; const wait = new Promise((done) => { window.letThrough = done; }); store.openPicture = async (id) => { await wait; return real(id); }; }`);
 
+act('the foot says how large the picture is shown, also when that is just its own size', async () => {
+  await start('v0x0');
+  const [room, high] = await js<[number, number]>(`[document.querySelector('.edit-table').clientHeight, document.querySelector('.edit-sheet canvas').height]`);
+  // A window just so high that the picture fits in as it is, with the air and the buttons around it.
+  await start('v0x0', '', [1440, 900 - room + high + 84]);
+  assert.deepEqual([(await lies())[3], await words('.edit-zoom')], [high, ['100%']]);
+});
+
 act('while the whole picture is on its way the small one lies where it will lie, and it says so after a moment', async () => {
   for (const size of [[1440, 900], [560, 800], [480, 420]] as [number, number][]) {
     await openPage('', size);
@@ -22,6 +30,8 @@ act('while the whole picture is on its way the small one lies where it will lie,
     await see(`getComputedStyle(document.querySelector('.edit-wait')).opacity === '1'`, 'it says that it is being opened');
     await js('letThrough()');
     await see(isLaid, 'the picture lies on the table');
+    // Its room is measured with the first frame as well.
+    await drawn();
     const whole = await lies();
     assert.ok(whole.every((one, n) => Math.abs(one - small[n]!) <= 1), `no jump at ${size}: ${small} to ${whole}`);
     assert.deepEqual([await keyboard(), await words('.edit-wait')], ['table', []]);
