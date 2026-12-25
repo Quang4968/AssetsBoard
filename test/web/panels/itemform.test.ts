@@ -31,6 +31,21 @@ act('the form is open from the pencil or a key, and gives the keyboard back to i
   assert.deepEqual([await js('store.get().view.item'), await held()], [null, 'canvas']);
 });
 
+act('finding an item and exporting go from a field of the form as well', async () => {
+  const COMMAND = { mods: process.platform === 'darwin' ? 'meta' : 'ctrl' };
+  await page.click(`${row('i4')} .item-pencil`);
+  await page.type('Khăn');
+  await page.key('f', COMMAND);
+  await see(`document.activeElement.id === 'items-find'`, 'the search has the keyboard');
+  assert.deepEqual([await item('i4', 'name'), await js('store.get().view.item')], ['Khăn', null]);
+  await page.type('gau');
+  await page.key('e', COMMAND);
+  await see(`document.activeElement.closest('.export-card') !== null`, 'the card for the export');
+  assert.equal(await js(`document.querySelector('#items-find').value`), 'gau', 'no letter fell into the field');
+  await page.key('Escape');
+  assert.equal(await held(), 'items-find', 'and back to where the keyboard was');
+});
+
 act('what is typed in the form is saved at once and is one step', async () => {
   await page.click(`${row('i4')} .item-pencil`);
   for (const letter of ' đỏ') await page.type(letter);

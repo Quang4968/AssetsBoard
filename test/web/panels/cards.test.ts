@@ -25,6 +25,25 @@ act('a card takes the keyboard when it opens and gives it back when it closes', 
   await see(`document.activeElement === document.querySelector('.canvas')`, 'back where it was');
 });
 
+act('Escape leaves a field, closes the card the keyboard is in, and only then folds the box', async () => {
+  await open();
+  const both = () => js(`[store.get().view.right, desk.prompt.isOpen()]`);
+  await js('desk.prompt.open()');
+  await card('style');
+  await see(held('.style-card'), 'the keyboard is in the card');
+  await page.click('#style-rules');
+  await page.key('Escape');
+  assert.deepEqual([await both(), await js(`${held('.style-card')} && document.activeElement.id !== 'style-rules'`)], [['style', true], true], 'out of the field, still in the card');
+  await page.key('Escape');
+  assert.deepEqual(await both(), [null, true]);
+  // Held down it does not go on to the next.
+  await js(`document.querySelector('#prompt-text').focus()`);
+  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, autoRepeat: true });
+  assert.deepEqual(await both(), [null, true]);
+  await page.key('Escape');
+  assert.deepEqual(await both(), [null, false]);
+});
+
 act('an export writes the settled pictures, keeps what was changed by hand, and puts old files away', async () => {
   await open();
   await card('export');

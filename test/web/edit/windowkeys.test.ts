@@ -141,6 +141,7 @@ act('letters an input method still puts together do nothing, and its Backspace d
   await Promise.all([key('down', 'Backspace'), key('up', 'Backspace'), key('down', 'à', { code: 'KeyA' }), key('up', 'à', { code: 'KeyA' })]);
   await page.sleep(120);
   assert.deepEqual([await sum() === before, await hasArea()], [true, true]);
+  assert.equal(await js(`document.querySelector('.edit-told').textContent`), 'Bộ gõ tiếng Việt đang bật nên phím tắt không ăn. Tắt bộ gõ rồi nhấn lại.');
   await page.key('Backspace');
   await see(`document.querySelector('.edit-buttons').hidden`, 'a Backspace that a hand has pressed clears it');
   assert.notEqual(await sum(), before);

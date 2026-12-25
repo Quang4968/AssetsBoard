@@ -132,7 +132,7 @@ export function createEdits(state: State, saving: Saving): Edits {
       else if (!kept && last) { state.notify('info', NOTHING_LEFT); break; }
       else if (!kept) continue; // What it was about is gone, e.g. removed in another window.
       put(withRoomFor(open, next, were.get(step)));
-      if (step.type === 'ask') state.notify('info', GIVEN_UP);
+      if (step.type === 'ask') { state.askedNoMore(step.request); state.notify('info', GIVEN_UP); }
       if (kept) state.notify('info', `Giữ lại ${kept} món vì đã có ảnh. Muốn bỏ hẳn thì xoá món đó khỏi board.`);
       return;
     }

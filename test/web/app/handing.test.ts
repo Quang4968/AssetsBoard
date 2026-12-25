@@ -15,7 +15,7 @@ test('a request goes to the chat in one line, and its places are shown', async (
   const waiting = (n: number) => tiles().filter(({ coming }) => coming?.request.id === store.get().open!.requests[n]!.id).map(({ id }) => id);
   assert.deepEqual(asked.splice(0).map(([what, ids]) => [what, (ids as string[]).toSorted()]), [['look', waiting(0).toSorted()]]);
   assert.match(lines().at(-1)!, /requests\/R001[a-z]{4}\.md/);
-  assert.deepEqual(said(), ['Đã đưa yêu cầu vào ô chat. Bấm gửi ở đó, ảnh sẽ về đúng các ô chờ.']);
+  assert.deepEqual(said(), ['Đã đưa yêu cầu vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.']);
   await act.ask({ kind: 'again', pictures: ['v1'], wish: 'màu đỏ', together: false });
   assert.deepEqual(asked.splice(0), [['reveal', waiting(1)], ['reveal', waiting(1).slice(0, 1)]], 'beside the picture, so only as far as needed');
   // Pressed twice before it is through, and one that cannot be made.
@@ -55,6 +55,31 @@ test('taken back while it is still being written: nothing goes to the chat, and 
   assert.deepEqual([shots(), lines().length], [['cancelled', 'waiting'], 1], 'asked for once more it goes there');
 });
 
+test('taken back after it was handed over: what was said about it goes, or two notices would say the opposite', async () => {
+  const { act, store, said } = await deskOn(board([item('i1', { variants: [variant('v1')] })]));
+  await act.ask({ kind: 'again', pictures: ['v1'], wish: 'màu đỏ', together: false });
+  assert.deepEqual(said(), ['Đã đưa yêu cầu vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.']);
+  store.undo();
+  assert.deepEqual(said(), ['Đã bỏ chờ các ảnh vừa yêu cầu. Nếu đã gửi vào chat thì ảnh vẫn có thể về.']);
+  await act.ask({ kind: 'again', pictures: ['v1'], wish: 'màu xanh', together: false });
+  store.stopRequest(store.get().open!.requests.at(-1)!.id);
+  assert.deepEqual(said().at(-1), 'Đã bỏ chờ 1 ảnh. Nếu đã gửi vào chat thì ảnh vẫn có thể về. [undo]');
+  assert.ok(!said().some((one) => one.startsWith('Đã đưa')));
+});
+
+test('what was said of one request stays when another one is given up', async () => {
+  const { act, frame, store, said } = await deskOn(board([item('i1'), item('i2')]));
+  frame.can = { askAgent: false, reveal: false };
+  browser('navigator', { clipboard: { async writeText() {} } });
+  const isTold = () => said().some((one) => one.startsWith('Đã chép yêu cầu.'));
+  for (const id of ['i1', 'i2']) await act.ask({ kind: 'items', items: [id] });
+  const [first, second] = store.get().open!.requests.map(({ id }) => id) as [string, string];
+  store.stopRequest(first);
+  assert.ok(isTold(), said().join('\n'));
+  store.stopRequest(second);
+  assert.ok(!isTold(), said().join('\n'));
+});
+
 test('a request that is made but does not get to the chat is not made again: the person is told its line', async () => {
   const { act, frame, store, said, asked } = await deskOn(board([item('i1')]));
   frame.can = { askAgent: false, reveal: false };
@@ -75,15 +100,15 @@ test('without a chat box the line is copied; when other requests wait as well, a
   frame.can = { askAgent: false, reveal: false };
   browser('navigator', { clipboard: { async writeText(text: string) { copied.push(text); } } });
   await act.ask({ kind: 'items', items: ['i1'] });
-  assert.deepEqual(said(), ['Đã chép yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ.']);
+  assert.deepEqual(said(), ['Đã chép yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ.']);
   await act.ask({ kind: 'items', items: ['i2'] });
-  assert.deepEqual(said(), ['Đã chép yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ. [all]']);
+  assert.deepEqual(said(), ['Đã chép yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ. [all]']);
   const ids = store.get().open!.requests.map(({ id }) => id);
   await act.askAgain(ids);
-  assert.deepEqual(said(), ['Đã chép cả 2 yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ.']);
+  assert.deepEqual(said(), ['Đã chép cả 2 yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ.']);
   assert.ok(ids.every((id) => copied.at(-1)!.includes(`${id}.md`)));
   await act.askAgain(ids.slice(0, 1));
-  assert.deepEqual(said().at(-1), 'Đã chép lại yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ. [all]');
+  assert.deepEqual(said().at(-1), 'Đã chép lại yêu cầu. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ. [all]');
 });
 
 test('asked for again when there is nothing to come any more: the person hears why', async () => {

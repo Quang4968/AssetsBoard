@@ -242,6 +242,27 @@ act('undo in the text is for the request only as long as nobody has typed since'
   assert.deepEqual(await states(), ['cancelled', 'cancelled']);
 });
 
+act('undo and redo in the text take the request back and bring it again, also when one of its pictures was there by then', async () => {
+  const states = () => js<string[]>('store.get().open.requests.at(-1).shots.map(({ state }) => state)');
+  const [undo, redo] = [() => page.key('z', { mods: 'meta' }), () => page.key('z', { mods: ['meta', 'shift'] })];
+  await send('đổi nơ', 'v1x0');
+  for (let twice = 0; twice < 2; twice++) {
+    await undo();
+    assert.deepEqual(await states(), ['cancelled', 'cancelled']);
+    await redo();
+    assert.deepEqual([await states(), await last()], [['waiting', 'waiting'], ASKED]);
+  }
+  await js(`{ const [{ file }] = store.get().open.requests.at(-1).shots; const [picture] = disk.boards.get('do-choi').pictures.values();
+    disk.emit({ type: 'inbox', slug: 'do-choi', file: disk.drop('do-choi', file, picture) }); }`);
+  await see(`store.get().open.requests.at(-1).shots[0].state === 'done'`, 'the first picture');
+  await js(`document.querySelector('#prompt-text').focus()`);
+  await undo();
+  assert.deepEqual(await states(), ['done', 'cancelled']);
+  await redo();
+  assert.deepEqual(await states(), ['done', 'waiting']);
+  assert.equal(await text(), 'đổi nơ');
+});
+
 act('a second list that waits when another board is opened is not sent there: the person is told', async () => {
   const before = await requests();
   await js(`desk.prompt.many(['i14'])`);

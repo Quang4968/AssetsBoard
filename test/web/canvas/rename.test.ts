@@ -22,6 +22,13 @@ const texts = () => js<string[]>('store.get().notices.map((one) => one.text)');
 /** Another window of the project takes an item away. */
 const removeElsewhere = (id: string) => js(`{ const api = disk.api(); await api.loadBoard('do-choi'); await api.deleteItems('do-choi', ['${id}']); disk.tell(); }`);
 
+act('finding an item goes from the field as well, and the name is saved', async () => {
+  await type('v9x0', 'Chìa cũ');
+  await page.key('f', { mods: process.platform === 'darwin' ? 'meta' : 'ctrl' });
+  await see(`document.activeElement.id === 'items-find'`, 'the search');
+  assert.equal(await js(`store.get().open.items.find(({ variants }) => variants.some(({ id }) => id === 'v9x0')).name`), 'Chìa cũ');
+});
+
 act('a click in the field puts the caret there, a drag and two clicks mark, and the picture stays where it is', async () => {
   await type('v9x0', 'một hai ba');
   const [at, before, zoom] = [await text(), await places('v9x0'), await js('desk.canvas.scale()')];

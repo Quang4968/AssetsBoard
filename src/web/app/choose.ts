@@ -52,12 +52,15 @@ export function chooseItem(root: HTMLElement, store: Store, { title, except, oth
   });
   const list = h('ul', { class: 'choose-list', id: 'choose-list', role: 'listbox', 'aria-label': 'Các món' });
   const none = h('p', { class: 'muted', hidden: true }, 'Không có món nào khớp.');
+  const found = h('div', { class: 'choose-found' }, list, none);
   const outside = (event: Event) => { if (event.target === dialog) { event.preventDefault(); dialog.close(); } };
   const elsewhere = other && h('button', { type: 'button', class: 'btn', onclick: () => { dialog.close(); other.act(); } }, other.text);
   const dialog = h('dialog', { class: 'choose', 'aria-labelledby': 'choose-title', onclose: () => dialog.remove(), onpointerdown: outside },
-    h('div', { class: 'choose-body' }, h('h2', { class: 'title', id: 'choose-title' }, title), elsewhere, field, list, none));
+    h('div', { class: 'choose-body' }, h('h2', { class: 'title', id: 'choose-title' }, title), elsewhere, field, found));
   root.append(dialog);
   draw();
   dialog.showModal();
+  // As high as with all items, or the window would move under the hand while somebody types.
+  found.style.flexBasis = `${found.offsetHeight}px`;
   field.focus();
 }

@@ -40,6 +40,83 @@ act('also when another board was open before it was deleted', async () => {
   assert.deepEqual([await text(), await sentence(), await saved()], ['', OWN, OWN]);
 });
 
+act('a sentence that was brought back goes when it is put away as it came, and stays when it was changed', async () => {
+  await choose('v1x1');
+  await page.key('l');
+  const own = await text();
+  assert.ok(own.length > 3, own);
+  await page.key('Escape');
+  await choose('v3x0');
+  await page.key('r');
+  assert.equal(await text(), '', 'nobody typed these words for another picture');
+  await page.key('Escape');
+  await choose('v1x1');
+  await page.key('l');
+  await page.type(', to hơn');
+  await page.key('Escape');
+  await page.key('r');
+  assert.equal(await text(), `${own}, to hơn`);
+});
+
+act('also when the table of items was opened in between, but not when a part was outlined for it', async () => {
+  await choose('v1x1');
+  await page.key('l');
+  await js(`desk.prompt.many(['i3'])`);
+  await page.key('Escape');
+  await choose('v3x0');
+  await page.key('r');
+  assert.equal(await text(), '');
+  await page.key('Escape');
+  await choose('v1x1');
+  await page.key('l');
+  const own = await text();
+  await js(`{ const { pictures } = disk.boards.get('do-choi'); const any = pictures.get('images/' + store.get().open.items[0].variants[0].file);
+    for (const name of ['vung-1.png', 'vung-1-trong.png']) pictures.set('images/' + name, any);
+    desk.prompt.openFor({ picture: 'v1x1', file: 'vung-1.png' }); }`);
+  await page.key('Escape');
+  await page.key('r');
+  assert.equal(await text(), own, 'the outline waits with its words');
+});
+
+act('words that were not sent are back when a sentence that was brought over them is put away', async () => {
+  await choose('v3x0');
+  await page.key('r');
+  await page.type('màu đỏ hơn');
+  await page.key('Escape');
+  await choose('v1x1');
+  await page.key('l');
+  assert.notEqual(await text(), 'màu đỏ hơn');
+  await page.key('Escape');
+  await choose('v3x0');
+  await page.key('r');
+  assert.equal(await text(), 'màu đỏ hơn');
+});
+
+act('the same when there is no sentence to bring back, and after another board was open meanwhile', async () => {
+  await choose('v3x0');
+  await page.key('r');
+  await page.type('màu đỏ hơn');
+  await page.key('Escape');
+  // Nobody typed anything for this picture, and its item has no name either.
+  await js(`store.editItem('i1', { name: '', note: '' })`);
+  await choose('v1x0');
+  await page.key('l');
+  assert.equal(await text(), '');
+  await page.key('Escape');
+  assert.equal(await text(), 'màu đỏ hơn');
+  await choose('v1x1');
+  await page.key('l');
+  await page.type(', to hơn');
+  await goTo('phong-ngu');
+  assert.equal(await text(), '');
+  await goTo('do-choi');
+  await begin();
+  await js(`document.querySelector('#prompt-text').select()`);
+  await page.key('Backspace');
+  await page.key('Escape');
+  assert.equal(await text(), 'màu đỏ hơn');
+});
+
 act('words for a new item are back when the table is folded, and when it is sent', async () => {
   await begin();
   await page.type('gấu trúc bông');

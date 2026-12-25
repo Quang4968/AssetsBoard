@@ -2,6 +2,7 @@
 import type { Id, Spot } from '../../shared/types.ts';
 import type { Desk } from '../app/desk.ts';
 import { isWindowOpen, isWriting } from '../app/dom.ts';
+import { isMac, isRetyped, RETYPED } from '../app/shortcuts.ts';
 import { toggleExport, toggleList } from '../panels/bars.ts';
 import { openHelp } from '../panels/help.ts';
 import { chosenPictures, shown } from './chosen.ts';
@@ -79,10 +80,12 @@ export function listenToKeys(desk: Desk): void {
   const find = turn(() => store.setView({ left: 'items', item: null }), '#items-find');
   const files = turn(() => toggleExport(store), '.export-card');
 
-  /** One thing at a time, the nearest first. An open menu goes before that, see app/menu.ts. */
+  /** One thing at a time, the nearest first: a field, then the card the keyboard is in. An open menu goes before that, see app/menu.ts. */
   const escape: Key = (event) => {
     const { right, left } = store.get().view;
-    if (isWriting(event.target) && !isIn(event, '.prompt')) return () => desk.canvas.focus();
+    const card = event.target instanceof Element ? event.target.closest<HTMLElement>('.right .card') : null;
+    if (isWriting(event.target) && !isIn(event, '.prompt')) return () => (card ?? desk.canvas).focus();
+    if (card) return turn(() => store.setView({ right: null }));
     if (desk.prompt.isOpen()) return turn(() => desk.prompt.fold());
     if (chosen().length) return () => store.setView({ chosen: [] });
     if (right) return turn(() => store.setView({ right: null }));
@@ -91,14 +94,18 @@ export function listenToKeys(desk: Desk): void {
 
   const turnDown: Key = (event) => pictures(act.turnDown)(event) ?? (chosen().length
     ? () => store.notify('info', 'Ảnh này chưa về. Không cần nữa thì bấm chuột phải rồi chọn Bỏ chờ.') : null);
+  /** With more pictures than it can take, a key says so. */
+  const atMost = (most: number, run: (ids: Id[]) => void, text: string): Key => (event) => pictures(run, most)(event)
+    ?? (chosen().length > most ? () => store.notify('info', text) : null);
   /** Of several pictures it is not clear which one is meant. */
-  const single = (run: (picture: Id) => void, done: string, letter: string): Key => (event) => pictures(([one]) => run(one!), 1)(event)
-    ?? (chosen().length > 1 ? () => store.notify('info', `Mỗi lần chỉ ${done} được một ảnh. Chọn một ảnh rồi nhấn ${letter}.`) : null);
+  const single = (run: (picture: Id) => void, done: string, letter: string): Key =>
+    atMost(1, ([one]) => run(one!), `Mỗi lần chỉ ${done} một ảnh. Chọn một ảnh rồi nhấn ${letter}.`);
   const plain: Record<string, Key> = {
     Escape: escape, Tab: tab, ArrowLeft: arrow(-1, 0), ArrowRight: arrow(1, 0), ArrowUp: arrow(0, -1), ArrowDown: arrow(0, 1),
     k: pictures(act.settle), x: turnDown, Delete: turnDown, Backspace: turnDown,
-    r: pictures(act.again), n: pictures(act.more), l: pictures(([one]) => act.words(one!), 1),
-    e: single(act.edit, 'sửa', 'E'), c: single(act.crop, 'cắt', 'C'), v: pictures(act.compare, 2),
+    r: pictures(act.again), n: pictures(act.more), l: single(act.words, 'lấy lại được câu mô tả của', 'L'),
+    e: single(act.edit, 'sửa được', 'E'), c: single(act.crop, 'cắt được', 'C'),
+    v: atMost(2, act.compare, 'Mỗi lần chỉ so được hai ảnh. Chọn hai ảnh rồi nhấn V.'),
     a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(root),
   };
   const zoom = (steps: 1 | -1): Key => () => () => desk.canvas.zoomBy(steps);
@@ -147,13 +154,15 @@ export function listenToKeys(desk: Desk): void {
     if (!ready || !open || isWindowOpen() || desk.menus.isOpen() || desk.crop.isOn()) return;
     const isCommand = event.metaKey || event.ctrlKey;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (isWriting(target) && key !== 'Escape') {
+    // Finding and exporting mean nothing to a field. With Control, though, these letters move the cursor on a Mac.
+    const isAnywhere = !event.shiftKey && (isMac ? event.metaKey : event.ctrlKey) && (key === 'f' || key === 'e');
+    if (isWriting(target) && key !== 'Escape' && !isAnywhere) {
       // Held down, the key that opened the box would go on as letters in it.
       if (repeat && code === last) event.preventDefault();
       return;
     }
     const run = digit(event, isCommand) ?? (isCommand ? withCommand : plain)[key]?.(event);
-    if (!run) return;
+    if (!run) { if (isRetyped(event)) store.notify('info', RETYPED); return; }
     event.preventDefault();
     last = code;
     if (repeat && !GOES_ON.includes(key)) return;

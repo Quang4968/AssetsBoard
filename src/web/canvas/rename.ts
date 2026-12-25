@@ -18,7 +18,9 @@ export function renameHere(place: HTMLElement, value: string, save: (name: strin
     if (keep && next && next !== value.trim()) save(next);
     if (stays) stayed();
   };
-  for (const name of OWN) field.addEventListener(name, (event) => event.stopPropagation());
+  // With the key for commands the page sees for itself what is the field's, see keys.ts.
+  const isCommand = (event: Event) => event instanceof KeyboardEvent && (event.metaKey || event.ctrlKey);
+  for (const name of OWN) field.addEventListener(name, (event) => { if (!isCommand(event)) event.stopPropagation(); });
   field.addEventListener('blur', () => close(true, false));
   field.addEventListener('keydown', (event) => {
     // The first Enter of a Vietnamese keyboard ends the word, not the name.

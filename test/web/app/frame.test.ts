@@ -10,6 +10,11 @@ async function start(): Promise<void> {
     Object.assign(frame.style, { position: 'fixed', top: '80px', left: '0', width: '100%', height: '820px', border: '0' }); document.body.replaceChildren(chat, frame); }`);
   await see(`document.querySelector('iframe').contentWindow.ready === true`, 'the page in the frame', 20_000);
   await inside(`import('/web/host/host.js').then(({ connectHost }) => { connectHost(); return true; })`);
+  // The pictures come to their places first: a click on the way there would hit another one.
+  await js(`await new Promise((done) => { let [last, still] = ['', 0];
+    const look = () => { const r = document.querySelector('iframe').contentDocument.querySelector('.tile[data-id="v3x0"]')?.getBoundingClientRect(); const now = r ? [r.x, r.y].join() : '';
+      still = now && now === last ? still + 1 : 0; last = now; if (still < 6) requestAnimationFrame(look); else done(1); };
+    look(); })`);
 }
 const inside = <T>(code: string) => js<T>(`document.querySelector('iframe').contentWindow.eval(${JSON.stringify(code)})`);
 const seen = (code: string, what: string) => see(`document.querySelector('iframe').contentWindow.eval(${JSON.stringify(code)})`, what);

@@ -1,6 +1,7 @@
 /** What the keys of the page do, and when they do nothing. */
 import assert from 'node:assert/strict';
-import { beforeEach } from 'node:test';
+import { beforeEach, test } from 'node:test';
+import { isRetyped } from '../../../src/web/app/shortcuts.ts';
 import { act, button, choose, chosen, click, COMMAND, js, open, page, picture, see, SHIFT, stateOf, view } from './commands.ts';
 
 beforeEach(async () => { if (page) await open(); });
@@ -39,6 +40,14 @@ act('K settles and frees, X, Delete and Backspace turn down, also after a click 
   await Promise.all([{ type: 'rawKeyDown', key: 'Backspace', code: 'Backspace' }, { type: 'keyDown', key: 'à', code: '', text: 'à' }].map((one) => page.send('Input.dispatchKeyEvent', one)));
   await page.sleep(100);
   assert.equal(await stateOf('v3x0'), 'new', 'nobody pressed that Backspace');
+  assert.equal(await js('store.get().notices.at(-1).text'), 'Bộ gõ tiếng Việt đang bật nên phím tắt không ăn. Tắt bộ gõ rồi nhấn lại.');
+});
+
+test('letters that a program for typing Vietnamese makes, and those that a hand presses', () => {
+  const is = (key: string, more = {}) => isRetyped({ key, metaKey: false, ctrlKey: false, altKey: false, ...more } as KeyboardEvent);
+  assert.deepEqual(['ư', 'ơ', 'đ', 'Đ', 'à', 'ệ', 'â'].map((key) => is(key)), Array(7).fill(true));
+  assert.deepEqual(['w', 'd', 'A', '[', 'я', 'å', 'Enter', ' '].map((key) => is(key)), Array(8).fill(false));
+  assert.equal(is('â', { altKey: true }), false, 'Option makes such letters as well');
 });
 
 act('letters leave alone what is still to come, and do nothing without a choice', async () => {
@@ -92,6 +101,25 @@ act('Tab goes from picture to picture in the order of the list, elsewhere it is 
   await click(button('Xem hết'));
   await page.key('Tab');
   assert.deepEqual([await chosen(), await js(`document.activeElement.matches('.top .percent')`)], [[order[0]], true]);
+});
+
+act('the key for the search, held down, leaves the keyboard there', async () => {
+  await choose('v3x0');
+  await page.key('f', COMMAND);
+  await see(`document.activeElement.id === 'items-find'`, 'the search');
+  const modifiers = process.platform === 'darwin' ? 4 : 2;
+  for (let n = 0; n < 3; n++) await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers, autoRepeat: true });
+  await page.type('ban');
+  assert.deepEqual([await js(`document.querySelector('#items-find').value`), await stateOf('v3x0')], ['ban', 'new']);
+});
+
+act('a key that takes one or two pictures says so when there are more', async () => {
+  await choose('v0x0', 'v1x1', 'v3x0');
+  for (const key of ['v', 'l', 'e']) await page.key(key);
+  assert.deepEqual(await js('store.get().notices.map(({ text }) => text)'), [
+    'Mỗi lần chỉ so được hai ảnh. Chọn hai ảnh rồi nhấn V.', 'Mỗi lần chỉ lấy lại được câu mô tả của một ảnh. Chọn một ảnh rồi nhấn L.', 'Mỗi lần chỉ sửa được một ảnh. Chọn một ảnh rồi nhấn E.',
+  ]);
+  assert.deepEqual(await js(`[desk.prompt.isOpen(), document.querySelectorAll('dialog[open]').length]`), [false, 0]);
 });
 
 act('arrows move the chosen pictures, all of it one step back', async () => {

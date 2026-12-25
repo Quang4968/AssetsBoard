@@ -17,7 +17,7 @@ export function browser(name: string, value: unknown): void {
 
 /** As much of an element as the window that asks for an item looks at. */
 export class Thing extends EventTarget {
-  dataset = {}; value = ''; textContent = ''; hidden = false; id = '';
+  dataset = {}; style = {}; value = ''; textContent = ''; hidden = false; id = ''; offsetHeight = 0;
   children: Thing[] = [];
   parent: Thing | null = null;
   append(...all: (Thing | string)[]) { for (const one of all) if (one instanceof Thing) this.insertBefore(one, null); else this.textContent += one; }

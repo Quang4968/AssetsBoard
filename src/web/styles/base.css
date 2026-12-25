@@ -80,7 +80,7 @@ input[type='checkbox'] { width: 15px; height: 15px; margin: 0; accent-color: var
   border-radius: 10px; background: var(--pop); box-shadow: var(--shadow); }
 .menu:focus { outline: none; }
 .menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 29px; padding: 4px 9px; border: 0; border-radius: var(--r-s); background: transparent; text-align: left; }
-.menu button:is(:hover, :focus-visible):not(:disabled) { background: var(--on); outline: none; }
+.menu button:focus { background: var(--on); outline: none; }
 .menu button:disabled { opacity: .42; cursor: default; }
 .menu hr { height: 1px; margin: 5px 4px; border: 0; background: var(--line); }
 .menu-mark { display: grid; flex: none; width: 16px; }

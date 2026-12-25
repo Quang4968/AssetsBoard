@@ -102,7 +102,9 @@ export function createRequests({ state, disk, saving, edits, intake, now }: Part
     stopRequest(id) {
       const { open } = state.get();
       const places = open ? coming(open).filter(({ request }) => request.id === id).length : 0;
-      if (edits.giveUp(id)) state.notify('info', `Đã bỏ chờ ${places} ảnh. Nếu đã gửi vào chat thì ảnh vẫn có thể về.`, { undoes: true });
+      if (!edits.giveUp(id)) return;
+      state.askedNoMore(id);
+      state.notify('info', `Đã bỏ chờ ${places} ảnh. Nếu đã gửi vào chat thì ảnh vẫn có thể về.`, { undoes: true });
     },
   };
 }

@@ -1,4 +1,5 @@
 /** One frame on the canvas: a picture, or the place where one will come. */
+import { isDoubtful } from '../../core/board.ts';
 import { planExport } from '../../core/export.ts';
 import type { Tile } from '../../core/places.ts';
 import { askedWith, shotBehind, wordsOf } from '../../core/request.ts';
@@ -124,14 +125,14 @@ export function makeTile(desk: Desk, id: Id): TileView {
       name.firstElementChild!.classList.toggle('muted', !item.name.trim());
       setText(name.firstElementChild!, called);
       part(name, 'tile-code', isFirst ? item.code.trim() : '');
-      part(name, 'tile-version', version > 1 ? `bản ${version}` : '');
+      part(name, 'tile-version', version > 1 || !isFirst ? `bản ${version}` : '');
     }
     if (variant && near) {
       if (!foot) el.append(foot = h('div', { class: 'tile-foot' }));
       setText(foot, about(tile));
     }
     const words = { new: '', picked: 'đã chốt', rejected: 'đã bỏ', waiting: 'đang chờ ảnh', failed: 'không tạo được ảnh' }[state];
-    const label = [called, `bản ${version}`, words, variant?.check && (isWhole(tile) ? 'AI vẽ lại cả ảnh' : 'cắt chưa chắc'), lack === 'both' && 'thiếu file ảnh'].filter(Boolean).join(', ');
+    const label = [called, `bản ${version}`, words, variant && isDoubtful(item, variant) && (isWhole(tile) ? 'AI vẽ lại cả ảnh' : 'cắt chưa chắc'), lack === 'both' && 'thiếu file ảnh'].filter(Boolean).join(', ');
     if (el.ariaLabel !== label) el.ariaLabel = label;
     if (!isHovered) return;
     const asked = variant ? readable(wordsOf(store.get().open!, id)) : coming!.failed ?? '';
@@ -152,7 +153,7 @@ export function makeTile(desk: Desk, id: Id): TileView {
       shown = { ...next };
       if (tile.variant) fillPicture(tile); else fillEmpty(tile, open);
       mark('tile-tick', state === 'picked', 'Đã chốt', '');
-      mark('tile-doubt', tile.variant?.check === true, isWhole(tile) ? WHOLE : CHECK, '!');
+      mark('tile-doubt', tile.variant !== null && isDoubtful(tile.item, tile.variant), isWhole(tile) ? WHOLE : CHECK, '!');
       say();
     },
     lie(x, y, dx, dy) {

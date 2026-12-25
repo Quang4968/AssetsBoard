@@ -239,7 +239,7 @@ test('filters, search and counts', () => {
   const full = board([
     item('c', { code: '160', name: 'Bàn gỗ' }),
     item('b', { code: '61', name: 'Đèn bàn', note: 'vàng', variants: [variant('v2', { check: true, state: 'rejected' })] }),
-    item('a', { code: '60', name: 'Gấu bông', note: 'nâu, đeo nơ', variants: [picked('v1', 1, { check: true })] }), item('d', { name: 'Xe' }),
+    item('a', { code: '60', name: 'Gấu bông', note: 'nâu, đeo nơ', variants: [picked('v1', 1), variant('v3', { check: true, createdAt: LATER })] }), item('d', { name: 'Xe' }),
   ], {}, [
     request('R001', [shot('R001-s01', ['b', 'gone'], 'waiting'), shot('R001-s02', ['c'], 'done'), shot('R001-s03', ['d'], 'failed')]),
     request('R002', [shot('R002-s01', ['a'], 'done'), shot('R002-s02', ['c'], 'cancelled')]),
@@ -249,6 +249,11 @@ test('filters, search and counts', () => {
   assert.deepEqual(['BAN', 'đen', ' nau  gau ', '60', 'tau'].map((search) => see('all', search)), ['cb', 'b', 'a', 'ca', '']);
   assert.deepEqual([see('todo', '60'), see('waiting', 'xe'), see('check', 'xe')], ['c', 'd', '']);
   assert.deepEqual(counts(full), { all: 4, todo: 3, waiting: 2, check: 1 });
+  const looked = board([item('a', { variants: [picked('v1', 1, { check: true })] })]);
+  assert.deepEqual([visible(looked, 'check', ''), counts(looked).check], [[], 0], 'whoever settles on a picture has looked at it');
+  const old = variant('v0', { check: true });
+  const mended = (wanted: number) => counts(board([item('a', { wanted, variants: [old, picked('v1', 1, { createdAt: LATER })] })])).check;
+  assert.deepEqual([mended(1), mended(2)], [0, 1], 'the one that was touched up is not asked about again, unless the item still needs a picture');
   const extra = board([item('a', { variants: [picked('v1')] })], {}, [request('R001', [shot('R001-s01', ['a'], 'waiting', { extra: true })])]);
   assert.deepEqual(counts(extra), { all: 1, todo: 0, waiting: 1, check: 0 }, 'one more picture of an item that has enough is awaited too');
   const mixed = item('x', { variants: [picked('p', 3), variant('q'), picked('r', 2)] });

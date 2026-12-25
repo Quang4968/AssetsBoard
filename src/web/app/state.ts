@@ -2,7 +2,7 @@
 import { isShown } from '../../core/board.ts';
 import { withPlaces } from '../../core/places.ts';
 import { coming, isNeeded } from '../../core/request.ts';
-import type { AppState, BoardFull, Id, Notice, Project, StyleSet, ViewState } from '../../shared/types.ts';
+import type { AppState, BoardFull, Id, Notice, Project, Request, StyleSet, ViewState } from '../../shared/types.ts';
 import { ApiError, isSilent } from './api.ts';
 
 export const READ_ONLY = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Đóng nó, cả cửa sổ Terminal đã mở nó, để sửa ở đây.';
@@ -26,7 +26,7 @@ export interface State {
   /** The same for what belongs to the project and not to a board. */
   writable(): boolean;
   /** A notice with the same text is replaced, so one thing is never told twice. One that offers all requests stays while something waits. */
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void;
+  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void;
   /** Pictures that a person put somewhere on this page: there they stay, whatever place another window finds for them meanwhile. */
   readonly placed: Set<Id>;
   /** Another step was made or taken back, or another board is open: what a notice offers to undo is not the last one any more. */
@@ -34,6 +34,8 @@ export interface State {
   dismiss(id: number): void;
   /** Takes back a notice that is no longer true. */
   withdraw(text: string): void;
+  /** What was said when this request was handed over is over once it is taken back. */
+  askedNoMore(request: Id): void;
   /** Says what `who` does in the background; null when it is done. */
   working(who: string, text: string | null): void;
   /** Work on the open board that has to end before another board takes its place. */
@@ -69,8 +71,10 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
     const { open } = state;
     state = { ...state, ...patch };
     if (!queued) { queued = true; queueMicrotask(tell); }
-    // Its button would have nothing to hand over, or the requests of another board.
-    for (const { id, offersAll } of state.notices) if (offersAll && !(state.open?.slug === open?.slug && isAwaiting(state.open))) dismiss(id);
+    for (const { id, offersAll, asks } of state.notices) {
+      // Its button would have nothing to hand over, or the requests of another board. Or all pictures it speaks of are here.
+      if ((offersAll && !(state.open?.slug === open?.slug && isAwaiting(state.open))) || (asks && isOver(state.open, asks))) dismiss(id);
+    }
   }
 
   function dismiss(id: number): void {
@@ -79,15 +83,16 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
     if (state.notices.some((notice) => notice.id === id)) set({ notices: state.notices.filter((notice) => notice.id !== id) });
   }
 
+  const askedNoMore = (request: Id) => { for (const { id, asks } of state.notices) if (asks?.includes(request)) dismiss(id); };
   const withdraw = (text: string) => { for (const notice of state.notices) if (notice.text === text) dismiss(notice.id); };
 
-  function notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void {
+  function notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void {
     const id = ++last;
     const offer = more?.offersAll && isAwaiting(state.open);
     withdraw(text);
     // The later one offers the same and more.
     if (offer) for (const notice of state.notices) if (notice.offersAll) dismiss(notice.id);
-    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...(more?.undoes && { undoes: true }), ...(more?.folder && { folder: more.folder }) }] });
+    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...(more?.asks && { asks: more.asks }), ...(more?.undoes && { undoes: true }), ...(more?.folder && { folder: more.folder }) }] });
     if (kind !== 'error' && !offer) timers.set(id, setTimeout(() => dismiss(id), more?.undoes || more?.folder ? SHOWN_LONGER : SHOWN));
   }
 
@@ -99,7 +104,7 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
   }
 
   return {
-    get: () => state, set, notify, dismiss, withdraw, demand, placed: new Set(),
+    get: () => state, set, notify, dismiss, withdraw, askedNoMore, demand, placed: new Set(),
     subscribe(listen) { listeners.add(listen); return () => { listeners.delete(listen); }; },
     stepped() { for (const { id, undoes } of state.notices) if (undoes) dismiss(id); },
     show(read, patch) {
@@ -135,9 +140,18 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
   };
 }
 
-/** Whether a request of this machine still has pictures to come that some item needs. */
-const isAwaiting = (open: BoardFull | null): boolean => open?.requests.some((request) =>
-  !open.elsewhere.includes(request.id) && request.shots.some((shot) => shot.state === 'waiting' && isNeeded(open, request, shot))) ?? false;
+/** Whether pictures of it are still to come that some item needs. */
+const hasMore = (open: BoardFull, request: Request): boolean => request.shots.some((shot) => shot.state === 'waiting' && isNeeded(open, request, shot));
+
+/** Whether a request of this machine still has pictures to come. */
+const isAwaiting = (open: BoardFull | null): boolean =>
+  open?.requests.some((request) => !open.elsewhere.includes(request.id) && hasMore(open, request)) ?? false;
+
+/** Whether none of these requests has a picture to come any more. On another board nobody can tell. */
+const isOver = (open: BoardFull | null, these: Id[]): boolean => {
+  const theirs = open?.requests.filter(({ id }) => these.includes(id)) ?? [];
+  return theirs.length > 0 && !theirs.some((request) => hasMore(open!, request));
+};
 
 export const styleWith = ({ project }: AppState, id: Id | null): StyleSet | null => project?.styles.find((style) => style.id === id) ?? null;
 /** The style of the open board. */

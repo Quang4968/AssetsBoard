@@ -79,8 +79,13 @@ export const isLost = (full: Pick<BoardFull, 'items' | 'unreadable'>, request: R
 /** Items with pictures on their way, or with some that failed and are still needed: those for which the canvas has an empty place. */
 const awaited = (full: BoardFull): Set<Id> => new Set(full.requests.flatMap((request) =>
   request.shots.flatMap((shot) => shot.items.filter((id) => shot.state === 'waiting' || isLost(full, request, shot, id)))));
-/** It has a picture that may be cut wrong, and that nobody has turned down. */
-const isDoubtful = ({ variants }: Item): boolean => variants.some((variant) => variant.check && isShown(variant, false));
+/**
+ * It may be cut wrong, and nobody has decided about it yet: whoever settles on it or turns it down has had a look. An item that has all it
+ * needs does not ask for a look at what came before that, e.g. at the picture that was touched up.
+ */
+export const isDoubtful = (item: Item, { check, state, createdAt }: Variant): boolean =>
+  check && state === 'new' && !(isDone(item) && picks(item).some((one) => one.createdAt > createdAt));
+const hasDoubt = (item: Item): boolean => item.variants.some((variant) => isDoubtful(item, variant));
 
 /** Items in board order that pass the filter and the search text (accents and case ignored, looks in code, name and note). */
 export function visible(full: BoardFull, filter: Filter, search: string): Item[] {
@@ -89,7 +94,7 @@ export function visible(full: BoardFull, filter: Filter, search: string): Item[]
   return full.items.filter((item) => {
     if (filter === 'todo' && isDone(item)) return false;
     if (open && !open.has(item.id)) return false;
-    if (filter === 'check' && !isDoubtful(item)) return false;
+    if (filter === 'check' && !hasDoubt(item)) return false;
     const text = words.length ? fold(`${item.code}\n${item.name}\n${item.note}`) : '';
     return words.every((word) => text.includes(word));
   });
@@ -99,7 +104,7 @@ export function counts(full: BoardFull): Record<Filter, number> {
   const { items } = full;
   const open = awaited(full);
   const count = (fits: (item: Item) => boolean) => items.filter(fits).length;
-  return { all: items.length, todo: count((item) => !isDone(item)), waiting: count(({ id }) => open.has(id)), check: count(isDoubtful) };
+  return { all: items.length, todo: count((item) => !isDone(item)), waiting: count(({ id }) => open.has(id)), check: count(hasDoubt) };
 }
 
 /** How a sentence calls an item: its name, or its place on the board while it has none. */

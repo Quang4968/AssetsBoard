@@ -60,6 +60,17 @@ act('a picture that is carried to the left of its line gets the name when it is 
   assert.deepEqual(await named(), ['v3x0'], 'and back');
 });
 
+act('chosen beside the picture with the name, the oldest one says as well which version it is', async () => {
+  await start();
+  await js(`store.place({ v3x0: [0, 2000], v3x1: [-200, 2000] }); store.setView({ chosen: ['v3x0'] })`);
+  await look(['v3x0', 'v3x1'], 1);
+  const version = (id: string) => js<string | undefined>(`document.querySelector('#tile-${id} .tile-version')?.textContent`);
+  assert.equal(await version('v3x0'), 'bản 1');
+  await js(`store.place({ v3x0: [0, 2000], v3x1: [300, 2000] })`);
+  await page.sleep(50);
+  assert.ok(!await version('v3x0'), 'at the head of its line there is only one it can be');
+});
+
 act('the "!" of a picture is whole, also while the words below its frame show', async () => {
   await start();
   await js(`store.setView({ chosen: ['v10x1'] })`);

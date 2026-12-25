@@ -18,6 +18,8 @@ interface Drag {
   x: number;
   y: number;
   moving: boolean;
+  /** It went far enough, and nothing can be moved now. */
+  refused: boolean;
 }
 
 export interface OrderParts {
@@ -82,6 +84,7 @@ export function itemOrder({ store, root }: Desk, { scroll, list, obstacle }: Ord
   const end = (keep: boolean) => {
     const it = drag;
     drag = null;
+    if (it?.refused) setTimeout(() => { over = false; });
     if (!it?.moving) return;
     it.row.classList.remove('carried');
     scroll.classList.remove('carrying');
@@ -96,14 +99,18 @@ export function itemOrder({ store, root }: Desk, { scroll, list, obstacle }: Ord
     if (event.button || drag || !(event.target instanceof Element) || event.target.closest('.item-pencil')) return;
     const row = event.target.closest<HTMLElement>('.item-row');
     // A finger on a row scrolls the list, only the grip is for it.
-    if (!row || obstacle() || (event.pointerType === 'touch' && !event.target.closest('.item-grip'))) return;
+    if (!row || (event.pointerType === 'touch' && !event.target.closest('.item-grip'))) return;
     const { clientX: x, clientY: y, pointerId: pointer } = event;
-    drag = { id: row.dataset.id!, row, pointer, from: { x, y }, x, y, moving: false };
+    drag = { id: row.dataset.id!, row, pointer, from: { x, y }, x, y, moving: false, refused: false };
   });
   window.addEventListener('pointermove', ({ pointerId, clientX: x, clientY: y }) => {
     if (drag?.pointer !== pointerId) return;
     Object.assign(drag, { x, y });
-    if (!drag.moving && Math.hypot(x - drag.from.x, y - drag.from.y) >= SLACK) begin(drag);
+    if (drag.moving || drag.refused || Math.hypot(x - drag.from.x, y - drag.from.y) < SLACK) return;
+    const why = obstacle();
+    if (!why) { begin(drag); return; }
+    drag.refused = over = true;
+    store.notify('info', why);
   });
   window.addEventListener('pointerup', ({ pointerId }) => { if (drag?.pointer === pointerId) end(true); });
   window.addEventListener('pointercancel', ({ pointerId }) => { if (drag?.pointer === pointerId) end(false); });

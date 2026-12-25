@@ -92,6 +92,39 @@ act('the menu of the ground shows, hides and chooses, and has the backdrops', as
   assert.equal(await js(`document.querySelector('.menu [aria-checked="true"]').textContent`), 'Lưới');
 });
 
+act('one line of a menu looks chosen, the one that Enter takes, and none when nobody came to one yet', async () => {
+  const lit = () => js<string[]>(`(() => { const lines = [...document.querySelectorAll('.menu button')];
+    return lines.filter((line) => getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)').map((line) => line.innerText.trim()); })()`);
+  const line = (name: string) => js<[number, number]>(`(() => { const r = [...document.querySelectorAll('.menu button')].find((one) => one.innerText.trim() === '${name}').getBoundingClientRect(); return [r.x + 30, r.y + r.height / 2]; })()`);
+  await click(picture('v1x1'), RIGHT);
+  assert.deepEqual(await lit(), [], 'opened with the mouse');
+  await page.key('Escape');
+  await click(button('Tự xếp'));
+  assert.deepEqual(await lit(), ['Theo món'], 'the one that holds');
+  await page.move(...await line('Lưới'));
+  assert.deepEqual(await lit(), ['Lưới']);
+  await page.key('ArrowDown');
+  assert.deepEqual(await lit(), ['Một hàng'], 'the arrows go on from there, also while the pointer rests');
+  await page.key('Enter');
+  await click(button('Tự xếp'));
+  assert.deepEqual(await lit(), ['Một hàng'], 'it was taken');
+});
+
+act('a menu without a line that holds begins at its first line for the keyboard, and at none for the mouse', async () => {
+  const held = () => js<string>(`document.activeElement.closest('.menu button')?.innerText.trim() ?? ''`);
+  await js(`store.setView({ left: 'boards' })`);
+  const more = '.board-row.on .icon-btn';
+  await see(`document.querySelector('${more}')?.checkVisibility()`, 'the button');
+  await click(more);
+  assert.equal(await held(), '');
+  await page.key('ArrowDown');
+  assert.equal(await held(), 'Đổi tên');
+  await page.key('Escape');
+  await page.key('Enter');
+  assert.equal(await held(), 'Đổi tên');
+  await page.key('Escape');
+});
+
 act('in a window that only shows, whatever would change something is off', async () => {
   await open('reading');
   await click(picture('v1x1'), RIGHT);
@@ -127,6 +160,10 @@ act('files dropped on a picture go to its item, on the ground the board asks, an
   const spot = await js<[number, number]>(`desk.canvas.spotAt({ clientX: ${GROUND[0]}, clientY: ${GROUND[1]} })`);
   await drop([PNG], GROUND);
   await see(`document.querySelector('dialog.choose')?.innerText.includes('món nào')`, 'the board asks');
+  // Fewer items are left with each letter, and nothing moves under the hand.
+  const sides = () => js<number[]>(`(({ top, bottom }) => [top, bottom].map(Math.round))(document.querySelector('dialog.choose').getBoundingClientRect())`);
+  const before = await sides();
+  for (const letter of ['g', 'ấ', 'u', 'z']) { await page.type(letter); assert.deepEqual(await sides(), before, letter); }
   await click('dialog.choose .btn');
   await see(`store.get().open.items.at(-1).variants.length === 1`, 'an item of its own');
   assert.deepEqual(await js(`store.get().open.layout.places[store.get().open.items.at(-1).variants[0].id]`), spot.map(Math.round));

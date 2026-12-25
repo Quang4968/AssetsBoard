@@ -122,7 +122,7 @@
   background: var(--field); overflow: auto; }
 .offer-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
 .working { display: flex; align-items: center; gap: 8px; padding: 3px 11px; border: 1px solid var(--line); border-radius: 13px; background: var(--card);
-  box-shadow: 0 2px 8px #0002; color: var(--muted); }
+  box-shadow: 0 2px 8px #0002; color: var(--muted); animation: panels-late .15s .3s both; }
 .spin { flex: none; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--muted); border-radius: 50%;
   animation: panels-spin 1s linear infinite; }
 @keyframes panels-spin { to { transform: rotate(1turn); } }

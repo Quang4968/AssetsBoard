@@ -16,6 +16,17 @@ const hold = () => js(`{ const gate = new Promise((done) => { window.arrive = do
 const isReached = (label: string) => js<boolean>(`(() => { const one = [...document.querySelectorAll('.notice button')].find((el) => [el.innerText, el.title].includes('${label}'));
   const { x, y, width, height } = one.getBoundingClientRect(); return one.contains(document.elementFromPoint(x + width / 2, y + height / 2)); })()`);
 
+act('what is going on is told only when it takes longer than a moment', async () => {
+  await open();
+  await hold();
+  await bring('v3x0');
+  await see(`!document.querySelector('.working').hidden`, 'the line');
+  assert.equal(await js(`document.querySelector('.working').getAnimations()[0]?.effect.getTiming().delay`), 300);
+  await see(`getComputedStyle(document.querySelector('.working')).opacity === '1'`, 'after a moment');
+  await js('arrive(); await bringing');
+  assert.equal(await js(`document.querySelector('.working').hidden`), true);
+});
+
 act('whatever was added is taken back from the notice that tells of it', async () => {
   await open();
   await js(`store.setView({ pasting: 'Chậu cây\\nHộp nhạc' })`);

@@ -68,6 +68,13 @@ export function createMenus(root: HTMLElement): Menus {
     event.preventDefault();
     all.at(to % all.length)!.focus();
   });
+  // The keyboard goes where the pointer is: only one line looks as if it were meant.
+  el.addEventListener('pointermove', ({ target }) => {
+    const line = target instanceof Element ? target.closest<HTMLButtonElement>('button:not(:disabled)') : null;
+    if (line && line !== document.activeElement) line.focus({ preventScroll: true });
+  });
+  // The wheel takes that line away from under the pointer: the keyboard is with none of them until it moves again.
+  el.addEventListener('wheel', () => el.focus({ preventScroll: true }), { passive: true });
   el.addEventListener('contextmenu', (event) => event.preventDefault());
   document.addEventListener('pointerdown', ({ target }) => {
     if (target instanceof Node && !el.contains(target) && !owner?.contains(target)) close();
@@ -102,7 +109,9 @@ export function createMenus(root: HTMLElement): Menus {
       el.style.left = `${Math.round(Math.max(EDGE, Math.min(box.left - room.left, room.width - width - EDGE)))}px`;
       el.style.top = `${Math.round(Math.max(EDGE, top - room.top))}px`;
       if (at instanceof HTMLElement) { owner = at; at.setAttribute('aria-expanded', 'true'); }
-      (el.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? (point ? el : lines()[0] ?? el)).focus({ preventScroll: true });
+      // Only who came with the keyboard begins at the first line.
+      const first = at instanceof HTMLElement && at.matches(':focus-visible') ? lines()[0] : null;
+      (el.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? first ?? el).focus({ preventScroll: true });
     },
   };
 }

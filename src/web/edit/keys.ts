@@ -1,5 +1,6 @@
 /** The keys of the window for touching up. The tool in hand hears each of them first, then the row of buttons for the area. */
 import { isWriting } from '../app/dom.ts';
+import { isRetyped, RETYPED } from '../app/shortcuts.ts';
 import type { Row, Studio, Tool } from './studio.ts';
 import type { OwnTable } from './table.ts';
 
@@ -78,7 +79,7 @@ export function listenToEditKeys(life: AbortSignal, { studio, tools, row, table,
 
   function press(event: KeyboardEvent): void {
     const run = meant(event);
-    if (!run) return;
+    if (!run) { if (isRetyped(event) && !isWriting(event.target)) studio.say(RETYPED); return; }
     event.preventDefault();
     const isCommand = event.metaKey || event.ctrlKey;
     if (!event.repeat || (isCommand && GOES_ON.includes(event.key.toLowerCase()))) run();

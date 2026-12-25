@@ -10,6 +10,8 @@ export interface Box {
   send(): void;
   /** What stands in the field was asked for, and nobody has touched the box since. */
   isFresh(): boolean;
+  /** The same, but it was taken back. */
+  isTakenBack(): boolean;
   /** The text is a list's own sentence, or empty: pasted cells are items then. */
   takesCells(): boolean;
 }
@@ -17,13 +19,14 @@ export interface Box {
 /** An input method is putting a word together and takes the key for itself. Safari tells by the old number only. */
 export const isHalfWord = (event: KeyboardEvent): boolean => event.isComposing || event.key === 'Process' || event.keyCode === 229;
 
-export function listenToPrompt({ store, root, menus }: Desk, { el, input, isOpen, fold, send, isFresh, takesCells }: Box): void {
+export function listenToPrompt({ store, root, menus }: Desk, { el, input, isOpen, fold, send, isFresh, isTakenBack, takesCells }: Box): void {
   el.addEventListener('keydown', (event) => {
     if (isHalfWord(event)) return;
     const { key, target, shiftKey, repeat } = event;
-    if (key === 'Escape' && isOpen()) { event.preventDefault(); event.stopPropagation(); fold(); }
+    if (key === 'Escape' && isOpen()) { event.preventDefault(); event.stopPropagation(); if (!repeat) fold(); }
     // Asking was the last thing the person did, not typing.
     if (key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey) && !shiftKey && target === input && isFresh()) { event.preventDefault(); store.undo(); }
+    if (key.toLowerCase() === 'z' && (event.metaKey || event.ctrlKey) && shiftKey && target === input && isTakenBack()) { event.preventDefault(); store.redo(); }
     if (key !== 'Enter' || (target === input && shiftKey)) return;
     // Held down it counts once, on a button as well.
     if (repeat || target === input) event.preventDefault();

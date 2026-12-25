@@ -69,6 +69,18 @@ act('the chips sort the list, and it says when nothing is left', async () => {
   assert.equal((await words('.item-row')).length, 18);
 });
 
+act('the mark on a picture that may be cut wrong goes when somebody decides about it, and is back when it is free again', async () => {
+  const says = () => js<boolean[]>(`((el) => [el.querySelector('.tile-doubt') !== null, el.ariaLabel.includes('cắt chưa chắc')])(document.querySelector('.tile[data-id="v10x1"]'))`);
+  const now = async (isThere: boolean, what: string) => { await see(`(document.querySelector('.tile[data-id="v10x1"] .tile-doubt') !== null) === ${isThere}`, what); assert.deepEqual(await says(), [isThere, isThere], what); };
+  await now(true, 'nobody has looked yet');
+  await js(`store.togglePick(['v10x1'])`);
+  await now(false, 'settled');
+  await js(`store.togglePick(['v10x1'])`);
+  await now(true, 'free again');
+  await js(`store.setView({ rejected: true }); store.toggleReject(['v10x1'])`);
+  await now(false, 'turned down');
+});
+
 act('a click goes to the pictures of an item and gives them the keyboard', async () => {
   await page.click(row('i3'));
   assert.deepEqual([await js('store.get().view.chosen'), await held()], [['v3x0', 'v3x1'], 'canvas']);
@@ -172,6 +184,12 @@ act('while rows are hidden the order stays, and the grip says why', async () => 
   const before = await items('id');
   const [x, y] = await middle('.item-row:not([hidden])');
   await page.drag(x, y, x, y + 100);
+  assert.deepEqual(await js('store.get().notices.map(({ text }) => text)'), ['Bỏ tìm và lọc rồi mới đổi chỗ được.']);
+  await page.drag(x, y, x, y + 8);
+  assert.deepEqual(await js('[store.get().view.chosen, desk.prompt.isOpen()]'), [[], false], 'let go on the same row it is no click');
+  await page.click(x, y);
+  assert.notDeepEqual(await js('store.get().view.chosen'), [], 'the next click counts again');
+  await js(`store.setView({ chosen: [] }); for (const { id } of store.get().notices) store.dismiss(id)`);
   await js(`document.querySelector('.item-row:not([hidden]) .item-go').focus()`);
   await page.key('ArrowDown', { mods: 'alt' });
   assert.deepEqual(await items('id'), before);

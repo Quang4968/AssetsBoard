@@ -30,15 +30,15 @@ export function createActions(desk: Desk): Actions {
     store.notify('done', `Đã lưu ${listed(files, 'ảnh khác', 3)}${opens ? '' : ` vào ${folder}`}.`, { folder });
   };
 
-  /** Hands a line over and says how. `what`: how the person is told of it. */
-  async function hand(line: string, what: string): Promise<void> {
+  /** Hands the line of these requests over and says how. `what`: how the person is told of it. */
+  async function hand(line: string, what: string, asks: Id[]): Promise<void> {
     const how = await store.sendToChat(line);
     const left = isLeftOut(now(), line);
     // With all of them in the line there is nothing more to offer.
     if (!left) for (const { id, offersAll } of store.get().notices) if (offersAll) store.dismiss(id);
-    if (how === 'sent') store.notify('done', `Đã đưa ${what} vào ô chat. Bấm gửi ở đó, ảnh sẽ về đúng các ô chờ.`);
+    if (how === 'sent') store.notify('done', `Đã đưa ${what} vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.`, { asks });
     // The chat box keeps every line it was given, the clipboard only this one.
-    else store.notify('done', `Đã chép ${what}. Dán vào chat của iVisual rồi gửi, ảnh sẽ về đúng các ô chờ.`, left ? { offersAll: true } : undefined);
+    else store.notify('done', `Đã chép ${what}. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ.`, { asks, ...(left && { offersAll: true }) });
   }
 
   return {
@@ -172,7 +172,7 @@ export function createActions(desk: Desk): Actions {
         // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
         if (ask.kind === 'again') for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);
         // The request is there now. When its line gets nowhere the person is told that, and asking once more would make another one.
-        await hand(line, 'yêu cầu').catch(fail);
+        await hand(line, 'yêu cầu', [request]).catch(fail);
         return true;
       } catch (error) { fail(error); return false; } finally { asking.delete(key); }
     },
@@ -180,7 +180,7 @@ export function createActions(desk: Desk): Actions {
       const key = requests.join();
       if (asking.has(key)) return;
       asking.add(key);
-      try { await hand(await store.resumeRequests(requests), requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu'); } catch (error) { fail(error); } finally { asking.delete(key); }
+      try { await hand(await store.resumeRequests(requests), requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu', requests); } catch (error) { fail(error); } finally { asking.delete(key); }
     },
     show(id) {
       const open = now();

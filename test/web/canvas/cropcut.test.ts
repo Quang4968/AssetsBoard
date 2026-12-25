@@ -192,8 +192,9 @@ act('a file that is not there and a project that is only read say why, and nothi
   await js(`desk.act.crop('v3x0')`);
   await see('store.get().notices.length === 1', 'why');
   assert.deepEqual([(await notices())[0]!.startsWith('Không mở được file v3x0.png'), await js(IS_OVER)], [true, true]);
-  page.errors.length = 0;
   await open('reading');
+  // The browser tells of the missing file as well, on a busy machine a little later.
+  page.errors.splice(0, Infinity, ...page.errors.filter((one: string) => !one.includes('blob:nodedata:gone')));
   await press('v3x0');
   await page.key('c');
   assert.deepEqual([(await notices())[0]!.startsWith('Asset Board khác đang mở'), await js(IS_OVER)], [true, true]);

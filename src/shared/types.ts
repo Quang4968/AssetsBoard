@@ -412,6 +412,8 @@ export interface Notice {
   text: string;
   /** The notice has a button that hands over every open request of this machine at once. */
   offersAll?: true;
+  /** It tells that these requests were handed over. It goes when one of them is taken back, or when all their pictures are here. */
+  asks?: Id[];
   /** The notice has a button that takes back the last step. It goes with the next step. */
   undoes?: true;
   /** The notice has a button that opens this folder, where the page can do that. */
@@ -578,7 +580,7 @@ export interface Store {
 
   // view
   setView(patch: Partial<ViewState>): void;
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'undoes' | 'folder'>): void;
+  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void;
   dismiss(id: number): void;
   /** Send text to the chat when the host can, otherwise copy it. Resolves to what happened. */
   sendToChat(text: string): Promise<'sent' | 'copied'>;

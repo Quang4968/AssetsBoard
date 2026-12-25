@@ -44,7 +44,7 @@ export function waitingPanel(desk: Desk): Panel {
       update({ request, items, came, waiting, failed, reasons, elsewhere }) {
         const { can, project } = store.get();
         const isNeeded = waiting + failed > 0;
-        setText(when, `${elsewhere ? 'Tạo' : handed(can)} lúc ${moment(request.createdAt)}, ${items.length} món`);
+        setText(when, `Tạo lúc ${moment(request.createdAt)}, ${items.length} món`);
         setText(what, listed(items, 'món khác', 4));
         const parts = [came && `đã về ${came} ảnh`, waiting && `còn chờ ${waiting} ảnh`, failed && `lỗi ${failed} ảnh`].filter(Boolean).join(', ');
         setText(sums, parts.charAt(0).toUpperCase() + parts.slice(1));

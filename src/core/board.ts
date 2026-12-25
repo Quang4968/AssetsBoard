@@ -9,7 +9,7 @@ import { settleSlots } from './slots.ts';
 import { picks } from './status.ts';
 
 export { addVariants, apply, invert, type Change, type ItemPatch } from './change.ts';
-export { called, counts, isDone, isShown, picks, statusOf, visible, type ItemStatus } from './status.ts';
+export { called, counts, isDone, isDoubtful, isShown, picks, statusOf, visible, type ItemStatus } from './status.ts';
 
 export function newBoard(name: string, styleId: Id | null): Board {
   return {

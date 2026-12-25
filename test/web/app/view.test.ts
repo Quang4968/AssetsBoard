@@ -62,6 +62,29 @@ test('a notice that offers all requests stays while one of this machine waits; o
   assert.deepEqual(notices().filter((text) => text.startsWith('năm')), []);
 });
 
+test('what was said when a request was handed over goes with its last picture, also while another one waits', async () => {
+  const requests = [request('R001', [shot('R001-s01', ['i1'])]), request('R002', [shot('R002-s01', ['i2']), shot('R002-s02', ['i2'])])];
+  const { disk, store } = await openOn(world([{ slug: 'a', items: [item('i1'), item('i2')], requests }]));
+  const isTold = () => store.get().notices.some(({ text }) => text === 'một');
+  store.notify('done', 'một', { asks: ['R002'], offersAll: true });
+  mock.timers.tick(600_000);
+  await bring(disk, 'R002-s01.png', 'x');
+  assert.equal(isTold(), true);
+  await bring(disk, 'R002-s02.png', 'y');
+  assert.equal(isTold(), false);
+});
+
+test('on another board it stays as long as any other notice', async () => {
+  const { store } = await openOn(world([{ slug: 'a', items: [item('i1')], requests: [request('R001', [shot('R001-s01', ['i1'])])] }, { slug: 'b' }]));
+  const texts = () => store.get().notices.map(({ text }) => text);
+  store.notify('done', 'một', { asks: ['R001'] });
+  await store.openBoard('b');
+  store.setView({ left: 'items' });
+  assert.deepEqual(texts(), ['một']);
+  mock.timers.tick(5000);
+  assert.deepEqual(texts(), []);
+});
+
 test('what a notice offers is about the board it was told on, and about pictures that are needed', async () => {
   const requests = [request('R001', [shot('R001-s01', ['i1'])])];
   const boards = ['a', 'b'].map((slug) => ({ slug, items: [item('i1', { variants: [variant('v1')] })], requests }));

@@ -10,6 +10,11 @@ export const both = (key: string): string => (isMac ? `⇧⌘${key}` : `Ctrl+Shi
 /** The key held for a second thing: pictures that do not stick to lines, a row of the list that goes up or down. */
 export const OPTION = isMac ? 'Option' : 'Alt';
 
+/** A letter that only a program for typing Vietnamese makes. With Unikey on, W comes as ư, and no shortcut is heard. */
+export const isRetyped = ({ key, metaKey, ctrlKey, altKey }: KeyboardEvent): boolean =>
+  !metaKey && !ctrlKey && !altKey && /^(?:[aeiouy][\u0300-\u0303\u0306\u0309\u031b\u0323]+|đ)$/iu.test(key.normalize('NFD'));
+export const RETYPED = 'Bộ gõ tiếng Việt đang bật nên phím tắt không ăn. Tắt bộ gõ rồi nhấn lại.';
+
 export const SHORTCUTS: [what: string, keys: string][] = [
   ['Mở khung mô tả', '/'], ['Gửi yêu cầu', 'Enter'], ['Chốt, bỏ chốt', 'K'], ['Bỏ ảnh, lấy lại', isMac ? 'X hoặc ⌫' : 'X hoặc Delete'],
   ['Nhắc ảnh khác trong mô tả', '@'], ['Thử nhiều màu một lần', '<màu>'], ['Vẽ lại từ ảnh đang chọn', 'R'], ['Tạo thêm bản mới', 'N'],

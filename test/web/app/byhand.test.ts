@@ -34,6 +34,13 @@ test('pictures by hand: one variant each at most 2048 px, a file that is no pict
   assert.deepEqual([at.texts().length, at.texts().at(-1)], [length + 1, 'Chưa thêm được 1 trong 1 ảnh. b.pdf: Đây không phải file ảnh.']);
 });
 
+test('a picture without an item makes one that is called like its file', async () => {
+  const at = await open(two());
+  const names = ['den-ban_cu.png', 'Rô-bốt_2.png', 'Gấu bông.PNG', '__.png'];
+  await at.store.dropPictures(null, names.map((name) => new File([name], name)));
+  assert.deepEqual(at.store.get().open!.items.slice(2).map(({ name }) => name), ['den ban cu', 'Rô-bốt 2', 'Gấu bông', 'Ảnh']);
+});
+
 test('a picture brought to an item that is settled does not take the place of the settled one, and that is said', async () => {
   const at = await open(world([{ slug: 'a', items: [item('i1', { variants: [variant('v1', { state: 'picked', slot: 1 })] })] }]));
   await at.store.dropPictures('i1', files('sửa ở ngoài'));

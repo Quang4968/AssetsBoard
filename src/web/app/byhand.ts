@@ -157,9 +157,10 @@ export function createByHand({ state, saving, edits, api, pictures, now }: Parts
   };
 }
 
-/** An item called like the file of its picture. */
+/** An item called like the file of its picture. In den-ban.png the hyphen stands for a space, in Rô-bốt.png it belongs to the word. */
 function named(file: string): TableRow {
-  const name = file.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Ảnh';
+  const words = file.replace(/\.[^.]+$/, '');
+  const name = words.replace(/[^\x00-\x7F]/.test(words) ? /_+/g : /[_-]+/g, ' ').trim() || 'Ảnh';
   return { code: '', name, note: '', wanted: 1, size: null, start: 1 };
 }
 
