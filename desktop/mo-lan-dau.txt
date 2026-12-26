@@ -1,0 +1,13 @@
+Asset Board cho Mac chip Apple (M1 trở lên), macOS 13 trở lên
+
+1. Kéo Asset Board vào thư mục Applications, rồi mở nó ở đó.
+2. macOS báo không xác minh được app, vì app nội bộ chưa đăng ký với Apple. Bấm Xong (Done), đừng bấm Chuyển vào Thùng rác.
+3. Mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật, kéo xuống dưới, bấm Vẫn mở (Open Anyway) cạnh dòng Asset Board.
+   Máy hỏi lại thì bấm Vẫn mở lần nữa, hỏi mật khẩu thì nhập mật khẩu đăng nhập máy.
+   Từ lần sau bấm đúp là mở.
+
+Board và ảnh nằm trong thư mục Asset Board ở thư mục nhà của bạn. Muốn dùng thư mục của game hoặc board đã làm trước đây:
+menu Tệp > Mở thư mục khác, chọn thư mục đang chứa thư mục asset-board. macOS hỏi quyền vào thư mục thì bấm Cho phép (Allow).
+
+Có bản mới thì thoát Asset Board trước, kéo bản mới vào Applications, chọn Thay thế, rồi làm lại bước 2 và 3 một lần.
+Board và ảnh giữ nguyên.

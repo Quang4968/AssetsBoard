@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="body" d="M383.4 100H640.6C722.2 100 763 100 806.9 113.9C854.9 131.3 892.7 169.1 910.1 217.1C924 261 924 301.8 924 383.4V640.6C924 722.2 924 763 910.1 806.9C892.7 854.9 854.9 892.7 806.9 910.1C763 924 722.2 924 640.6 924H383.4C301.8 924 261 924 217.1 910.1C169.1 892.7 131.3 854.9 113.9 806.9C100 763 100 722.2 100 640.6V383.4C100 301.8 100 261 113.9 217.1C131.3 169.1 169.1 131.3 217.1 113.9C261 100 301.8 100 383.4 100Z"/>
+    <clipPath id="in-body"><use href="#body"/></clipPath>
+    <clipPath id="in-ball"><circle cx="736" cy="704" r="82"/></clipPath>
+    <filter id="soft-body" x="0" y="0" width="1024" height="1024" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="soft-card" x="100" y="100" width="824" height="824" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="12"/></filter>
+
+    <linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f8f9"/><stop offset="1" stop-color="#e0e2e7"/></linearGradient>
+    <pattern id="dots" x="100" y="100" width="82.4" height="82.4" patternUnits="userSpaceOnUse"><circle cx="41.2" cy="41.2" r="7" fill="#cdced1"/></pattern>
+
+    <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b86e4"/><stop offset="1" stop-color="#0b74d1"/></linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d9c34"/><stop offset="1" stop-color="#2b7727"/></linearGradient>
+    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7352"/><stop offset="1" stop-color="#ea4a30"/></linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc21f"/><stop offset="1" stop-color="#f9a400"/></linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a3d"/><stop offset="1" stop-color="#f57a14"/></linearGradient>
+    <linearGradient id="ball" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fb6f94"/><stop offset="1" stop-color="#e5487a"/></linearGradient>
+  </defs>
+
+  <!-- the body: a piece of the canvas -->
+  <use href="#body" y="12" opacity=".3" filter="url(#soft-body)"/>
+  <use href="#body" fill="url(#canvas)"/>
+  <use href="#body" fill="url(#dots)"/>
+  <use href="#body" fill="none" stroke="#000" stroke-opacity=".17" stroke-width="6" clip-path="url(#in-body)"/>
+
+  <!-- shadows of the cards -->
+  <g fill="#1c2740" opacity=".24" filter="url(#soft-card)">
+    <rect x="188" y="166" width="256" height="256" rx="60"/>
+    <rect x="648" y="178" width="208" height="208" rx="60"/>
+    <rect x="608" y="586" width="256" height="256" rx="60"/>
+    <rect x="160" y="458" width="416" height="416" rx="92"/>
+  </g>
+
+  <!-- star -->
+  <rect x="188" y="156" width="256" height="256" rx="60" fill="#fff"/>
+  <rect x="201" y="169" width="230" height="230" rx="47" fill="#ffe598"/>
+  <path d="M316 212.0L339.5 258.6L391.1 266.6L354 303.4L362.4 354.9L316 331.0L269.6 354.9L278 303.4L240.9 266.6L292.5 258.6Z" fill="url(#star)" stroke="url(#star)" stroke-width="30" stroke-linejoin="round"/>
+
+  <!-- lamp -->
+  <rect x="648" y="168" width="208" height="208" rx="60" fill="#fff"/>
+  <rect x="660" y="180" width="184" height="184" rx="48" fill="#ffcba4"/>
+  <path d="M752 268V330" stroke="#98451f" stroke-width="20"/>
+  <path d="M720 331H784" stroke="#98451f" stroke-width="24" stroke-linecap="round"/>
+  <path d="M731 213H773L801 266H703Z" fill="url(#shade)" stroke="url(#shade)" stroke-width="22" stroke-linejoin="round"/>
+
+  <!-- ball -->
+  <rect x="608" y="576" width="256" height="256" rx="60" fill="#fff"/>
+  <rect x="621" y="589" width="230" height="230" rx="47" fill="#ffc6d3"/>
+  <circle cx="736" cy="704" r="82" fill="url(#ball)"/>
+  <path d="M640 722C704 746 780 716 808 640" fill="none" stroke="#fff3e3" stroke-width="30" clip-path="url(#in-ball)"/>
+  <ellipse cx="702" cy="668" rx="20" ry="12" transform="rotate(-42 702 668)" fill="#fff" opacity=".6"/>
+
+  <!-- cup, the chosen one -->
+  <rect x="160" y="448" width="416" height="416" rx="92" fill="url(#blue)"/>
+  <rect x="198" y="486" width="340" height="340" rx="56" fill="#fff"/>
+  <rect x="211" y="499" width="314" height="314" rx="44" fill="#d9eafc"/>
+  <circle cx="416" cy="656" r="52" fill="none" stroke="#d23c25" stroke-width="28"/>
+  <path d="M242 588A12 12 0 0 1 254 576H404A12 12 0 0 1 416 588V704A56 56 0 0 1 360 760H298A56 56 0 0 1 242 704Z" fill="url(#cup)"/>
+  <path d="M242 588A12 12 0 0 1 254 576H404A12 12 0 0 1 416 588V606H242Z" fill="#ff9d82"/>
+  <path d="M271 640V696" stroke="#fff" stroke-opacity=".45" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- the tick -->
+  <circle cx="560" cy="454" r="128" fill="#1c2740" opacity=".22" filter="url(#soft-card)"/>
+  <circle cx="560" cy="448" r="128" fill="#fff"/>
+  <circle cx="560" cy="448" r="114" fill="url(#green)"/>
+  <path d="M498 462L530 494L622 402" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

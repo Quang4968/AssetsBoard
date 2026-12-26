@@ -1,0 +1,238 @@
+/**
+ * Asset Board as an app of its own: one window with the page, and in this process the server that reads and writes the files of one folder.
+ *   "Asset Board" [--folder <folder>] [--quiet]
+ * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs.
+ */
+import { app, BrowserWindow, dialog, nativeTheme, screen, session, shell } from 'electron';
+import { once } from 'node:events';
+import { createWriteStream, existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { startServer } from './board/server/server.js';
+import { offerTextMenu, showMenu } from './menu.mjs';
+import { openSettings } from './settings.mjs';
+
+const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' } }, strict: false, allowPositionals: true });
+// Before the app is ready, or its icon would jump in the Dock.
+if (options.quiet) app.setActivationPolicy('accessory');
+
+/** Where boards are kept until a person chooses another folder. Not in Documents: there macOS asks first, and iCloud may take files away. */
+const HOME = join(app.getPath('home'), 'Asset Board');
+/** ms. What only waits for its turn to be saved is saved by then. */
+const SOON = 700;
+/** ms. A page or a server that has not answered by then has hung. */
+const HUNG = 3000;
+/** ms. A folder that has not answered by then lies on a disk that is not there any more. */
+const GONE = 10_000;
+const ASK_FOLDER = 'Chọn thư mục để lưu board và ảnh, ví dụ thư mục của game';
+/** The ground of the page, see tokens.css: the window has it before the page is there. */
+const GROUND = { light: '#f4f4f4', dark: '#1b1b1b' };
+
+const settings = openSettings(join(app.getPath('userData'), 'settings.json'));
+/** What went wrong, for whoever looks into it. Of the last start only. */
+const notes = createWriteStream(join(app.getPath('userData'), 'asset-board.log'));
+notes.on('error', () => undefined);
+/** The address of the page holds its key, and that is for nobody's eyes. */
+const bare = (text) => text.replace(/#ikame=[\w=-]+/g, '');
+const log = (line) => { notes.write(`${new Date().toISOString()} ${bare(line)}\n`); };
+const logError = (error) => log(error?.stack ?? String(error));
+process.on('uncaughtException', logError);
+process.on('unhandledRejection', logError);
+
+/** The open folder and its server. */
+let board = null;
+let win = null;
+
+/** Whoever chose the folder of the boards, or one in it, means the folder around them. */
+function folderOf(path) {
+  const [, around] = /^(.*?)\/asset-board(?:\/.*)?$/.exec(path) ?? [];
+  return around && existsSync(join(around, 'asset-board/boards')) ? around : path;
+}
+
+async function start(folder) {
+  if (folder === HOME) await mkdir(folder, { recursive: true });
+  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, log });
+  // A network disk may never answer, and everything else waits for this, even the end.
+  const server = await Promise.race([starting, sleep(GONE)]);
+  if (server) return { folder, server };
+  starting.then((late) => late.stop()).catch(logError);
+  throw new Error('Thư mục này không trả lời. Nếu nó nằm trên ổ mạng thì kiểm tra kết nối rồi thử lại.');
+}
+
+/** A server that cannot let go of its folder, e.g. because the disk is gone, holds nobody back. */
+const stop = ({ server }) => Promise.race([server.stop(), sleep(HUNG)]).catch(logError);
+
+/**
+ * Whether the page has saved everything. Asked like this it sends at once what only waits for its turn, and says no as long as something is open, like a
+ * picture in the edit window.
+ */
+async function lookAtPage() {
+  const ask = () => win.webContents.executeJavaScript(`dispatchEvent(new Event('beforeunload', { cancelable: true })) ? 'saved' : 'unsaved'`).catch(() => 'saved');
+  for (const end = Date.now() + SOON; ;) {
+    const found = await Promise.race([ask(), sleep(HUNG, 'silent')]);
+    if (found !== 'unsaved' || Date.now() > end) return found;
+    await sleep(50);
+  }
+}
+
+const QUESTIONS = {
+  unsaved: {
+    message: 'Còn thay đổi chưa lưu',
+    detail: 'Làm tiếp là mất phần chưa lưu. Đang sửa dở một ảnh thì quay lại rồi bấm “Lưu thành bản mới”. Board báo chưa lưu được thì quay lại xem thư mục hoặc ổ đĩa còn đó không.',
+  },
+  silent: { message: 'Asset Board đang không trả lời', detail: 'Có thể còn phần chưa lưu, ví dụ ảnh đang sửa dở. Quay lại để đợi thêm, hoặc làm tiếp và mất phần đó.' },
+};
+
+/** Asks before something is lost. `anyway`: the button that goes on all the same. */
+async function mayLeave(anyway) {
+  const found = await lookAtPage();
+  if (found === 'saved') return true;
+  show();
+  const { response } = await dialog.showMessageBox(win, { type: 'warning', ...QUESTIONS[found], buttons: ['Quay lại', anyway], defaultId: 0, cancelId: 0 });
+  if (!response) return false;
+  // A page that hangs neither closes nor loads anything. Without its process it begins anew.
+  if (await lookAtPage() === 'silent') {
+    const gone = once(win.webContents, 'render-process-gone');
+    win.webContents.forcefullyCrashRenderer();
+    await gone;
+  }
+  return true;
+}
+
+/** One thing after the other: two folders that are opened at once would leave a server behind. */
+let turn = Promise.resolve();
+const inTurn = (job) => (turn = turn.then(job).catch(logError));
+
+/** Opens a folder in place of the one that is open. Whatever goes wrong, that one stays. */
+const open = (path) => inTurn(async () => {
+  const folder = folderOf(path);
+  if (folder === board.folder) { show(); return; }
+  let next;
+  try { next = await start(folder); } catch (error) {
+    await dialog.showMessageBox(win, { type: 'warning', message: 'Không mở được thư mục này', detail: `${folder}\n\n${error.message}`, buttons: ['Đóng'] });
+    settings.forget(folder);
+    refresh();
+    return;
+  }
+  if (!(await mayLeave('Vẫn chuyển'))) { await stop(next); return; }
+  const before = board;
+  board = next;
+  try { await show().loadURL(board.server.address()); } catch (error) {
+    board = before;
+    await stop(next);
+    throw error;
+  }
+  refresh();
+  await stop(before);
+});
+
+let isChoosing = false;
+async function choose() {
+  if (isChoosing) return;
+  isChoosing = true;
+  const { filePaths: [path] } = await dialog.showOpenDialog(win, {
+    properties: ['openDirectory', 'createDirectory'], defaultPath: board.folder, buttonLabel: 'Mở', message: ASK_FOLDER,
+  }).finally(() => { isChoosing = false; });
+  if (path) await open(path);
+}
+
+const reload = () => inTurn(async () => { if (await mayLeave('Vẫn tải lại')) win.webContents.reload(); });
+
+/** The title, the menu and what is remembered say which folder is open. */
+function refresh() {
+  const { folder } = board;
+  settings.open(folder);
+  win.setTitle(folder === HOME ? app.name : `${basename(folder)} – ${app.name}`);
+  win.setRepresentedFilename(folder);
+  showMenu({ folder, home: HOME, recent: settings.recent(), open, choose, reload, reveal: () => { void shell.openPath(folder); } });
+}
+
+function show() {
+  if (!options.quiet) { if (win.isMinimized()) win.restore(); win.show(); }
+  return win;
+}
+
+/** As it was the last time, unless that screen is gone. */
+function lastPlace() {
+  const { bounds, isMaximized } = settings.window() ?? {};
+  const isSeen = bounds && screen.getAllDisplays().some(({ workArea: { x, y, width, height } }) =>
+    bounds.x + bounds.width > x + 100 && bounds.x < x + width - 100 && bounds.y >= y - 20 && bounds.y < y + height - 100);
+  return { bounds: isSeen ? bounds : { width: 1440, height: 900 }, isMaximized };
+}
+
+function makeWindow() {
+  const { bounds, isMaximized } = lastPlace();
+  win = new BrowserWindow({
+    ...bounds, minWidth: 560, minHeight: 450, show: false, title: app.name, backgroundColor: nativeTheme.shouldUseDarkColors ? GROUND.dark : GROUND.light,
+    // Vietnamese words would all be underlined as wrong.
+    webPreferences: { spellcheck: false, backgroundThrottling: !options.quiet },
+  });
+  // Both show it at once, so they wait until there is something to see.
+  win.once('ready-to-show', () => { if (isMaximized && !options.quiet) win.maximize(); show(); });
+  const { webContents } = win;
+  win.on('page-title-updated', (event) => event.preventDefault());
+  win.on('close', (event) => { if (!isLeaving) { event.preventDefault(); void end(); } });
+  // The person was asked already, see mayLeave.
+  webContents.on('will-prevent-unload', (event) => event.preventDefault());
+  // Nothing but the page belongs in here, e.g. no picture that was dropped beside the canvas.
+  webContents.on('will-navigate', (event) => { if (new URL(event.url).origin !== board.server.origin) event.preventDefault(); });
+  webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  webContents.on('render-process-gone', (_event, { reason }) => { log(`the page is gone: ${reason}`); if (!isLeaving) webContents.reload(); });
+  offerTextMenu(webContents);
+}
+
+let [isLeaving, hasEnded] = [false, false];
+/** While it asks or waits. Whoever tells the app once more to quit is not asked once more. */
+let ending = null;
+/** The page first, then the server: so its last changes are saved, and the folder is free for others. */
+const end = () => (ending ??= inTurn(async () => {
+  if (isLeaving || !(await mayLeave('Vẫn đóng'))) return;
+  isLeaving = true;
+  settings.keepWindow({ bounds: win.getNormalBounds(), isMaximized: win.isMaximized() });
+  const closed = once(win, 'closed');
+  win.close();
+  await Promise.race([closed, sleep(HUNG).then(() => { if (!win.isDestroyed()) win.destroy(); })]);
+  await stop(board);
+  // What the page remembers for itself, like the place on each board.
+  session.defaultSession.flushStorageData();
+  hasEnded = true;
+  app.quit();
+}).finally(() => { ending = null; }));
+app.on('before-quit', (event) => { if (!hasEnded) { event.preventDefault(); if (board) void end(); else app.exit(); } });
+// end() decides when it is over.
+app.on('window-all-closed', () => undefined);
+
+/** The folder that was asked for or the last one. When it cannot be opened, e.g. because its disk is not there, the person chooses. */
+async function startSomewhere() {
+  for (let folder = typeof options.folder === 'string' ? folderOf(options.folder) : settings.recent()[0] ?? HOME; ;) {
+    try { return await start(folder); } catch (error) {
+      log(error.message);
+      const ways = ['Chọn thư mục khác…', ...(folder === HOME ? [] : ['Mở thư mục Asset Board']), 'Thoát'];
+      const { response } = await dialog.showMessageBox({ type: 'warning', message: 'Không mở được thư mục này', detail: `${folder}\n\n${error.message}`, buttons: ways, defaultId: 0, cancelId: ways.length - 1 });
+      if (response === ways.length - 1) return null;
+      if (response) { folder = HOME; continue; }
+      const { filePaths: [path] } = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Mở', message: ASK_FOLDER });
+      if (path) folder = folderOf(path);
+    }
+  }
+}
+
+async function run() {
+  await app.whenReady();
+  app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: '' });
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, answer) => answer(permission === 'clipboard-sanitized-write'));
+  board = await startSomewhere();
+  if (!board) { app.exit(); return; }
+  makeWindow();
+  refresh();
+  // Told to quit while it was still loading: then it is end() that closed the window.
+  await win.loadURL(board.server.address()).catch((error) => { if (!isLeaving) throw error; });
+}
+
+app.on('second-instance', () => { if (win) show(); });
+app.on('activate', () => { if (win) show(); });
+// Not awaited here: Electron is not ready before this file has come to its end.
+if (!app.requestSingleInstanceLock()) app.exit();
+else run().catch((error) => { logError(error); dialog.showErrorBox(`${app.name} không mở được`, bare(error.message)); app.exit(1); });

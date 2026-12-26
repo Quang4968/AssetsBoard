@@ -5,10 +5,36 @@ thư mục đúng tên file của game.
 
 ![Một board đã chốt xong](docs/man-hinh.png)
 
-## Dùng ngay, chưa cần iVisual gắn vào
+## App cho Mac
+
+Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên. Không phải cài gì thêm.
+
+1. Tải và mở [Asset-Board-0.1.0-mac.dmg](release/Asset-Board-0.1.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
+2. macOS báo không xác minh được app, vì app nội bộ chưa đăng ký với Apple. Bấm **Xong**, mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật,
+   kéo xuống dưới rồi bấm **Vẫn mở**. Máy hỏi mật khẩu thì nhập mật khẩu đăng nhập máy. Từ lần sau bấm đúp là mở.
+
+Board và ảnh nằm trong thư mục `Asset Board` ở thư mục nhà. Muốn dùng thư mục của game, hoặc mở lại board đã làm bằng bản chạy trong trình
+duyệt: menu **Tệp > Mở thư mục khác…**, chọn thư mục đang chứa thư mục `asset-board/`.
+
+Có bản mới thì thoát Asset Board, kéo bản mới vào Applications, chọn **Thay thế**, rồi làm lại bước 2. Board và ảnh giữ nguyên.
+
+## Dùng trong trình duyệt, cả trên Windows
 
 Cần Node 24 trở lên. Bấm đúp **`Mo-Asset-Board.command`** (macOS) hoặc **`Mo-Asset-Board.bat`** (Windows), board mở trong trình
 duyệt.
+
+Có bản mới thì giải nén ra một thư mục mới, đừng chép đè lên thư mục cũ. Đóng bản cũ, chuyển thư mục `asset-board/` từ thư mục cũ
+sang thư mục mới, rồi bấm đúp file mở board ở thư mục mới. Board nằm trong thư mục của game thì không phải chuyển: chạy lệnh ở dưới từ
+thư mục mới, bản mới tự thay bản đang chạy, board và ảnh giữ nguyên.
+
+Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Muốn làm trong thư mục của game, ví dụ để làm chung qua Git, thì
+đóng Asset Board, chuyển thư mục `asset-board/` đó sang thư mục của game (nếu đã có board), rồi từ đó luôn mở bằng lệnh này trong thư mục của tool:
+
+```bash
+node mo-board.mjs /duong/dan/toi/project
+```
+
+## Làm một bộ món
 
 1. Tạo board rồi dán danh sách món từ Google Sheets hoặc Excel. Chỉ cần một món thì gõ thẳng mô tả vào khung ở dưới.
 2. Mở khung ở dưới, chọn bộ phong cách: tối đa 3 ảnh mẫu và một câu quy tắc vẽ, đi kèm mọi yêu cầu.
@@ -42,17 +68,6 @@ việc làm được với một ảnh.
 
 Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.
 
-Có bản mới thì giải nén ra một thư mục mới, đừng chép đè lên thư mục cũ. Đóng bản cũ, chuyển thư mục `asset-board/` từ thư mục cũ
-sang thư mục mới, rồi bấm đúp file mở board ở thư mục mới. Board nằm trong thư mục của game thì không phải chuyển: chạy lệnh ở dưới từ
-thư mục mới, bản mới tự thay bản đang chạy, board và ảnh giữ nguyên.
-
-Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Muốn làm trong thư mục của game, ví dụ để làm chung qua Git, thì
-đóng Asset Board, chuyển thư mục `asset-board/` đó sang thư mục của game (nếu đã có board), rồi từ đó luôn mở bằng lệnh này trong thư mục của tool:
-
-```bash
-node mo-board.mjs /duong/dan/toi/project
-```
-
 ## Sửa, so và thử nhiều bản
 
 Chọn một ảnh trên canvas rồi làm tiếp với nó. Sửa, cắt hay vẽ lại đều ra một bản mới nằm cạnh, ảnh cũ giữ nguyên.
@@ -85,6 +100,8 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `npm test` | Test phần luật, server, cắt ảnh và lưu file |
 | `npm run flow` | Đi hết các việc trên Chrome ẩn bằng chuột và phím như người dùng thật, rồi xem file trên đĩa |
 | `npm run build` | Tạo `dist/` để giao cho đội iVisual |
+| `npm run mac` | Đóng app cho Mac thành file `.dmg` trong `release/`. Chỉ chạy trên máy Mac, lần đầu tải khung app Electron về `tmp/` (116 MB) |
+| `npm run flow:mac` | Đóng app rồi đi thử trong đó, không hiện cửa sổ nào |
 
 | Chỗ | Nội dung |
 | --- | --- |
@@ -96,4 +113,5 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `src/web/panels/` | Những gì nổi trên canvas: hai thanh ở trên, khung mô tả ở dưới, danh sách món và board, phong cách, xuất, yêu cầu chưa xong |
 | `src/web/app/` | Trạng thái, lưu file, nhận ảnh về, và `desk.ts`: các phần của trang nhờ nhau việc gì |
 | `src/web/image/`, `src/web/host/` | Cắt ảnh, nói chuyện với iVisual |
+| `desktop/` | App cho Mac: cửa sổ, menu, nhớ thư mục đang mở, và cách đóng gói |
 | `dev/` | Trang giả làm iVisual, agent giả, các vòng đi thử `flow*.mjs`, công cụ chụp màn hình |

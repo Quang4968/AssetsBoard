@@ -1,4 +1,5 @@
 // What the walks share: an empty project, the real server, pages in a headless Chrome, and what the files on the disk say.
+//   <Asset Board.app> the packed app, only for flow-app.mjs
 //   --dist <folder>   the build to walk through, with its dev pages or without (dist/)
 //   --shots <folder>  a picture of the page after each step
 //   --keep            leaves the project where it is
@@ -12,9 +13,11 @@ import { EYES, hands } from './hands.mjs';
 import { launch } from './look.mjs';
 
 const [text, flag] = [{ type: 'string' }, { type: 'boolean' }];
-const { values: options } = parseArgs({ options: { dist: text, shots: text, keep: flag, 'go-on': flag } });
-const dist = resolve(options.dist ?? join(import.meta.dirname, '../dist'));
-if (!existsSync(join(dist, 'server/server.js'))) { console.error(`nothing is built in ${dist}, run: node build.mjs`); process.exit(2); }
+const { values: options, positionals: [app] } = parseArgs({ allowPositionals: true, options: { dist: text, shots: text, keep: flag, 'go-on': flag } });
+/** The packed app that was named, if any. It brings its own build along. */
+export const packed = app && resolve(app);
+const dist = resolve(options.dist ?? (packed ? join(packed, 'Contents/Resources/app/board') : join(import.meta.dirname, '../dist')));
+if (!existsSync(join(dist, 'server/server.js'))) { console.error(`nothing is built in ${dist}, run: node ${packed ? 'desktop/build.mjs --app --out <folder>' : 'build.mjs'}`); process.exit(2); }
 const { startServer } = await import(pathToFileURL(join(dist, 'server/server.js')).href);
 
 export const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -49,8 +52,10 @@ export async function begin(name) {
   let failures = 0;
 
   const w = {
-    work, project,
-    home: (...parts) => join(project, 'asset-board', ...parts),
+    work,
+    /** The folder that all of these look into. An app can go on to another one. */
+    project,
+    home: (...parts) => join(w.project, 'asset-board', ...parts),
     board: (slug, ...parts) => w.home('boards', slug, ...parts),
     /** The items of a board as they are on the disk, from the top of the list. */
     items: (slug) => files(w.board(slug, 'items')).map((file) => json(w.board(slug, 'items', file))).sort((a, b) => (a.rank < b.rank ? -1 : 1)),
@@ -72,10 +77,16 @@ export async function begin(name) {
 
     async serve(more = {}) { const server = await startServer({ project, ...more }); servers.push(server); return server; },
     async open(server, start = { theme: 'light' }, size = { width: 1440, height: 900 }) {
-      const page = hands(await launch(null, size));
+      const page = await w.take(await launch(null, size));
+      await page.go(server.address(start));
+      return page;
+    },
+    /** Gives a page eyes and hands, and takes it along from step to step. */
+    async take(bare) {
+      const page = hands(bare);
       pages.push(page);
       await page.send('Page.addScriptToEvaluateOnNewDocument', { source: EYES });
-      await page.go(server.address(start));
+      await page.eval(EYES);
       return page;
     },
     async close(page) { pages.splice(pages.indexOf(page), 1); failures += page.errors.length ? complain(page) : 0; await page.close(); },
@@ -113,7 +124,7 @@ export async function begin(name) {
         const [line = ''] = /flow[\w-]*\.mjs:\d+/.exec(error.stack) ?? [];
         console.error(`✗ ${at}. ${what}\n  ${error.message}\n  in ${line}`);
         for (const [i, page] of pages.entries()) {
-          console.error(`  page ${i + 1}: ${await page.shot(file(`-failed-${i + 1}`))}`);
+          console.error(`  page ${i + 1}: ${await page.shot(file(`-failed-${i + 1}`)).catch(({ message }) => message)}`);
           const said = await page.texts('.notice, .strip').catch(() => []);
           if (said.length) console.error(`    it says: ${said.join(' | ')}`);
           if (page.errors.length) complain(page);

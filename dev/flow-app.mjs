@@ -1,0 +1,364 @@
+// The packed app the way a person has it: its very first start, a whole job, the menu, another folder, quitting in the middle of something, and
+// the starts after that. Looks at the files on the disk and at the log of the app.
+//   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app> [--shots <folder>] [--keep] [--go-on]
+// On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, and whatever it would ask a person or
+// put on the screen goes to stand-ins in its main process.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { answer } from './fake-agent.mjs';
+import { COMMAND } from './hands.mjs';
+import { connect, launch } from './look.mjs';
+import { begin, check, files, packed, same, table } from './walk.mjs';
+
+if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
+
+/** ms, three times what all of it takes on a busy machine. An app that hangs answers nothing any more, and nobody would hear that it failed. */
+const LIMIT = 90_000;
+setTimeout(() => { console.error(`✗ app: not at its end after ${LIMIT / 1000} s`); process.exit(1); }, LIMIT).unref();
+
+const NAME = 'Asset Board';
+const w = await begin('app');
+const [home, data] = ['home', 'data'].map((name) => join(w.work, name));
+for (const folder of [home, data]) mkdirSync(folder);
+/** The folder the app makes for itself, and the one of a game. Each has a board with pictures. */
+const [own, game] = [join(home, NAME), w.project];
+const [toys, kitchen] = ['do-choi', 'nha-bep'];
+const UNSAVED = ['asks', 'Còn thay đổi chưa lưu', 'Quay lại', 'Vẫn đóng'];
+
+// ---------------------------------------------------------------- the app
+
+const ELECTRON = `process.getBuiltinModule('node:module').createRequire('/')('electron')`;
+
+/** Runs in the main process. Whatever would come up on the screen becomes a line in a file, which is still there when the app is not. */
+function standIn({ app, BrowserWindow, dialog, Menu, shell }, path, answers) {
+  const { appendFileSync } = process.getBuiltinModule('node:fs');
+  const note = (...what) => appendFileSync(path, `${JSON.stringify(what)}\n`);
+  globalThis.answers = answers;
+  dialog.showMessageBox = async (...given) => {
+    const { message, buttons, cancelId = 0 } = given.at(-1);
+    note('asks', message, ...buttons);
+    const at = buttons.indexOf(answers.shift());
+    return { response: at < 0 ? cancelId : at };
+  };
+  dialog.showOpenDialog = async (...given) => {
+    note('asks for a folder, first', given.at(-1).defaultPath ?? '');
+    const folder = answers.shift();
+    return { canceled: !folder, filePaths: folder ? [folder] : [] };
+  };
+  dialog.showErrorBox = (title, text) => note('fails', title, text);
+  shell.openPath = async (folder) => { note('opens', folder); return ''; };
+  app.showAboutPanel = () => note('tells about itself');
+  BrowserWindow.prototype.setFullScreen = (isFull) => note('full screen', isFull);
+  Menu.prototype.popup = function popup() { note('menu', ...this.items.filter(({ visible, type }) => visible && type !== 'separator').map(({ label }) => label)); };
+}
+
+const notes = join(w.work, 'notes.txt');
+let known = 0;
+/** What the app asked and opened since the last time is just this. */
+async function noted(want, what) {
+  const all = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
+  await w.becomes(() => all().slice(known), want, what);
+  known += want.length;
+}
+
+/** Starts the app. `answers`: what the person says when it asks, one after the other: the words on a button, or a folder. */
+async function start(...answers) {
+  // The system looks for the home folder under one of the two names, Node under the other.
+  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
+    { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } });
+  // A walk that breaks on its way leaves no app behind.
+  process.once('exit', () => child.kill('SIGKILL'));
+  const gone = new Promise((done) => { child.on('exit', (code, signal) => done(signal ?? code)); });
+  let said = '';
+  child.stderr.on('data', (text) => { said += text; });
+  const line = (kind) => w.until(() => new RegExp(`${kind} listening on (ws:\\S+)`).exec(said)?.[1], `the line of the app: ${kind}`);
+
+  const main = await connect(await line('Debugger'));
+  /** Runs a function in the main process, with all of Electron as its first argument. */
+  async function inside(act, ...rest) {
+    const expression = `(${act})(${[ELECTRON, ...rest.map((one) => JSON.stringify(one))].join()})`;
+    const { result, exceptionDetails } = await main.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  }
+  // It waits before its first line, so that the stand-ins are there before it can ask anything.
+  const waits = new Promise((done) => { main.waiting.set('Debugger.paused', done); });
+  await main.send('Debugger.enable');
+  await main.send('Runtime.runIfWaitingForDebugger');
+  await waits;
+  const isSet = inside(standIn, notes, answers);
+  await main.send('Debugger.disable');
+  await isSet;
+
+  return {
+    inside,
+    page: async () => w.take(await launch(null, { program: { address: await line('DevTools') } })),
+    title: () => inside(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()),
+    bounds: () => inside(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds()),
+    /** What the person will say to the next question. */
+    answer: (words) => inside((_electron, words) => { globalThis.answers.push(words); }, words),
+    /** The lines of the menu bar that the app does by itself and that can be used now, each with the menus it is in. */
+    lines: () => inside(({ Menu }) => {
+      const below = ({ items }, path) => items.flatMap((line) => (line.submenu ? below(line.submenu, [...path, line.label]) : !line.role && line.enabled && line.type === 'normal' ? [[...path, line.label]] : []));
+      return below(Menu.getApplicationMenu(), []);
+    }),
+    /** Clicks a line of the menu bar. What the system does by itself, like copying, is never tried: it would do it on this machine. */
+    pick: (...path) => inside(({ BrowserWindow, Menu }, path) => {
+      const [win] = BrowserWindow.getAllWindows();
+      let line = { submenu: Menu.getApplicationMenu() };
+      for (const words of path) {
+        line = line.submenu?.items.find(({ label }) => label === words);
+        if (!line) throw new Error(`the menu has no line "${words}"`);
+      }
+      if (line.role || !line.enabled) throw new Error(`"${path.at(-1)}" is ${line.role ? 'for the system' : 'off'}`);
+      line.click({ triggeredByAccelerator: false }, win, win.webContents);
+    }, path),
+    /** Lets go of the main process. It does not end as long as somebody is on its line. */
+    leave: () => main.close(),
+    /** The code it ended with. */
+    ended: () => Promise.race([gone, new Promise((done) => { setTimeout(done, 8000, 'none, it still runs'); })]),
+  };
+}
+
+let app;
+let page;
+/** Starts the app and waits for its page. */
+async function open(...answers) {
+  app = await start(...answers);
+  page = await app.page();
+  await page.until('document.readyState === "complete"');
+}
+/** What is in the log beside the ordinary lines: errors that nobody caught, for example. */
+const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !/^\S+ (serving |lock: |stopping$|stopped$|Không thấy thư mục )/.test(line));
+const quit = ({ app }) => app.quit();
+const closeWindow = ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close();
+/** Quits or closes the window, and the app ends as it should. */
+async function end(how) {
+  await app.inside(`(electron) => { setTimeout(() => (${how})(electron), 20); }`);
+  app.leave();
+  same(await app.ended(), 0, 'the code that the app ended with');
+  await w.close(page);
+  same(troubles(), [], 'what is in the log beside the ordinary lines');
+  check(!existsSync(w.home('.lock')), 'the folder is still locked');
+}
+
+// ---------------------------------------------------------------- the folder and the page
+
+const picked = (slug) => w.variants(slug).filter(({ state }) => state === 'picked').map(({ id }) => id);
+/** What a person sees on the canvas. */
+const canvas = async () => (await page.tiles()).map(({ id, state, at }) => [id, state, at]).sort();
+/** The window shows this folder and this board of it, with so many pictures. */
+async function shows(folder, board, count) {
+  await w.becomes(app.title, folder === own ? NAME : `Game thử – ${NAME}`, 'the title of the window');
+  w.project = folder;
+  if (!board) { await page.shown('#first-board'); return; }
+  await w.becomes(page.loaded, count, 'pictures on the canvas');
+  const bar = (await page.texts('.bar')).join();
+  check(bar.includes(board), `the bar does not name the board ${board}: ${bar}`);
+}
+async function newBoard(name) {
+  if (await page.isShown('#first-board')) await page.tap('#first-board');
+  else { await page.key('p'); await page.press('Board', '.items-card'); await page.press('Board mới', '.boards-card'); }
+  await page.type(name);
+  await page.key('Enter');
+  await w.until(async () => (await page.texts('.canvas-hint')).join().includes(name), `the empty canvas of ${name}`);
+}
+/** Pastes a list, copies the request and lets the agent draw: two pictures of each item. */
+async function draw(slug, rows) {
+  await page.click(...await page.bare());
+  await page.paste({ text: table([['Mã', 'Tên', 'Mô tả'], ...rows]) });
+  await page.press(`Thêm ${rows.length} món`, 'dialog');
+  await page.shown('.many');
+  await page.press('Chép yêu cầu', '.prompt');
+  const { id } = await w.until(() => w.request(slug, 1), 'the request on the disk');
+  await w.until(async () => (await page.copied()).includes(id), 'a line for the chat that names the request');
+  await answer(w.project);
+  await w.becomes(page.loaded, rows.length * 2, 'pictures on the canvas');
+}
+
+// ---------------------------------------------------------------- the walk
+
+await w.step('the very first start makes the folder "Asset Board" in the home folder, and it stays empty', async () => {
+  await open();
+  await shows(own);
+  same(files(own), [], 'what is in the folder');
+  await noted([], 'what the app asked');
+});
+
+await w.step('the whole job in it: a board, a list, a request, the pictures of the agent, one of them settled and exported', async () => {
+  await newBoard('Đồ chơi');
+  await draw(toys, [['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']]);
+  same(w.items(toys).map(({ code, name, note }) => [code, name, note]), [['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']], 'the items on the disk');
+  for (const { file } of w.variants(toys)) check(['images', 'thumbs'].every((folder) => existsSync(w.board(toys, folder, file))), `the files of ${file} are missing`);
+  const [bear] = w.variants(toys);
+  await page.choose(bear.id);
+  await page.key('k');
+  await w.becomes(() => picked(toys), [bear.id], 'settled pictures on the disk');
+  await page.key('e', { mods: COMMAND });
+  await page.press('Xuất vào thư mục', '.export-card');
+  await w.becomes(() => w.exported(toys), ['501-1.png', 'tong-quan-do-choi.png'], 'the exported files');
+  await page.press('Mở', '.export-card');
+  await noted([['opens', realpathSync(w.home('exports', toys))]], 'what comes up in Finder');
+  await page.key('Escape');
+  await page.gone('.export-card');
+});
+
+await w.step('undo, redo and "Chọn hết" of the menu are for the canvas, but for the text while somebody writes', async () => {
+  const settled = picked(toys);
+  await page.click(...await page.bare());
+  await app.pick('Sửa', 'Hoàn tác');
+  await w.becomes(() => picked(toys), [], 'settled pictures after undo');
+  await app.pick('Sửa', 'Làm lại');
+  await w.becomes(() => picked(toys), settled, 'settled pictures after redo');
+  await app.pick('Sửa', 'Chọn hết');
+  await w.becomes(async () => (await page.chosen()).length, 4, 'chosen pictures');
+  await page.click(...await page.bare());
+
+  await page.tap('.prompt');
+  await page.shown('.prompt[data-open]');
+  await page.type('thêm hoa');
+  const field = (what) => () => page.eval(`(({ value, selectionStart, selectionEnd }) => ${what})(document.getElementById('prompt-text'))`);
+  await app.pick('Sửa', 'Hoàn tác');
+  await w.becomes(field('value'), '', 'the text after undo');
+  await app.pick('Sửa', 'Làm lại');
+  await w.becomes(field('value'), 'thêm hoa', 'the text after redo');
+  await app.pick('Sửa', 'Chọn hết');
+  await w.becomes(field('value.slice(selectionStart, selectionEnd)'), 'thêm hoa', 'the chosen text');
+  same([picked(toys), await page.chosen()], [settled, []], 'the canvas meanwhile');
+  await page.click(...await page.middle('#prompt-text'), { button: 'right' });
+  await noted([['menu', 'Cắt', 'Chép', 'Dán', 'Chọn hết']], 'the menu of a text field');
+  await app.pick('Sửa', 'Hoàn tác');
+  await w.becomes(field('value'), '', 'the text after undo');
+});
+
+await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and no line of the menu throws', async () => {
+  await app.pick('Trợ giúp', 'Phím tắt');
+  await page.shown('dialog[open]');
+  check((await page.texts('dialog[open]')).join().includes('Chốt, bỏ chốt'), 'the window that opened does not list the keys');
+  await page.key('Escape');
+  await page.gone('dialog[open]');
+  const before = await canvas();
+  const reloaded = () => w.until(() => page.eval('!window.isOld && document.readyState === "complete"').catch(() => false), 'a new page');
+  await page.eval('window.isOld = true');
+  await app.pick('Xem', 'Tải lại');
+  await reloaded();
+  await shows(own, 'Đồ chơi', 4);
+  await w.becomes(canvas, before, 'the canvas');
+
+  await page.eval('window.isOld = true');
+  const lines = await app.lines();
+  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', 'Hiện thư mục đang mở trong Finder', 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt'],
+    'the lines that can be used');
+  for (const path of lines) await app.pick(...path);
+  await noted([['asks for a folder, first', own], ['opens', own], ['full screen', true]], 'what they ask and open');
+  await reloaded();
+  await shows(own, 'Đồ chơi', 4);
+  same(troubles(), [], 'what is in the log beside the ordinary lines');
+});
+
+await w.step('another folder by the menu: title, page and files are those of that one, and the server of the first has stopped', async () => {
+  const origin = await page.eval('location.origin');
+  check(existsSync(w.home('.lock')), 'the first folder was not locked');
+  await app.answer(game);
+  await app.pick('Tệp', 'Mở thư mục khác…');
+  await shows(game);
+  await noted([['asks for a folder, first', own]], 'what the app asked');
+  await w.until(() => fetch(origin).then(() => false, () => true), 'the end of the first server');
+  check(!existsSync(join(own, 'asset-board/.lock')), 'the first folder is still locked');
+  // Of two boards the page would open the first one of the list. The other one is to be remembered.
+  await newBoard('Bàn học');
+  await newBoard('Nhà bếp');
+  await draw(kitchen, [['1', 'Cốc', 'sứ trắng'], ['2', 'Nồi', 'nắp kính']]);
+  same([own, game].map((folder) => files(join(folder, 'asset-board/boards'))), [[toys], ['ban-hoc', kitchen]], 'the boards in both folders');
+});
+
+await w.step('"Mở gần đây" leads back, and choosing the folder asset-board means the one around it', async () => {
+  await app.pick('Tệp', 'Mở gần đây', `~/${NAME}`);
+  await shows(own, 'Đồ chơi', 4);
+  await app.answer(join(game, 'asset-board'));
+  await app.pick('Tệp', 'Mở thư mục khác…');
+  await shows(game, 'Nhà bếp', 4);
+  await noted([['asks for a folder, first', own]], 'what the app asked');
+  await app.pick('Tệp', `Mở thư mục ${NAME}`);
+  await shows(own, 'Đồ chơi', 4);
+  await app.pick('Tệp', 'Mở gần đây', game);
+  await shows(game, 'Nhà bếp', 4);
+});
+
+/** Where the window was, and what was on the canvas, when the app was quit. */
+let [place, seen] = [];
+
+await w.step('quitting in the middle of an edit asks: "Quay lại" leaves everything as it was, "Vẫn đóng" ends the app', async () => {
+  await app.inside(({ BrowserWindow, screen }) => {
+    const { workArea: { x, y } } = screen.getPrimaryDisplay();
+    BrowserWindow.getAllWindows()[0].setBounds({ x: x + 70, y: y + 50, width: 1100, height: 740 });
+  });
+  place = await app.bounds();
+  const [cup] = w.variants(kitchen);
+  await page.choose(cup.id);
+  await page.key('k');
+  seen = await canvas();
+  await page.key('e');
+  await page.shown('.edit-sheet');
+  await page.key('b');
+  const [{ x, y, w: width, h: height }] = await page.boxes('.edit-sheet');
+  await page.drag(x + width * 0.1, y + height / 2, x + width * 0.9, y + height / 2);
+  const isPainted = async () => await page.isShown('.edit-sheet') && !(await page.isOff('Lưu thành bản mới', '.edit'));
+  await w.until(isPainted, 'a stroke that can be saved');
+
+  await app.answer('Quay lại');
+  await app.inside(quit);
+  await noted([UNSAVED], 'what the app asked');
+  await page.sleep(500);
+  check(await isPainted(), 'the stroke is gone after "Quay lại"');
+  same([await app.title(), await app.bounds()], [`Game thử – ${NAME}`, place], 'the window after "Quay lại"');
+
+  await app.answer('Vẫn đóng');
+  await end(quit);
+  await noted([UNSAVED], 'what the app asked');
+  same(picked(kitchen), [cup.id], 'settled pictures on the disk');
+  same(w.variants(kitchen).length, 4, 'the pictures on the disk, without the one that was not saved');
+});
+
+await w.step('the next start: the same folder, the same board, the window where it was', async () => {
+  await open();
+  await shows(game, 'Nhà bếp', 4);
+  same(await app.bounds(), place, 'the place of the window');
+  await w.becomes(canvas, seen, 'the canvas');
+  await noted([], 'what the app asked');
+  // The page saves a moment after the last change. Whoever closes the window before that loses nothing.
+  const pot = w.variants(kitchen).at(-1);
+  await page.choose(pot.id);
+  await page.key('k');
+  await end(closeWindow);
+  check(picked(kitchen).includes(pot.id), 'what was done right before closing is not on the disk');
+  await noted([], 'what the app asked when it was closed');
+});
+
+await w.step('the folder is gone: the app asks, and opens "Asset Board" when the person wants that', async () => {
+  renameSync(game, `${game} cũ`);
+  await open(`Mở thư mục ${NAME}`);
+  await noted([['asks', 'Không mở được thư mục này', 'Chọn thư mục khác…', `Mở thư mục ${NAME}`, 'Thoát']], 'what the app asked');
+  await shows(own, 'Đồ chơi', 4);
+  check(!existsSync(game), 'the folder that is gone was made again');
+  // It still stands in the menu, until somebody tries it.
+  await app.pick('Tệp', 'Mở gần đây', game);
+  await noted([['asks', 'Không mở được thư mục này', 'Đóng']], 'what the app says');
+  await w.becomes(async () => (await app.lines()).some((path) => path.includes('Mở gần đây')), false, 'the folder in the menu');
+  await shows(own, 'Đồ chơi', 4);
+});
+
+await w.step('a second start ends by itself, and the first one goes on', async () => {
+  const other = await start();
+  other.leave();
+  same(await other.ended(), 0, 'the code that the second one ended with');
+  const rabbit = w.variants(toys).at(-1);
+  await page.choose(rabbit.id);
+  await page.key('k');
+  await w.becomes(() => picked(toys).includes(rabbit.id), true, 'the picture settled in the first one');
+  await noted([], 'what both asked');
+  await end(quit);
+});
+
+await w.end();

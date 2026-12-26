@@ -13,35 +13,63 @@ const MODS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** @returns a page: go, eval, until, shot, click, move, drag, wheel, pinch, key, type, files, size, theme, sleep, errors, close; send(method, params) and waiting (event name -> listener) for anything else Chrome can do */
-export async function launch(url, { width = 1280, height = 800, scale = 1, dark = false } = {}) {
+/** The debugging line of a program, by the address it gives out. `waiting`: event name -> listener. */
+export async function connect(address) {
+  const socket = new WebSocket(address);
+  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error(`nobody answers at ${address}`)); });
+  let last = 0;
+  const pending = new Map(); const waiting = new Map();
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) { const { done, fail } = pending.get(message.id); pending.delete(message.id); return message.error ? fail(new Error(message.error.message)) : done(message.result); }
+    waiting.get(message.method)?.(message.params);
+  };
+  // Whoever still waits for an answer hears that none will come.
+  socket.onclose = () => { for (const { fail } of pending.values()) fail(new Error('the program is gone')); pending.clear(); };
+  const send = (method, params = {}, sessionId) => new Promise((done, fail) => {
+    if (socket.readyState !== WebSocket.OPEN) { fail(new Error(`${method}: the program is gone`)); return; }
+    const id = ++last; pending.set(id, { done, fail }); socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+  return { send, waiting, close: () => socket.close() };
+}
+
+/** A headless Chrome with an empty profile. */
+async function startChrome() {
   if (!CHROME) throw new Error('no Chrome or Edge found, set CHROME');
   const profile = mkdtempSync(join(tmpdir(), 'look-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   // A script that breaks on its way leaves no browser behind.
   process.once('exit', () => chrome.kill());
-  const socketUrl = await new Promise((done, fail) => {
+  const address = await new Promise((done, fail) => {
     let text = '';
     const late = setTimeout(() => fail(new Error('Chrome did not start')), 20000);
     chrome.stderr.on('data', (data) => { text += data; const found = /listening on (ws:\S+)/.exec(text); if (found) { clearTimeout(late); done(found[1]); } });
     chrome.on('exit', () => fail(new Error('Chrome ended')));
   });
-  const socket = new WebSocket(socketUrl);
-  await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
-  let last = 0; let session;
-  const pending = new Map(); const waiting = new Map(); const errors = [];
-  socket.onmessage = ({ data }) => {
-    const message = JSON.parse(data);
-    if (message.id) { const { done, fail } = pending.get(message.id); pending.delete(message.id); return message.error ? fail(new Error(message.error.message)) : done(message.result); }
-    if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-    if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map((a) => a.value ?? a.description).join(' '));
-    // With two windows a refused write (409, 412) is an answer like any other; Chrome still calls it an error.
-    if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error' && !/status of (409|412)/.test(message.params.entry.text)) errors.push(`${message.params.entry.text} ${message.params.entry.url ?? ''}`);
-    waiting.get(message.method)?.(message.params);
+  return {
+    address,
+    async end() { const ended = new Promise((done) => chrome.on('exit', done)); chrome.kill(); await Promise.race([ended, new Promise((done) => { setTimeout(done, 3000).unref(); })]); chrome.stderr.destroy(); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); },
   };
-  const send = (method, params = {}) => new Promise((done, fail) => { const id = ++last; pending.set(id, { done, fail }); socket.send(JSON.stringify({ id, method, params, sessionId: session })); });
-  const { targetInfos } = await send('Target.getTargets');
-  session = (await send('Target.attachToTarget', { targetId: targetInfos.find((t) => t.type === 'page').targetId, flatten: true })).sessionId;
+}
+
+/**
+ * `program`: one that runs already and shows a page, e.g. { address: 'ws://…' }. Its window keeps its size, and it goes on when the page is closed. Without it: a Chrome of its own.
+ * @returns a page: go, eval, until, shot, click, move, drag, wheel, pinch, key, type, files, size, theme, sleep, errors, close; send(method, params) and waiting (event name -> listener) for anything else Chrome can do
+ */
+export async function launch(url, { width = 1280, height = 800, scale = 1, dark = false, program } = {}) {
+  const { address, end } = program ?? await startChrome();
+  const { send: ask, waiting, close } = await connect(address);
+  const errors = [];
+  waiting.set('Runtime.exceptionThrown', ({ exceptionDetails: { exception, text } }) => { errors.push(exception?.description ?? text); });
+  waiting.set('Runtime.consoleAPICalled', ({ type, args }) => { if (type === 'error') errors.push(args.map((a) => a.value ?? a.description).join(' ')); });
+  // With two windows a refused write (409, 412) is an answer like any other; Chrome still calls it an error.
+  waiting.set('Log.entryAdded', ({ entry }) => { if (entry.level === 'error' && !/status of (409|412)/.test(entry.text)) errors.push(`${entry.text} ${entry.url ?? ''}`); });
+  const findPage = async () => (await ask('Target.getTargets')).targetInfos.find((t) => t.type === 'page');
+  let found = await findPage();
+  // An app opens its window a moment after its line.
+  for (const end = Date.now() + 10000; !found; found = await findPage()) { if (Date.now() > end) throw new Error('the program shows no page'); await sleep(20); }
+  const { sessionId } = await ask('Target.attachToTarget', { targetId: found.targetId, flatten: true });
+  const send = (method, params) => ask(method, params, sessionId);
   await Promise.all(['Page', 'Runtime', 'Log', 'DOM'].map((name) => send(`${name}.enable`)));
   const mods = (names = []) => [names].flat().reduce((sum, name) => sum + MODS[name], 0);
   const mouse = (type, x, y, more = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...more });
@@ -87,13 +115,17 @@ export async function launch(url, { width = 1280, height = 800, scale = 1, dark 
     async type(text) { await send('Input.insertText', { text }); await sleep(40); },
     /** Puts files into the <input type="file"> a selector finds. */
     async files(selector, paths) { const { root } = await send('DOM.getDocument'); const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector }); await send('DOM.setFileInputFiles', { nodeId, files: paths }); await sleep(60); },
-    async close() { socket.close(); const ended = new Promise((done) => chrome.on('exit', done)); chrome.kill(); await Promise.race([ended, new Promise((done) => { setTimeout(done, 3000).unref(); })]); chrome.stderr.destroy(); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); },
+    async close() { close(); await end?.(); },
   };
-  await page.size(width, height); await page.theme(dark);
+  if (!program) await page.size(width, height);
+  await page.theme(dark);
   // The clipboard belongs to the person at this machine: what the page copies is kept in `copied` instead.
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.copied = [];
+  const standIn = `window.copied = [];
     navigator.clipboard && (navigator.clipboard.writeText = async (text) => { window.copied.push(text); });
-    document.execCommand = (name) => { if (name === 'copy') window.copied.push(String(getSelection())); return true; };` });
+    document.execCommand = (name) => { if (name === 'copy') window.copied.push(String(getSelection())); return true; };`;
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: standIn });
+  // The page of a program may be there already.
+  await page.eval(standIn);
   if (url) await page.go(url);
   return page;
 }
