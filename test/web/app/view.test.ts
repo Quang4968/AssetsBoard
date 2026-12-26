@@ -291,7 +291,7 @@ test('an error of the program itself is told in words for the person, with its o
   const disk = world([{ slug: 'a' }]);
   const { store } = await openOn(disk);
   disk.before = () => { throw new TypeError('x is not a function'); };
-  const message = 'Asset Board gặp lỗi ngoài dự kiến. Hãy đóng tab này rồi mở lại. (x is not a function)';
+  const message = 'Asset Board gặp lỗi ngoài dự kiến. Hãy đóng Asset Board rồi mở lại. (x is not a function)';
   await assert.rejects(store.createBoard('Mới'), { name: 'ApiError', message });
   assert.ok(log.mock.callCount());
   log.mock.restore();

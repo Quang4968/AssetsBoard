@@ -138,7 +138,7 @@ test('a server that was started anew does not know the page: the notice says to 
   disk.before = fail(0, 'Không kết nối được.');
   store.editItem('i1', { name: 'A' });
   await pass(400);
-  assert.match(texts().join(), /^Chưa lưu được các thay đổi\. Không kết nối được với Asset Board\. Đừng đóng tab này/);
+  assert.match(texts().join(), /^Chưa lưu được các thay đổi\. Không kết nối được với Asset Board\. Đừng đóng Asset Board, nó đang tự thử lại/);
   disk.before = fail(401, forgotten);
   await pass(1000);
   assert.deepEqual(texts(), [`Chưa lưu được các thay đổi. ${forgotten}`]);

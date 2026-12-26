@@ -33,7 +33,7 @@ test('a board file that cannot be read any more: nothing is written over anythin
   await outside(disk, () => { disk.torn.add('boards/a'); change(disk, 'i1', { variants: [variant('vi1', { state: 'picked', slot: 1 })] }); });
   assert.deepEqual([store.get().open, store.get().project!.boards.map(({ slug }) => slug)], [null, ['a', 'b']]);
   const [why, ...more] = said(at);
-  assert.match(why!, /^error: Board “Đồ chơi” đang có xung đột Git\. Không có gì bị mất, nhưng đừng đóng tab này/);
+  assert.match(why!, /^error: Board “Đồ chơi” đang có xung đột Git\. Không có gì bị mất, nhưng đừng đóng Asset Board/);
   assert.equal(more.length, 0);
   await bring(disk, 'R001-s01.png', 'xx');
   await pass(60_000);

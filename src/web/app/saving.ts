@@ -151,7 +151,7 @@ export function createSaving({ state, disk, api, host, renewed, lost }: Parts): 
     const unsaved = disk.dirty();
     let what = 'Chưa đọc lại được các file vừa đổi.';
     if (unsaved) what = blocked ? 'Chưa lưu được các thay đổi.' : 'Có thay đổi chưa lưu được, những thay đổi khác vẫn lưu.';
-    const comfort = why.status === FORGOTTEN ? '' : `${unsaved ? ' Đừng đóng tab này,' : ''} Asset Board đang tự thử lại.`;
+    const comfort = why.status === FORGOTTEN ? '' : `${unsaved ? ' Đừng đóng Asset Board, nó' : ' Asset Board'} đang tự thử lại.`;
     const text = `${what} ${cause(why)}${comfort}`;
     wait(delay());
     tries++;

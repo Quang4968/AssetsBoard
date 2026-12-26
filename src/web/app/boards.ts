@@ -27,7 +27,7 @@ interface Parts { state: State; disk: Disk; saving: Saving; edits: Edits; intake
 
 const lastBoard = ({ root }: Project) => `board ${root}`;
 const NOTHING_LOST = 'Không có gì bị mất.';
-const KEPT = 'Không có gì bị mất, nhưng đừng đóng tab này: vài thay đổi chưa kịp lưu còn ở đây, mở lại board là chúng được lưu.';
+const KEPT = 'Không có gì bị mất, nhưng đừng đóng Asset Board: vài thay đổi chưa kịp lưu còn ở đây, mở lại board là chúng được lưu.';
 const vanished = (name: string) => `Board “${name}” không còn trong project, có thể nó đã bị bỏ ở cửa sổ khác. Hãy mở board khác.`;
 
 export function createBoards({ state, disk, saving, edits, intake, api, host }: Parts): Boards {

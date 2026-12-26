@@ -33,7 +33,7 @@ for (const [width, height] of [[1100, 420], [900, 460], [560, 420], [560, 600]] 
     await page.type(`\n${LINES}`);
     await page.key('Enter');
     await see('copied.length === 1 && document.querySelector(".notice")', 'the request, and its notice');
-    await js(`store.notify('error', 'Chưa lưu được các thay đổi. Đừng đóng tab này, Asset Board đang tự thử lại.')`);
+    await js(`store.notify('error', 'Chưa lưu được các thay đổi. Đừng đóng Asset Board, nó đang tự thử lại.')`);
     // In a smaller window a card and the open box make way for each other, see low.test.ts.
     if (width >= 1100) await js(`store.setView({ left: 'items' })`);
     await see(`document.querySelectorAll('.notice').length === 2 && document.querySelector('.items-card').checkVisibility() === ${width >= 1100}`, 'notices and a card');

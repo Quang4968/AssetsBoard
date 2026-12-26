@@ -26,8 +26,8 @@ const TIMEOUT = 30_000;
 const PATIENCE = 5000;
 /** A `keepalive` request arrives even when the page closes right after it, but browsers hold only 64 KB of them at a time. */
 const KEEPALIVE = 60_000;
-const SILENT = 'Không kết nối được với Asset Board. Hãy thử lại; vẫn không được thì đóng tab này rồi mở lại.';
-const broken = (status: number) => `Asset Board gặp lỗi (mã ${status}). Hãy thử lại; vẫn lỗi thì đóng tab này rồi mở lại.`;
+const SILENT = 'Không kết nối được với Asset Board. Hãy thử lại; vẫn không được thì đóng rồi mở lại.';
+const broken = (status: number) => `Asset Board gặp lỗi (mã ${status}). Hãy thử lại; vẫn lỗi thì đóng rồi mở lại.`;
 
 /** `quick`: a small write that must not be lost with the page. */
 async function ask(address: string, options: RequestInit = {}, quick = false): Promise<Response> {

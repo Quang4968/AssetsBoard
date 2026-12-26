@@ -161,7 +161,7 @@ export const styleOf = (now: AppState): StyleSet | null => styleWith(now, now.op
 const BUGS = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, DOMException];
 
 /** The sentence for the person. An error that was not written for them keeps its own words at the end, for whoever helps. `advice`: what to do then. */
-export function sentence(error: unknown, advice = 'Hãy đóng tab này rồi mở lại. '): string {
+export function sentence(error: unknown, advice = 'Hãy đóng Asset Board rồi mở lại. '): string {
   if (error instanceof Error && error.message && !BUGS.some((kind) => error instanceof kind)) return error.message;
   console.error(error);
   return `Asset Board gặp lỗi ngoài dự kiến. ${advice}(${error instanceof Error ? error.message : String(error)})`;
