@@ -139,7 +139,7 @@ export function openLore(desk: Desk): void {
 
   const draw = () => {
     const state = store.get();
-    setText(sent, `Những mục được đánh dấu sẽ gửi tới ${WHO[writerOf(state)]}. Ghi nhớ có thể có tên người hay tên khách hàng, nên đọc trước khi đánh dấu.`);
+    setText(sent, `Những mục được đánh dấu sẽ gửi tới ${WHO[writerOf(state)]}. Ghi nhớ có thể có tên người hay tên khách hàng, nên đọc trước khi đánh dấu. AI ghi thêm gì vào đó về sau thì phần mới cũng đi theo.`);
     if (!before) return;
     const lines = all();
     const one = lines.find(({ id }) => id === reading) ?? null;

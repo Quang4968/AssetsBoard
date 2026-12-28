@@ -2,8 +2,8 @@
 import type { Store } from '../../shared/types.ts';
 import { keepLooking } from './kit.ts';
 
-/** sent: it waits for the person there. read: Claude is at it. late: it takes longer than it should. */
-export type InApp = 'sent' | 'read' | 'late';
+/** away: the app is not open, or not yet. sent: it waits for the person there. read: Claude is at it. late: it takes longer than it should. */
+export type InApp = 'away' | 'sent' | 'read' | 'late';
 
 /** ms between two looks, and until something seems to keep Claude, e.g. a question to the person. */
 const [SOON, LATE] = [1500, 60_000];
@@ -17,11 +17,12 @@ export function followInApp(store: Store, tell: (now: InApp) => void): () => voi
     // When that fails there will be another look, or the question fails as well.
     await store.lookAtLocal('claude').catch(() => undefined);
     if (isOver) return;
-    since = store.get().locals.claude?.asked === 'read' ? since ?? performance.now() : null;
-    const now = since === null ? 'sent' : performance.now() - since > LATE ? 'late' : 'read';
+    const { state, asked } = store.get().locals.claude ?? {};
+    since = asked === 'read' ? since ?? performance.now() : null;
+    const now = since !== null ? (performance.now() - since > LATE ? 'late' : 'read') : state === 'asleep' ? 'away' : 'sent';
     if (now !== last) tell(last = now);
   };
   tell(last);
-  const rest = keepLooking(look, () => SOON);
+  const [, rest] = keepLooking(look, () => SOON);
   return () => { isOver = true; rest(); };
 }

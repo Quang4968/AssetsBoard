@@ -100,6 +100,20 @@ suite('the line to it', { concurrency: true }, () => {
     assert.equal(JSON.parse(readFileSync(seen, 'utf8')).error.code, -32601);
   });
 
+  test('a message arrives whole, whatever signs stand in it and in however many pieces it comes', async (t) => {
+    const script = join(tempFolder(t), 'pieces.mjs');
+    const words = 'nơ\u2028đỏ\u2029🧸\u0085\r';
+    writeFileSync(script, `import { createInterface } from 'node:readline';
+      createInterface({ input: process.stdin }).on('line', async (line) => { const { id } = JSON.parse(line); if (id === undefined) return;
+        const bytes = Buffer.from([{ method: 'news', params: {} }, { id, result: ${JSON.stringify(words)} }].map((one) => JSON.stringify(one) + '\\n').join(''));
+        for (let at = 0; at < bytes.length; at += 3) { process.stdout.write(bytes.subarray(at, at + 3)); await new Promise((done) => setTimeout(done, 1)); } });`);
+    const heard: Note[] = [];
+    const line = await openLine([process.execPath, script], '1', (note) => { heard.push(note); });
+    later(t, () => { line.end(); return line.gone; });
+    assert.equal(await line.ask('ping'), words);
+    assert.deepEqual(heard.map(({ method }) => method), ['news', 'news']);
+  });
+
   test('one that is not there, or ends at once, says why', async (t) => {
     await assert.rejects(openLine([join(tempFolder(t), 'nothing')], '1', () => {}), /ENOENT/);
     const { program } = codex(t, { start: 'fails' });

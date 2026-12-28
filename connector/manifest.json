@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "asset-board",
   "display_name": "Asset Board",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Để Claude viết mô tả giúp bạn trong Asset Board.",
   "long_description": "Phần nối giữa app Claude và Asset Board trên máy này.\n\nKhi bạn bấm nhờ Claude viết trong Asset Board, Claude đọc yêu cầu đang chờ, viết mô tả rồi đặt vào Asset Board. Bạn vẫn sửa được, hoặc lấy lại câu của mình.\n\nPhần này chỉ nói chuyện với Asset Board đang mở trên máy. Nó không mở file nào của bạn và không tự gửi gì lên mạng. Những gì có trong yêu cầu (lời của bạn, tên board và tên món, ảnh nhỏ, quy tắc phong cách, skill và ghi nhớ bạn chọn dùng kèm) được Claude đọc bằng tài khoản Claude của bạn.",
   "author": { "name": "Asset Board" },

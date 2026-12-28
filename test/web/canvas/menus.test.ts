@@ -177,6 +177,17 @@ act('files dropped on a picture go to its item, on the ground the board asks, an
   assert.deepEqual([await js('window.ready'), await js(`document.querySelector('dialog') === null || !document.querySelector('dialog').open`)], [true, true]);
 });
 
+act('a file that is let go the moment it comes over something else is taken there, and the browser never opens it in place of the board', async () => {
+  const data = { items: [], files: [PNG], dragOperationsMask: 1 };
+  const [tile, bar] = [await middle(picture('v3x0')), await middle('.top .bar')];
+  for (const to of [bar, tile]) {
+    // Of what is new under the pointer the browser says only that it was entered.
+    for (const [type, [x, y]] of [['dragEnter', GROUND], ['dragOver', GROUND], ['drop', to]] as const) await page.send('Input.dispatchDragEvent', { type, x, y, data });
+  }
+  await see('store.get().open.items[3].variants.length === 3', 'it is one of the item');
+  assert.equal(await js('document.visibilityState'), 'visible');
+});
+
 act('own pictures that were added are chosen and brought into sight', async () => {
   await js(`desk.canvas.look(['v3x1'], 4)`);
   await page.sleep(400);

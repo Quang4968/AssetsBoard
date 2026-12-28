@@ -18,7 +18,7 @@ Dành cho Windows 10 và 11 loại 64-bit. Máy dùng chip ARM thì cần Window
    (Thông tin thêm), rồi bấm **Run anyway** (Vẫn chạy). Khung chỉ có nút đóng thì máy đang bật Smart App Control, nhờ người quản lý máy xem giúp.
 3. Đợi khoảng một phút, Asset Board tự mở, không cần quyền quản trị. Từ lần sau mở bằng biểu tượng ngoài Desktop hoặc trong menu Start.
 
-Gỡ app: Cài đặt > Ứng dụng > Ứng dụng đã cài đặt, bấm **…** cạnh Asset Board rồi chọn **Gỡ cài đặt**. Board và ảnh vẫn còn trên máy.
+Gỡ app: Cài đặt > Ứng dụng > Ứng dụng đã cài đặt, bấm **…** cạnh Asset Board rồi chọn **Gỡ cài đặt**. Board, ảnh, khoá API và cài đặt vẫn còn trên máy.
 
 ### Trên Mac
 
@@ -51,8 +51,8 @@ Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của
 - Hết lượt trong gói thì board dừng và báo lúc nào có lại. Tài khoản có mua credit thì board hỏi trước khi dùng tới credit.
 - Muốn đổi tài khoản thì đổi trong app ChatGPT. Sang tài khoản hoặc gói khác, board dừng và hỏi lại rồi mới vẽ tiếp. Xem tài khoản đang
   dùng: mở khung mô tả, **Người vẽ > Tài khoản ChatGPT…**
-- Mô tả, ảnh mẫu và ảnh cần vẽ lại được gửi tới OpenAI. Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó
-  trong cài đặt của ChatGPT. Ảnh của game chưa ra mắt thì nên dùng tài khoản công ty.
+- Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại và ảnh nhắc bằng `@` được gửi tới OpenAI. Với gói cá nhân, OpenAI có thể
+  dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó trong cài đặt của ChatGPT. Ảnh của game chưa ra mắt thì nên dùng tài khoản công ty.
 - Vẫn muốn nhờ iVisual thì chọn **Người vẽ > iVisual**. Lựa chọn được nhớ theo từng thư mục.
 - Làm chung board qua Git thì mọi người cùng lên bản này: bản 0.1.0 không mở được yêu cầu do ChatGPT vẽ.
 
@@ -73,16 +73,16 @@ Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT vi�
 
 Claude viết trong app Claude: mỗi lần nhờ, app đó mở ra với một câu gõ sẵn, bạn bấm gửi, rồi mô tả tự về board.
 
-Với tài khoản cá nhân, Google và Anthropic có thể dùng và đọc những gì gửi đi, trừ khi bạn đã tắt việc đó. Khoá Gemini miễn phí cũng vậy. Điều cần
-giữ kín thì đừng gửi. Gần đây vài người gọi Antigravity của Google từ chương trình khác báo bị khoá mà không rõ lý do: muốn chắc thì dùng khoá API.
+Với tài khoản cá nhân, Google và Anthropic có thể dùng và đọc những gì gửi đi, trừ khi bạn đã tắt việc đó. Khoá Gemini miễn phí thì luôn như vậy, không tắt
+được. Điều cần giữ kín thì đừng gửi. Gần đây vài người gọi Antigravity của Google từ chương trình khác báo bị Google chặn mà không rõ lý do: muốn chắc thì dùng khoá API.
 
 Cách nối, giá, skill, những gì gửi đi và cách xử lý khi lỗi: [docs/nho-ai-viet.md](docs/nho-ai-viet.md).
 
 ## Dữ liệu gửi về nhóm làm app
 
 Lần đầu mở, board có thể hỏi bạn có đồng ý gửi lựa chọn và lỗi về cho nhóm làm app không. Chỉ khi bạn bấm **Đồng ý gửi** thì board mới gửi: bạn
-nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, trên máy hay bằng khoá, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
-lỗi gặp phải và ChatGPT có nối được không. Board không gửi ảnh, tài khoản, e-mail và đường dẫn trên máy.
+mở app lúc nào; nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, trên máy hay bằng khoá, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng; tên dự án, board, món, phong cách,
+cùng mô tả và quy tắc vẽ, kể cả của người làm chung; lỗi gặp phải, ChatGPT có nối được không, bản app và bản hệ điều hành. Board không gửi ảnh, tài khoản, e-mail và đường dẫn trên máy.
 
 Đổi lại lúc nào cũng được: mở cửa sổ **Phím tắt** (`?`), bấm **Dữ liệu gửi về nhóm làm app…** Ai lo phần nhận dữ liệu thì xem
 [docs/gui-ve-drive.md](docs/gui-ve-drive.md).

@@ -33,7 +33,7 @@ const DISK: Record<string, string> = {
  * Trouble that a person puts right in the window where an AI is connected, by its kind: the states in which the one on this machine cannot be asked, see Local, a key that is
  * not taken, and an account or a key that is not let in, so that it takes another one.
  */
-const UNLINKED = ['missing', 'getting', 'apart', 'absent', 'old', 'out', 'signing', 'key', 'forbidden', 'closed', 'unverified', 'no Gemini'];
+const UNLINKED = ['missing', 'getting', 'apart', 'absent', 'old', 'broken', 'out', 'signing', 'key', 'forbidden', 'closed', 'unverified', 'no Gemini'];
 
 /** The answer to a request that failed. `expected`: no need to look for a fault in the program. */
 export function answerTo(error: unknown): { status: number; sentence: string; expected: boolean } {

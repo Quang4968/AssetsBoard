@@ -15,7 +15,8 @@ test('something new: the words, the style and its pictures', () => {
   const job = jobFor(full, style, words('bình sữa\nem bé'), [])!;
   assert.deepEqual(job.pictures, { about: [], outlined: null, style: ['a.png', 'b.png'] });
   assert.match(job.text, /^The board: Đồ chơi\nWhat is added behind your words: Casual mobile game item sprite in exactly the same art style as the reference images: soft pastel, brown outline\. Three-quarter view from slightly above\.\nThe 2 pictures show the style\.\nThe words of the artist:\nbình sữa\nem bé$/);
-  assert.doesNotMatch(job.blind, /pictures/, 'without them nothing speaks of them');
+  assert.doesNotMatch(job.blind, /pictures|images/, 'without them nothing speaks of them');
+  assert.match(job.blind, /item sprite: soft pastel, brown outline\./);
   assert.doesNotMatch(job.system, /@\[|<lent>|has chosen pictures/, 'only the rules that are needed');
   assert.doesNotMatch(jobFor(full, null, words('voi'), [])!.text, /style|picture/);
 });
@@ -25,7 +26,20 @@ test('what an AI makes up has to belong to the style that was set up, and withou
   const told = (one: Partial<StyleSet> | null, wish: Wish) => jobFor(full, one && { ...style, ...one }, wish, [])!.system;
   for (const wish of [words('voi'), words('đỏ', ['v1']), { kind: 'notes' as const, items: ['la'] }]) {
     for (const one of [{}, { refs: [] }, { rules: '' }]) { assert.match(told(one, wish), FITS); assert.doesNotMatch(told(one, wish), OPEN); }
-    for (const one of [null, { rules: ' ', refs: [] }]) { assert.match(told(one, wish), OPEN); assert.doesNotMatch(told(one, wish), FITS); }
+    for (const one of [null, { rules: ' ', refs: [] }]) assert.doesNotMatch(told(one, wish), FITS);
+  }
+  for (const wish of [words('voi'), { kind: 'notes' as const, items: ['la'] }]) assert.match(told(null, wish), OPEN);
+  assert.doesNotMatch(told(null, words('đỏ', ['v1'])), OPEN, 'the picture that was chosen shows it');
+});
+
+test('what is written holds nothing that a picture cannot show, nothing that stands behind it anyway, and nothing inside the thing that nobody has asked for', () => {
+  const told = (one: StyleSet | null, wish: Wish) => jobFor(full, one, wish, [])!.system;
+  for (const wish of [words('voi'), words('đỏ', ['v1']), { kind: 'notes' as const, items: ['la'] }]) {
+    for (const one of [style, null]) {
+      assert.match(told(one, wish), /only of what can be drawn: no reasons, and no words like simple, cute or sturdy unless the artist uses them/);
+      assert.match(told(one, wish), /no second object, not even one inside it/);
+    }
+    assert.match(told(style, wish), /Name the very shade of a colour.* no word of the style beside it.* stands behind yours already/);
   }
 });
 

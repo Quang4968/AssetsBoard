@@ -52,10 +52,10 @@ export function onceInEach<A extends unknown[], T>(ask: (desk: Desk, ...about: A
 /** ms. A look is that late at most. */
 const TICK = 500;
 /**
- * What changes in another app nobody tells. So `look` looks at once, again every `pause` ms, and when the person comes back to this window; one look at a time.
- * What goes wrong it tells itself. Returns what ends it.
+ * What changes in another app nobody tells. So `look` looks at once, again every `pause` ms, and when the person comes back to this window or has a network again; one
+ * look at a time. What goes wrong it tells itself. Returns what a button to look again does, and what ends it.
  */
-export function keepLooking(look: () => Promise<void>, pause: () => number): () => void {
+export function keepLooking(look: () => Promise<void>, pause: () => number): [again: () => void, rest: () => void] {
   let last = -Infinity;
   let isLooking = false;
   const now = async () => {
@@ -64,13 +64,18 @@ export function keepLooking(look: () => Promise<void>, pause: () => number): () 
     await look();
     isLooking = false;
   };
+  /** At once, or right after the look that has begun already. */
+  const anew = () => { if (document.visibilityState !== 'hidden') { last = -Infinity; void now(); } };
   /** The browser tells of it twice. */
-  const seen = () => { if (document.visibilityState !== 'hidden' && performance.now() - last > TICK) { last = -Infinity; void now(); } };
+  const seen = () => { if (performance.now() - last > TICK) anew(); };
+  /** The click on the button may be what has brought the person back, and then that look is the one they want. */
+  const again = () => { if (!isLooking) anew(); };
   const timer = setInterval(() => void now(), TICK);
   addEventListener('focus', seen);
   document.addEventListener('visibilitychange', seen);
+  addEventListener('online', anew);
   void now();
-  return () => { clearInterval(timer); removeEventListener('focus', seen); document.removeEventListener('visibilitychange', seen); };
+  return [again, () => { clearInterval(timer); removeEventListener('focus', seen); document.removeEventListener('visibilitychange', seen); removeEventListener('online', anew); }];
 }
 
 /** Runs something that can fail; the person sees why. */

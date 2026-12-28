@@ -9,7 +9,7 @@ import { cardHead, EARLY, ignoreHeld, keepLooking, onceInEach } from './kit.ts';
 import { ABOUT, SENT, stepFor, type Do } from './linkwords.ts';
 import { WHO } from './promptwords.ts';
 
-/** ms between two looks: while it is being fetched, while the person is at it somewhere else, and when only time or a press in this window can help. */
+/** ms between two looks: while it is being fetched, while the person is at it somewhere else, and once all is well. */
 const [QUICK, SOON, SELDOM] = [1000, 2000, 60_000];
 
 function openWindow(desk: Desk, id: Keyed): Promise<boolean> {
@@ -38,32 +38,38 @@ function openWindow(desk: Desk, id: Keyed): Promise<boolean> {
       refresh();
     };
     const look = async () => {
+      // There each look is a new try, and what was wrong with the last one counts no longer.
+      if (act === 'look') { begun = act; isOfLook = true; draw(); }
       try { await store.lookAtLocal(id); if (isOfLook) problem.hidden = true; } catch (error) {
         fail(error);
         // Of a step that nobody waited for any more, e.g. the fetching, the server tells once why it came to nothing, with the next look. That stays to be read.
         isOfLook = !(error instanceof ApiError && [424, 502].includes(error.status));
+        // How it is now, and with that what there is to do about it, only the one after that tells.
+        if (!isOfLook) await store.lookAtLocal(id).catch(() => undefined);
       }
+      if (begun === 'look') begun = undefined;
+      draw();
     };
     const pause = (): number => {
-      switch (now()?.state) {
-        case 'getting': return QUICK;
-        case 'spent': case 'ready': return SELDOM;
-        // The Claude app comes and goes by itself, and so does its connector. With Gemini this changes only with a press in this window.
-        case 'missing': case 'old': case 'out': return id === 'claude' ? SOON : SELDOM;
-        default: return SOON;
-      }
+      const { state = 'looking' } = now() ?? {};
+      if (state === 'getting') return QUICK;
+      // To see how it is the server starts the program of Google, and Google wants nothing done by the clock. So that takes a press, or somebody who comes back.
+      if (id === 'gemini') return state === 'looking' || state === 'signing' ? SOON : Infinity;
+      // The Claude app comes and goes by itself, and so does its connector.
+      return state === 'ready' ? SELDOM : SOON;
     };
 
     const leave = () => { isLinked = true; store.setView({ writer: id }); dialog.close(); };
     const press = async () => {
       const does = act;
       if (!does || isBusy) return;
+      // The button is off in a moment, and the keyboard would be nowhere.
+      title.focus();
+      if (does === 'look') { lookAgain(); return; }
       isBusy = true;
       isOfLook = false;
       problem.hidden = true;
       if (does !== 'use') begun = does;
-      // The button is off in a moment, and the keyboard would be nowhere.
-      title.focus();
       draw();
       try {
         if (does !== 'use') { await store.stepTo(id, does); return; }
@@ -104,10 +110,10 @@ function openWindow(desk: Desk, id: Keyed): Promise<boolean> {
     const draw = () => {
       const local = now();
       const { way = null, key: tail = null } = writer() ?? {};
-      const { title: name, text: words, button: [label = '', does] = [], facts: told = [], again = '', isBusy: isGoing = false } = stepFor(id, local, way === 'here');
+      const { title: name, text: words, button: [label = '', does] = [], facts: told = [], again = '', isBusy: isGoing = false } = stepFor(id, local, way);
       if (label !== go.textContent) { wait(); begun = undefined; if (does === 'use') problem.hidden = true; }
       act = does;
-      setText(how, way === 'key' ? `Đang dùng khoá có đuôi ${tail}. Làm bước dưới đây thì không cần khoá nữa.` : intro);
+      setText(how, way === 'key' ? `Đang dùng khoá có đuôi ${tail}.${does && does !== 'look' ? ' Làm bước dưới đây thì không cần khoá nữa.' : ''}` : intro);
       setText(what, name);
       setText(text, words);
       setText(more, begun ? again : '');
@@ -116,7 +122,9 @@ function openWindow(desk: Desk, id: Keyed): Promise<boolean> {
       const isGetting = local?.state === 'getting' && local.done !== null;
       if (isGetting) { bar.value = local.done!; setText(percent, `${local.done}%`); }
       spin.hidden = !isGoing && !begun;
-      text.hidden = !words;
+      // Whatever else keeps it from beginning is told there as well, and has nothing to do with the network.
+      what.hidden = does === 'look' && !problem.hidden;
+      text.hidden = !words || what.hidden;
       more.hidden = !more.textContent;
       got.hidden = !isGetting;
       go.hidden = !does;
@@ -132,7 +140,7 @@ function openWindow(desk: Desk, id: Keyed): Promise<boolean> {
     wait();
     dialog.showModal();
     title.focus();
-    const rest = keepLooking(look, pause);
+    const [lookAgain, rest] = keepLooking(look, pause);
   });
 }
 

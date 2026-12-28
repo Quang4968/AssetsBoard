@@ -44,7 +44,8 @@ export function listenToDrops(desk: Desk, canvas: HTMLElement): void {
     receiver?.classList.add('receiving');
   };
 
-  window.addEventListener('dragover', (event) => {
+  // Of what is new under the pointer the browser says only that it was entered. Whoever lets go right then has dropped it there.
+  for (const name of ['dragenter', 'dragover'] as const) window.addEventListener(name, (event) => {
     if (!isOurs(event)) return;
     event.preventDefault();
     const takes = carriesFiles(event) && isHere(event) && store.get().project?.writer === true;

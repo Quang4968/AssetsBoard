@@ -189,12 +189,14 @@ Gemini trên máy này không cần khoá. Server tự chạy Antigravity CLI c�
 - [Điều khoản của Google](https://antigravity.google/terms) cho cách này khi một người tự bấm từng câu, bằng tài khoản của mình. Đừng hỏi theo lịch hay tự hỏi lại, đừng gom nhiều người
   vào một tài khoản, đừng tính tiền riêng cho Gemini, và đừng nói như thể Google đứng sau app của bạn.
 - Chương trình chạy thêm hai phút sau câu cuối, tốn khoảng 1 GB bộ nhớ, và MCP server người dùng đã cài cho Antigravity cũng chạy theo. `stop()` tắt nó.
+- Chương trình giữ lại mỗi câu hỏi, kèm ảnh, trong thư mục riêng của nó trên máy. Server nhờ nó xoá những câu của mình sau khi nó tắt, hoặc ở lần chạy sau nếu app đóng trước đó.
 
 Claude trên máy này không cần khoá. Người dùng tự gửi câu hỏi trong app Claude, app đó lấy yêu cầu và trả mô tả về qua phần nối `connector/Asset-Board.mcpb` trong bản build:
 
 - Khi người dùng bấm, server tự mở app Claude, đưa phần nối cho app đó hoặc gõ sẵn một câu ở đó. App của bạn không được tự bấm gửi thay họ, cũng không gom yêu cầu của nhiều
   người vào một tài khoản: Anthropic chỉ cho người dùng tự hỏi bằng tài khoản của mình.
-- Mỗi server đang chạy để một file nhỏ trong `~/.asset-board/doors/`, có cổng và một mã chỉ mở được phần `/claude/`. `stop()` xoá file đó.
+- Mỗi server đang chạy để một file nhỏ trong `~/.asset-board/doors/`, có cổng, một mã chỉ mở được phần `/claude/`, và một mã board gửi kèm mỗi câu trả lời để phần nối không nhầm nó với chương trình khác.
+  `stop()` xoá file đó.
 - Lời gọi nhờ viết đợi tới khi có mô tả, lâu nhất khoảng mười phút, và trong lúc đó giữ thêm một kết nối của khung.
 
 ## Gửi quyết định và lỗi

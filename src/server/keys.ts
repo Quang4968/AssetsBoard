@@ -21,7 +21,8 @@ export function createKeys(token = randomBytes(32).toString('base64url')): Keys 
     token, readKey,
     isToken: (header) => same(/^Bearer (\S+)$/i.exec(header ?? '')?.[1], token),
     isReadKey: (value) => same(value, readKey),
-    hide: (line) => line.replaceAll(token, '***').replaceAll(readKey, '***'),
+    // The address of the page holds the key in other letters.
+    hide: (line) => line.replaceAll(token, '***').replaceAll(readKey, '***').replace(/#ikame=[\w=-]+/g, ''),
   };
 }
 

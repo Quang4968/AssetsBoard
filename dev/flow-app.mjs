@@ -3,15 +3,17 @@
 //   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app, on Windows of Asset Board.exe> [--shots <folder>] [--keep] [--go-on]
 // Nobody sees it: its window stays hidden, it has a home folder and settings of its own, so no skill or note of a real person is
 // ever read, and whatever it would ask a person or put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, Gemini is
-// played here, and the sheet of whoever makes this app is dev/fake-drive.mjs.
+// played here, its program is dev/fake-agy.mjs, and the sheet of whoever makes this app is dev/fake-drive.mjs.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { answer } from './fake-agent.mjs';
 import { connect as connectClaude } from './fake-claude.mjs';
 import { fakeDrive } from './fake-drive.mjs';
+import { fakeGoogle, programFor } from './fake-google.mjs';
 import { COMMAND } from './hands.mjs';
 import { connect, launch, SLOW } from './look.mjs';
 import { encodePng } from './png.mjs';
@@ -20,7 +22,7 @@ import { begin, check, files, LOCK, packed, same, table } from './walk.mjs';
 if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app or .exe> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
 
 /** ms, three times what all of it takes on a busy machine. An app that hangs answers nothing any more, and nobody would hear that it failed. */
-const LIMIT = 90_000 * SLOW;
+const LIMIT = 240_000 * SLOW;
 setTimeout(() => { console.error(`✗ app: not at its end after ${LIMIT / 1000} s`); process.exit(1); }, LIMIT).unref();
 
 const NAME = 'Asset Board';
@@ -45,8 +47,17 @@ const drive = await fakeDrive();
 const told = () => drive.rows('Quyết định').map((row) => (row['Món'] ? `${row['Việc']}: ${row['Món']}` : row['Việc']));
 
 const KEY = 'AIzaSy-key-of-the-app-0123456789xyz7';
-/** Gemini. It knows one key, and adds something to the words of the person. */
+/** Where the program of Google lies that asks Gemini without a key. Its scenario is never written, so all goes well with it. */
+const google = fakeGoogle({ program: programFor(join(w.work, 'agy.json')) });
+const HOSTS = { registry: 'cdn.agentclientprotocol.com', 'antigravity-public': 'storage.googleapis.com' };
+/** Google. Gemini knows one key, and adds something to the words of the person. */
 const gemini = createServer(async (request, response) => {
+  const host = HOSTS[request.url.split('/')[1]];
+  if (host) {
+    const { status, headers, body: file } = await google.fetch(`https://${host}${request.url}`);
+    Readable.fromWeb(file).pipe(response.writeHead(status, Object.fromEntries(headers)));
+    return;
+  }
   let body = '';
   for await (const part of request) body += part;
   const say = (status, json) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
@@ -84,9 +95,10 @@ function standIn({ app, BrowserWindow, dialog, Menu, net, session, shell }, path
   shell.openPath = async (folder) => { note('opens', folder); return ''; };
   shell.openExternal = async (address) => { note('opens in the browser', new URL(address).host); };
   // The way of the browser to the web, only not to Google. Anywhere else but on this machine it does not lead at all.
+  const hosts = /^https:\/\/(?:generativelanguage\.googleapis\.com|storage\.googleapis\.com|cdn\.agentclientprotocol\.com)(?=\/)/;
   const { fetch } = net;
   net.fetch = async (address, more) => {
-    const to = String(address).replace('https://generativelanguage.googleapis.com', web);
+    const to = String(address).replace(hosts, web);
     if (new URL(to).hostname !== '127.0.0.1') { note('wants to go to', new URL(to).host); throw new Error('no way out of the walk'); }
     return fetch.call(net, to, more);
   };
@@ -109,7 +121,7 @@ async function start(...answers) {
   // With `=`: Electron on Windows ends at once when a plain word stands behind an address, for that may be an attack.
   const child = spawn(isWindows ? packed : join(packed, 'Contents/MacOS', NAME), ['--quiet', ...codex.flatMap((one) => ['--codex', one]), `--reports=${drive.address}`, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
     // A Mac looks for the home folder under one of the first two names, Node under the other. Windows calls it by the third.
-    { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home } });
+    { cwd: w.work, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home } });
   // A walk that breaks on its way leaves no app behind.
   process.once('exit', () => child.kill('SIGKILL'));
   const gone = new Promise((done) => { child.on('exit', (code, signal) => done(signal ?? code)); });
@@ -160,8 +172,8 @@ async function start(...answers) {
     }, path),
     /** Lets go of the main process. It does not end as long as somebody is on its line. */
     leave: () => main.close(),
-    /** The code it ended with. */
-    ended: () => Promise.race([gone, new Promise((done) => { setTimeout(done, 8000 * SLOW, 'none, it still runs'); })]),
+    /** The code it ended with. On a busy machine what Chromium has started beside it ends ten seconds after all of ours. */
+    ended: () => Promise.race([gone, new Promise((done) => { setTimeout(done, 40_000 * SLOW, 'none, it still runs'); })]),
   };
 }
 
@@ -174,7 +186,8 @@ async function open(...answers) {
   await page.until('document.readyState === "complete"');
 }
 /** What is in the log beside the ordinary lines: errors that nobody caught, for example. */
-const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !/^\S+ (serving |lock: |stopping$|stopped$|claude: connector |Không thấy thư mục )/.test(line));
+const ORDINARY = /^\S+ (serving |lock: |stopping$|stopped$|claude: connector |gemini: (fetched$|\S+, fetched here, is ready |\S+ has ended |\d+ conversation\(s\) removed$)|Không thấy thư mục )/;
+const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !ORDINARY.test(line));
 const quit = ({ app }) => app.quit();
 const closeWindow = ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close();
 /** Quits or closes the window, and the app ends as it should. */
@@ -240,6 +253,7 @@ await w.step('the very first start makes the folder "Asset Board" in the home fo
   await open();
   await shows(own);
   same(files(own), [], 'what is in the folder');
+  same(...[await app.inside(() => process.cwd()), home].map((path) => realpathSync.native(path)), 'the folder it works in, which nobody can replace meanwhile');
   await noted([], 'what the app asked');
 });
 
@@ -310,9 +324,9 @@ await w.step('undo, redo and "Chọn hết" of the menu are for the canvas, but 
   await w.becomes(field('value'), '', 'the text after undo');
 });
 
+const words = () => page.eval(`document.getElementById('prompt-text').value`);
+const pickLine = async (line) => { await page.press('Chọn AI viết', '.prompt'); await page.press(line, '.menu'); };
 await w.step('Gemini writes with a key and ChatGPT with a skill, and both lie in the folder of the app', async () => {
-  const words = () => page.eval(`document.getElementById('prompt-text').value`);
-  const pickLine = async (line) => { await page.press('Chọn AI viết', '.prompt'); await page.press(line, '.menu'); };
   await page.type('gấu bông đeo nơ');
   await pickLine('Gemini, chưa nối');
   await page.press('Dùng khoá', 'dialog');
@@ -358,14 +372,28 @@ await w.step('Claude writes in its own app: a large picture goes there as a smal
   await claude.ask('tools/list');
   await w.until(async () => (await call('GET', 'writers/claude/here')).state === 'ready', 'the connector on the line');
   await call('PUT', 'writers/claude', { way: 'here' });
-  const words = call('POST', `boards/${toys}/write`, { by: 'claude', wish: { kind: 'words', words: 'thêm nơ', pictures: [bear.id], together: false } });
+  const said = call('POST', `boards/${toys}/write`, { by: 'claude', wish: { kind: 'words', words: 'thêm nơ', pictures: [bear.id], together: false } });
   await noted([['opens in the browser', 'claude.ai']], 'what comes up');
   const { text, pictures } = await claude.call('read_request');
   same(pictures.map(({ mimeType, data: bytes }) => [mimeType, bytes.length < 140_000]), [['image/jpeg', true]], 'the picture that Claude gets');
   await claude.call('send_description', { request: /^Request (\w+)/.exec(text)[1], descriptions: [{ id: '1', text: 'gấu bông đeo nơ đỏ' }] });
-  same((await words).text, 'gấu bông đeo nơ đỏ', 'the words of Claude');
+  same((await said).text, 'gấu bông đeo nơ đỏ', 'the words of Claude');
   await claude.end();
   writeFileSync(place, before);
+});
+
+// What the stand-in fetches for Windows can only tell a version.
+if (!isWindows) await w.step('Gemini writes without a key: the app fetches its program the way a browser does, and starts it', async () => {
+  await page.type('thỏ bông');
+  await pickLine('Gemini, dùng khoá');
+  await pickLine('Cách nối Gemini…');
+  await page.press('Tải về từ Google', 'dialog');
+  await page.press('Dùng Gemini này', 'dialog');
+  await page.gone('dialog');
+  await page.press('Nhờ Gemini viết rõ hơn', '.prompt');
+  await w.becomes(words, 'thỏ bông, tròn và bóng', 'the words of Gemini');
+  await page.selectAll();
+  await page.key('Backspace');
 });
 
 await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and no line of the menu throws', async () => {

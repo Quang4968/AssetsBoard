@@ -39,7 +39,7 @@ export function createByHand({ state, saving, edits, api, pictures, now }: Parts
       try { await take(file); } catch (error) { bad.push(`${file.name}: ${sentence(error)}`); }
     }
     state.working('files', null);
-    if (bad.length) state.notify('error', `Chưa thêm được ${bad.length} trong ${files.length} ảnh. ${bad.slice(0, 3).join(' ')}`);
+    if (bad.length) state.notify('error', `Chưa thêm được ${bad.length} trong ${files.length} ảnh. ${bad.slice(0, 3).join(' ')}`, { isPrivate: true });
   }
 
   function putStyle(next: StyleSet): void {
@@ -83,7 +83,7 @@ export function createByHand({ state, saving, edits, api, pictures, now }: Parts
       return;
     }
     const there = edits.bring(itemId, variants, at ? inARow(variants, at) : {});
-    if (!there) state.notify('error', `Chưa thêm được ${listed(made.map(({ file }) => file), 'ảnh khác', 3)}: ${NO_PLACE}`);
+    if (!there) state.notify('error', `Chưa thêm được ${listed(made.map(({ file }) => file), 'ảnh khác', 3)}: ${NO_PLACE}`, { isPrivate: true });
     const { open } = state.get();
     const item = open?.items.find(({ id }) => id === itemId);
     // Whoever brings a picture back from another program easily takes it for the settled one.

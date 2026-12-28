@@ -31,7 +31,7 @@ act('what was chosen stands on top, then the project, then each program, and it 
   assert.deepEqual(await words(`${line('tidy')} .lore-words`), ['Ghi nhớ của project Người chơi nhìn món ở cỡ rất nhỏ, nên mỗi món cần một nét dễ nhận ra. Ghi nhớ của Claude · 340 ký tự']);
   const all = await text();
   assert.match(all, /Skill là bài hướng dẫn cho AI.*đi kèm mỗi lần bạn nhờ AI viết mô tả\. Không chọn mục nào cũng được/);
-  assert.match(all, /sẽ gửi tới Gemini\..*tên khách hàng.*không gửi mục chưa đánh dấu.*không thấy bạn chọn gì/);
+  assert.match(all, /sẽ gửi tới Gemini\..*tên khách hàng.*ghi thêm.*cũng đi theo.*không gửi mục chưa đánh dấu.*không thấy bạn chọn gì/);
   assert.match(all, /Đang kèm 1 mục, khoảng 1\.200 ký tự\./);
   assert.equal(await js('document.activeElement.getAttribute("aria-label")'), 'Tìm skill và ghi nhớ');
 });

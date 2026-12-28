@@ -50,14 +50,12 @@ FileErrorText "" "Không ghi được file này:$\r$\n$\r$\n$0$\r$\n$\r$\nPhần
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_PAGE_HEADER_TEXT "Gỡ ${NAME}"
-!define MUI_PAGE_HEADER_SUBTEXT "Chỉ gỡ chương trình. Board và ảnh của bạn không bị xoá."
+!define MUI_PAGE_HEADER_SUBTEXT "Chỉ gỡ chương trình. Board, ảnh và khoá API của bạn không bị xoá."
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "Board, ảnh và cài đặt của bạn vẫn nằm trên máy này. Cài lại ${NAME} lúc nào cũng làm tiếp được."
-!define MUI_UNCONFIRMPAGE_TEXT_LOCATION "Nằm ở:"
+!define MUI_UNCONFIRMPAGE_TEXT_LOCATION "Chương trình:"
 !insertmacro MUI_UNPAGE_CONFIRM
 !define MUI_PAGE_HEADER_TEXT "Đang gỡ ${NAME}"
 !define MUI_PAGE_HEADER_SUBTEXT "Chờ một chút."
-!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "Đã gỡ ${NAME}"
-!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "Board và ảnh của bạn vẫn còn trên máy."
 !define /redef MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Chưa gỡ được ${NAME}"
 !define /redef MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "Chưa có gì bị xoá, ${NAME} vẫn dùng được như trước."
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.Plain
@@ -239,6 +237,12 @@ Section "" MAIN
     Rename "$INSTDIR.old" "$INSTDIR"
     Abort
   ${EndIf}
+  ; A virus scanner likes to take away a program that nobody has signed. The old one, which it has let live, is still there.
+  ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+    Rename "$INSTDIR" "$INSTDIR.new"
+    Rename "$INSTDIR.old" "$INSTDIR"
+    Abort "Phần mềm diệt virus đã chặn ${EXE}. Hãy cho phép file này rồi cài lại."
+  ${EndIf}
   Call Clear
 
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}"
@@ -289,6 +293,8 @@ Function un.onInit
 FunctionEnd
 
 Section "Uninstall"
+  ; AutoCloseWindow counts for the installer only, and the button that would close this window at the end is taken away, see Plain.
+  SetAutoClose true
   Call un.MakeRoom
   Call un.Release
   Call un.Clear

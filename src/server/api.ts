@@ -7,6 +7,7 @@ import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
 import { BRING_LIMIT, type Lores } from './lore.ts';
 import type { Painting } from './painting.ts';
+import { nowhere } from './private.ts';
 import type { OpenProject, Reader } from './project.ts';
 import type { Reporting } from './reports.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
@@ -150,7 +151,9 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
     ['GET', 'boards/:/inbox/:', async (_, slug, file) => {
       const data = await disk.read(inInbox(slug, file), PICTURE_LIMIT);
       if (!data) throw noFile();
-      const type = isReason(file) ? 'text/plain; charset=utf-8' : pictureType(data);
+      // The page writes it into the request, and with that it goes into Git.
+      if (isReason(file)) return { type: 'text/plain; charset=utf-8', data: Buffer.from(nowhere(data.toString('utf8'))) };
+      const type = pictureType(data);
       if (!type) throw new Refusal(415, 'File này không phải ảnh PNG, JPEG hay WebP.');
       return { type, data };
     }],

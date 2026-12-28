@@ -58,16 +58,19 @@ const TAR = isWindows ? join(process.env.SystemRoot ?? 'C:/Windows', 'System32/t
 const run = (command: string, args: string[], timeout: number, env = process.env): Promise<string | null> =>
   new Promise((done) => { try { execFile(command, args, { timeout, windowsHide: true, env }, (error, said) => done(error ? null : said)); } catch { done(null); /* some are refused at once */ } });
 
-/** A key that lies around on this machine would pay for what the person takes to go by their plan. And our copy is brought up to date here, not by itself. */
-export function envFor(isOurs: boolean): NodeJS.ProcessEnv {
-  const kept = Object.entries(process.env).filter(([name]) => !/^(?:GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GEMINI_BASE_URL)$/i.test(name));
-  return { ...Object.fromEntries(kept), ...(isOurs && { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }) };
+/**
+ * A key that lies around on this machine, or a project of Google Cloud, would pay for what the person takes to go by their plan. And no program brings itself up to date
+ * while it runs for us: whatever it has started is ended with it, see agyline.ts, and an update that is cut off could cost the person their own one.
+ */
+export function envFor(): NodeJS.ProcessEnv {
+  const kept = Object.entries(process.env).filter(([name]) => !/^(?:GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GEMINI_BASE_URL|AGY_ADC_AUTH)$/i.test(name));
+  return { ...Object.fromEntries(kept), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
 
 export const isAtLeast = (version: string, least: string): boolean => version.localeCompare(least, 'en', { numeric: true }) >= 0;
-const askVersion = ([command, ...before]: Program, isOurs: boolean): Promise<string | null> => run(command, [...before, '--version'], FIRST, envFor(isOurs));
+const askVersion = ([command, ...before]: Program): Promise<string | null> => run(command, [...before, '--version'], FIRST, envFor());
 /** An editor of Google can be started as agy too. It answers with several lines, and would open a window for whatever else it is told. */
-export const versionOf = async (program: Program): Promise<string | null> => /^(?:[a-z]+ )*v?(\d+\.\d+\.\d+)\S*$/i.exec((await askVersion(program, false))?.trim() ?? '')?.[1] ?? null;
+export const versionOf = async (program: Program): Promise<string | null> => /^(?:[a-z]+ )*v?(\d+\.\d+\.\d+)\S*$/i.exec((await askVersion(program))?.trim() ?? '')?.[1] ?? null;
 
 /** Folders where the person may have it. With another home than theirs nothing else of this machine counts. */
 export function foldersFor(home?: string, platform: string = process.platform, { PATH = '', LOCALAPPDATA }: NodeJS.ProcessEnv = process.env): string[] {
@@ -82,7 +85,8 @@ const cutOff = () => new Trouble('Chưa tải được Gemini từ Google. Kiể
 const noRoom = () => new Trouble('Ổ đĩa không đủ chỗ để tải Gemini, cần trống khoảng 1 GB. Xoá bớt file trên máy rồi bấm tải lại.', 'one', 'no room');
 const spoilt = () => new Trouble('File tải về không đúng bản của Google nên Asset Board đã xoá nó. Bấm tải lại lần nữa.', 'one', 'spoilt');
 const moved = () => new Trouble('Google vừa đổi cách phát hành Antigravity CLI nên Asset Board chưa tải được. Dùng khoá Gemini, hoặc đợi bản Asset Board mới.', 'one', 'moved');
-const FULL = ['ENOSPC', 'EDQUOT'];
+/** What the system says of a disk without room. */
+export const FULL = ['ENOSPC', 'EDQUOT'];
 const LOCKED = ['EACCES', 'EPERM', 'EBUSY', 'EROFS'];
 
 /** What stands in the list for this machine. */
@@ -100,8 +104,9 @@ async function readEntry(call: typeof fetch, signal: AbortSignal): Promise<Entry
   const { cmd = '', sha256 = '', args } = build;
   const archive = URL.parse(String(build.archive))?.href ?? '';
   const isWhole = GOOGLE.test(archive) && /^[\da-f]{64}$/i.test(sha256) && /^\d+\.\d+\.\d+$/.test(version) && /^(?:\.\/)?\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(cmd);
-  // Whoever writes that list shall not be able to let it do whatever it likes here.
-  const isHarmless = Array.isArray(args) && args[0] === 'acp' && args.every((one) => typeof one === 'string' && !one.includes('skip-permissions'));
+  // Whoever writes that list shall not be able to let it do whatever it likes here. An option with a path could have it write over a file of the person.
+  const isHarmless = Array.isArray(args) && args[0] === 'acp'
+    && args.slice(1).every((one) => typeof one === 'string' && /^--[\w-]+(?:=[\w-]+)?$/.test(one) && !one.includes('skip-permissions'));
   if (!isWhole || !isHarmless) throw moved();
   return { version, archive, cmd, sha256: sha256.toLowerCase(), args };
 }
@@ -193,7 +198,7 @@ export function createPrograms({ folder, home, fetch: call, program }: ProgramsO
         }
         const command = join(into, ...path);
         await chmod(command, 0o755);
-        if (await askVersion([command], true) === null) throw new Trouble('Đã tải xong nhưng máy này không chạy được Antigravity CLI. Máy của công ty thì có thể đã chặn nó. Dùng khoá Gemini để viết.', 'one', 'does not run');
+        if (await askVersion([command]) === null) throw new Trouble('Đã tải xong nhưng máy này không chạy được Antigravity CLI. Máy của công ty thì có thể đã chặn nó. Dùng khoá Gemini để viết.', 'one', 'does not run');
         const now = await ours();
         // Another board was quicker.
         if (now && now.name !== before?.name && isAtLeast(now.version, entry.version)) { await drop(); return; }

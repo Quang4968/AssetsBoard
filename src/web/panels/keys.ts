@@ -12,14 +12,14 @@ const ABOUT: Record<Keyed, About> = {
   gemini: {
     name: 'Gemini', maker: 'Google', site: 'Google AI Studio', page: 'aistudio.google.com/apikey',
     steps: ['Đăng nhập bằng tài khoản Google. Lần đầu thì đọc rồi đồng ý điều khoản của họ.', 'Chép khoá đang có, hoặc bấm “Create API key” rồi chép khoá mới. Khoá mới có thể cần một phút mới dùng được.'],
-    costs: 'Khoá miễn phí thì không mất tiền, có giới hạn số lần mỗi ngày.',
+    costs: 'Khoá miễn phí thì không mất tiền, có giới hạn số lần mỗi ngày. Khoá trả tiền thì Google tính tiền từng lần viết.',
     sent: `${SENT} được gửi tới Google. Với khoá miễn phí, Google dùng chúng để cải thiện sản phẩm và có thể có người đọc, nên đừng gửi điều cần giữ kín. Khoá trả tiền thì không bị dùng như vậy.`,
   },
   claude: {
     name: 'Claude', maker: 'Anthropic', site: 'Claude Console', page: 'platform.claude.com/keys/api-keys',
     steps: ['Đăng nhập hoặc tạo tài khoản. Chưa có tiền trong đó thì vào “Billing”, bấm “Buy credits”.',
       'Bấm “Create key”. Ở “Scope” chọn một workspace, đừng chọn “Organization”. Chép khoá ngay, vì trang chỉ hiện nó một lần.'],
-    costs: 'Mỗi lần viết khoảng 400 đến 3.200 đồng tuỳ số skill dùng kèm, tả nhiều món một lúc thì tốn hơn. Tiền trừ ở Claude Console, gói Claude Pro hay Max không gồm khoản này.',
+    costs: 'Mỗi lần viết khoảng 400 đến 3.200 đồng tuỳ số skill dùng kèm, tả nhiều món một lúc thì tốn hơn. Tiền trừ ở Claude Console, gói Claude Pro không gồm khoản này. Gói Max, Ultra và Team có sẵn một khoản mỗi tháng, nhận ở mục Billing trên claude.ai.',
     sent: `${SENT} được gửi tới Anthropic, hãng làm ra Claude. Họ mặc định không dùng chúng để huấn luyện AI.`,
   },
 };

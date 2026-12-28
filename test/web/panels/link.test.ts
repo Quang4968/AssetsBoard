@@ -1,5 +1,6 @@
 /** The window that connects Gemini and Claude, in a real browser: one step at a time, without a key first, and what goes to whom before anybody agrees to it. */
 import assert from 'node:assert/strict';
+import { click } from '../page.ts';
 import { act, js, open, page, press, see, words } from './page.ts';
 
 type Id = 'gemini' | 'claude';
@@ -33,8 +34,8 @@ const be = async (id: Id, patch: object) => { await turn(id, patch); await js(`a
 
 act('each state asks for one thing, without a key first, and what is done about it is up to the server', async () => {
   const states: [Id, string, says: RegExp, button: string | null, does?: string][] = [
-    ['gemini', 'missing', /^Cần tải Gemini.*110 MB trên Mac, 330 MB trên Windows.*không phải gõ lệnh/, 'Tải về từ Google', 'get'], ['gemini', 'getting', /^Đang tải Gemini.*vẫn tiếp tục.*45%/, null], ['gemini', 'old', /đã cũ/, 'Tải bản mới', 'get'],
-    ['gemini', 'out', /^Gemini chưa đăng nhập/, 'Đăng nhập Google', 'signIn'], ['gemini', 'signing', /^Đang chờ bạn đăng nhập/, 'Mở lại trang đăng nhập', 'signIn'], ['gemini', 'offline', /^Chưa nối được với Google/, null],
+    ['gemini', 'missing', /^Cần tải Gemini.*110 MB trên Mac, 330 MB trên Windows.*không phải gõ lệnh/, 'Tải về từ Google', 'get'], ['gemini', 'getting', /^Đang tải Gemini.*vẫn tiếp tục.*45%/, null], ['gemini', 'old', /^Cần tải bản Gemini mới.*đã cũ hoặc không chạy được/, 'Tải bản mới', 'get'],
+    ['gemini', 'out', /^Gemini chưa đăng nhập/, 'Đăng nhập Google', 'signIn'], ['gemini', 'signing', /^Đang chờ bạn đăng nhập/, 'Mở lại trang đăng nhập', 'signIn'], ['gemini', 'offline', /^Chưa nối được với Google/, 'Thử lại'],
     ['gemini', 'spent', /^Gemini đã hết lượt Có lại lúc 23\/12 15:04\..*dùng khoá.*AI khác/, null],
     ['claude', 'missing', /^Cần app Claude.*gói miễn phí cũng được/, 'Tải app Claude', 'get'], ['claude', 'apart', /chưa nối với Asset Board.*Bấm “Install” ở đó, rồi bấm “Install” lần nữa.*Khung đỏ/, 'Thêm vào app Claude', 'join'],
     ['claude', 'old', /^Phần nối trong app Claude đã cũ.*“Update”/, 'Cập nhật phần nối', 'join'], ['claude', 'asleep', /^App Claude đang đóng/, 'Mở app Claude', 'open'],
@@ -52,7 +53,7 @@ act('each state asks for one thing, without a key first, and what is done about 
       if (!button) continue;
       await js('disk.log.length = 0');
       await press(button, 'dialog.linking');
-      assert.deepEqual(await steps(), [`stepTo ${id} ${does}`]);
+      assert.deepEqual(await steps(), does ? [`stepTo ${id} ${does}`] : []);
     }
     assert.deepEqual(await writer(id), [null, null, null], 'nothing is decided yet');
   }
@@ -71,7 +72,7 @@ act('from nothing to a Gemini that writes, one press after the other, and nobody
   await shows('Đang chờ bạn đăng nhập');
   await be('gemini', { state: 'ready' });
   assert.equal(await step(), 'Gemini đã sẵn sàng');
-  assert.match(await text(), /gói miễn phí cũng được.*Mô tả, tên món, ảnh, skill và ghi nhớ bạn chọn dùng kèm được gửi tới Google\. Với tài khoản cá nhân, Google có thể dùng chúng để cải thiện sản phẩm và có thể có người đọc, trừ khi bạn đã tắt.*Điều cần giữ kín thì đừng gửi.*bị Google chặn Antigravity/);
+  assert.match(await text(), /gói miễn phí cũng được.*Mô tả, tên board và món, .*skill và ghi nhớ bạn chọn dùng kèm được gửi tới Google\. Với tài khoản cá nhân, Google có thể dùng chúng để cải thiện sản phẩm và có thể có người đọc, trừ khi bạn đã tắt.*Điều cần giữ kín thì đừng gửi.*bị Google chặn Antigravity/);
   assert.deepEqual(await writer('gemini'), [null, null, null]);
   await press('Dùng Gemini này', 'dialog.linking');
   assert.equal(await js('await linking'), true);
@@ -97,6 +98,13 @@ act('why somebody may rather not use Gemini this way is told before anything is 
   assert.deepEqual(await facts(), []);
 });
 
+act('what costs money all the same is told before anybody agrees: credits that the person has switched on elsewhere', async () => {
+  for (const [id, where] of [['gemini', 'AI credits trong Antigravity'], ['claude', 'usage credits trong Claude']] as const) {
+    await begin(id, `keys=&${id}=ready`);
+    assert.ok((await text()).includes(`Nếu bạn đã bật ${where} thì hết lượt là trừ vào credits.`), id);
+  }
+});
+
 act('while the Claude app asks whether it wants the connector the window waits, and finds out by itself', async () => {
   await begin('claude', 'keys=&claude=apart');
   await js(`disk.step = (id, step, now) => now`);
@@ -115,6 +123,17 @@ act('while the Claude app asks whether it wants the connector the window waits, 
   assert.deepEqual(await writer('claude'), ['here', null, 'claude']);
 });
 
+act('while the Claude app is opened the window says what else it may want', async () => {
+  await begin('claude', 'keys=&claude=asleep');
+  await js(`disk.step = (id, step, now) => now`);
+  assert.doesNotMatch(await text(), /đăng nhập/);
+  await press('Mở app Claude', 'dialog.linking');
+  await see(`document.querySelector('dialog.linking .spin').checkVisibility()`, 'something is going on');
+  assert.match(await text(), /Chờ app Claude mở xong\. Claude đòi đăng nhập thì đăng nhập\./);
+  await turn('claude', { state: 'ready' });
+  await shows('Claude đã sẵn sàng');
+});
+
 act('whoever comes back to the window sees at once how it stands, also where nothing was to be expected', async () => {
   await begin('gemini', 'keys=&gemini=out');
   const before = await looks('gemini');
@@ -123,6 +142,73 @@ act('whoever comes back to the window sees at once how it stands, also where not
   assert.deepEqual([await looks('gemini'), await step()], [before, 'Gemini chưa đăng nhập'], 'nothing happens there by itself');
   await comeBack('gemini');
   await shows('Gemini đã sẵn sàng');
+});
+
+act('the program of Google is started for a look by nobody but the person, never by the clock: they press, come back, or have a network again', async () => {
+  await begin('gemini', 'keys=&gemini=offline');
+  // The first click of all brings the person to the page, and that alone is a look.
+  await click('dialog.linking .title');
+  const before = await looks('gemini');
+  await wait(2600);
+  assert.equal(await looks('gemini'), before);
+  await press('Thử lại', 'dialog.linking');
+  await see(`${looksAt('gemini')} === ${before + 1} && !document.querySelector('dialog.linking .spin').checkVisibility()`, 'one look, and its end');
+  // The browser tells only once that there is a network again, and that may be right behind a look that has begun without it, or in the middle of one.
+  await js(`dispatchEvent(new Event('online'))`);
+  await see(`${looksAt('gemini')} === ${before + 2}`, 'one more');
+  await js(`disk.before = (call) => (call.startsWith('local') ? new Promise((done) => { window.answer = done; }) : undefined)`);
+  await press('Thử lại', 'dialog.linking');
+  await see('window.answer', 'a look that takes a while');
+  await js(`dispatchEvent(new Event('online')); disk.before = () => undefined; answer()`);
+  await see(`${looksAt('gemini')} === ${before + 4}`, 'the one after it');
+  await turn('gemini', { state: 'ready' });
+  await press('Thử lại', 'dialog.linking');
+  await shows('Gemini đã sẵn sàng');
+});
+
+act('however long the window stays open, whatever Gemini waits for there, nobody starts it by the clock for a look', async () => {
+  await begin('gemini', 'keys=');
+  for (const state of ['missing', 'old', 'out', 'spent', 'ready', 'offline']) {
+    await be('gemini', { state });
+    const before = await looks('gemini');
+    await js(`{ const now = performance.now.bind(performance); performance.now = () => now() + 700_000; }`);
+    await wait(700);
+    assert.equal(await looks('gemini'), before, state);
+  }
+});
+
+act('why Gemini cannot write and what there is to do about it come together', async () => {
+  await open('keys=&gemini=ready');
+  await js(`store.lookAtLocal('gemini')`);
+  // The server tells the reason in place of the state, once.
+  await js(`{ const { ApiError } = await import('/web/app/api.js'); let isTold = false;
+    disk.before = (call) => { if (call !== 'local gemini' || isTold) return; isTold = true; disk.locals.gemini = { ...disk.locals.gemini, state: 'out' }; throw new ApiError(424, 'Tài khoản Google này chưa dùng được Antigravity.'); }; }`);
+  await link('gemini');
+  await shows('Gemini chưa đăng nhập');
+  assert.match(await text(), /Tài khoản Google này chưa dùng được Antigravity/);
+  assert.ok((await buttons()).includes('Đăng nhập Google'));
+});
+
+act('what else keeps Gemini from beginning stands there alone, nobody is sent to their network for it, and it goes with the next try', async () => {
+  await open('keys=&gemini=offline');
+  await js(`{ const { ApiError } = await import('/web/app/api.js'); let isTold = false;
+    disk.before = (call) => { if (call !== 'local gemini' || isTold) return; isTold = true; throw new ApiError(502, 'Ổ đĩa đã đầy nên Gemini chưa viết được. Xoá bớt file trên máy rồi thử lại.'); }; }`);
+  await link('gemini');
+  await see(`document.querySelector('dialog.linking .bad-text').checkVisibility() && !document.querySelector('dialog.linking .spin').checkVisibility()`, 'the reason');
+  assert.match(await text(), /Ổ đĩa đã đầy/);
+  assert.doesNotMatch(await text(), /Chưa nối được|mạng/);
+  // While it is tried once more the reason stays, and nobody has to wait for that.
+  await js(`disk.before = (call) => (call.startsWith('local') ? new Promise((done) => { window.answer = done; }) : undefined)`);
+  await wait(600);
+  await press('Thử lại', 'dialog.linking');
+  await see(`document.querySelector('dialog.linking .spin').checkVisibility()`, 'something is going on');
+  assert.match(await text(), /Ổ đĩa đã đầy/);
+  await press('Dùng khoá', 'dialog.linking');
+  await see(`document.querySelector('dialog.key')?.open`, 'the window for a key');
+  await js('answer()');
+  await page.key('Escape');
+  await see(`!document.querySelector('dialog.linking .bad-text').checkVisibility()`, 'the end of that');
+  assert.match(await text(), /Chưa nối được với Google Kiểm tra mạng và VPN rồi thử lại\./);
 });
 
 act('looking again and again draws nothing anew as long as nothing is another now, and ends with the window', async () => {
@@ -248,6 +334,16 @@ act('whoever has a key keeps it until they press the last button, and finds it a
   await press('Dùng khoá này', 'dialog.key');
   assert.equal(await js('await linking'), true);
   assert.deepEqual([await writer('gemini'), await isOpen()], [['key', 'gKz7', 'gemini'], false]);
+});
+
+act('whoever writes with a key is told of a step only where there is one, and that the key goes on when nothing is left of the plan', async () => {
+  await begin('gemini', 'keys=gemini');
+  for (const [state, hasStep] of [['missing', true], ['signing', true], ['ready', true], ['looking', false], ['getting', false], ['offline', false], ['spent', false]] as const) {
+    await be('gemini', { state, back: state === 'spent' ? '2026-12-23T15:04:00' : null });
+    assert.match(await text(), /Đang dùng khoá có đuôi gKz7\./);
+    assert.equal(/Làm bước dưới đây thì không cần khoá nữa/.test(await text()), hasStep, state);
+  }
+  assert.match(await text(), /Gemini trên máy này đã hết lượt Có lại lúc 23\/12 15:04\. Bạn đang dùng khoá nên vẫn nhờ viết được\. Khoá đang dùng/);
 });
 
 act('a key that is forgotten leads back to the way without one', async () => {

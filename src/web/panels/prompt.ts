@@ -51,7 +51,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
   /** The sentence of a picture that was brought back. Put away as it came, it has had its day: the next picture gets no words nobody typed for it. */
   let brought: string | null = null;
 
-  const text = promptText(store, (adds) => { writing.forget(); asked.touch(); if (text.isEmpty()) about = []; draw(adds); }, () => asked.needsSentence());
+  const text = promptText(store, (adds) => { writing.forget(text.words()); asked.touch(); if (text.isEmpty()) about = []; draw(adds); }, () => asked.needsSentence());
   const { field, isBatch } = text;
   const put = (words: string, stood: string | null = null, part: Outline = null) => { writing.stop(); writing.forget(words); asked.begin(); text.put(words, stood); brought = null; versions = 1; about = []; area = part; };
   const putAside = () => { if ((!text.isEmpty() || area) && text.words() !== brought && !asked.isSent() && !isBatch()) aside = [text.words(), area]; };
@@ -125,7 +125,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
     const lacks = unfilled(text.words(), ask.values).length > 0;
     foot.update(state, ask, store.planRequest(ask), { asked: says, lacks, busy: asked.isUnderWay(), sent: asked.isSent(), first: asked.isSent() ? null : writing.first(), waits: writing.isBusy() });
     helper.el.hidden = !project.writes;
-    if (project.writes) helper.update(state, batch ? table.ticked().length : null, text.isEmpty());
+    if (project.writes) helper.update(state, { items: batch ? table.ticked().length : null, isEmpty: text.isEmpty(), sees: found.length > 0 });
     // The line or button that had the keyboard is gone.
     if (held && !(el.contains(document.activeElement) && document.activeElement!.checkVisibility())) input.focus({ preventScroll: true });
     mentions.follow(isWritten);
@@ -134,7 +134,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
   function unfold(types = true): void {
     desk.crop.leave();
     isOpen = true;
-    if (store.get().project?.writes) writing.look();
+    writing.look();
     draw();
     if (types) field.input.focus();
     if (!store.get().view.chosen.length || isBatch()) return;

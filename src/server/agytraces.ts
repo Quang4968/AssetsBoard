@@ -30,8 +30,8 @@ const MOST = 100;
  * Whether it has done so. Another small job of that program starts the helpers that the person has set up for it, for nothing, and leaves them behind, see
  * https://github.com/google-antigravity/antigravity-cli/issues/2404. This one may do that too, so what it leaves is ended.
  */
-const clean = ({ program: [command, ...before], isOurs }: Agy, ids: string[]): Promise<boolean> => new Promise((done) => {
-  const child = spawn(command, [...before, 'conversations', 'clean', '--yes', ...ids], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32', timeout: PATIENCE, env: envFor(isOurs) });
+const clean = ({ program: [command, ...before] }: Agy, ids: string[]): Promise<boolean> => new Promise((done) => {
+  const child = spawn(command, [...before, 'conversations', 'clean', '--yes', ...ids], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32', timeout: PATIENCE, env: envFor() });
   child.on('error', () => done(false)).on('exit', (code) => { endByForce(child); done(code === 0); });
 });
 

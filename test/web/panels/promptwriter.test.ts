@@ -1,6 +1,6 @@
 /** An AI that writes the words, right in the open box: what the person sees of it, what stays theirs, and that nothing is written or sent twice. */
 import assert from 'node:assert/strict';
-import { act, ASKED, asked, begin, choose, goTo, into, isOpen, isWriting, js, last, page, press, requests, see, text, values, words } from './promptpage.ts';
+import { act, ASKED, asked, begin, choose, goTo, into, isOpen, isWriting, js, last, page, press, requests, see, text, undo, values, words } from './promptpage.ts';
 
 const ROW = '.prompt-writer';
 const KEYS = 'keys=gemini';
@@ -58,6 +58,18 @@ act('one press and better words stand in the field; the own ones are a press awa
   assert.deepEqual([await says(), await words(`${ROW} .prompt-ask`)], [[], ['Nhờ Gemini viết rõ hơn']]);
 }, KEYS);
 
+act('when a change to the words of the AI is taken back the own ones are a press away again', async () => {
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  await page.type(', cười');
+  assert.deepEqual(await says(), []);
+  await undo();
+  assert.deepEqual([await text(), await says()], [`${MINE}, tròn và bóng`, ['Gemini đã viết theo bộ TidySort.']]);
+  await press('Lấy lại câu của tôi');
+  assert.equal(await text(), MINE);
+}, KEYS);
+
 act('it says whose style the words follow, and beforehand when there is none to follow', async () => {
   const NONE = 'Chưa chọn phong cách nên Gemini chưa biết game trông thế nào.';
   const [ONE, OTHER] = ['mem-abcd', 'phang-abcd'];
@@ -77,6 +89,42 @@ act('it says whose style the words follow, and beforehand when there is none to 
   await js(`store.editStyle('${OTHER}', { rules: ' ' })`);
   await page.type('!');
   assert.deepEqual(await says(), ['Bộ Phẳng chưa có quy tắc hay ảnh mẫu nên Gemini chưa biết game trông thế nào.']);
+
+  await choose('v1x0');
+  await page.key('Escape');
+  await begin();
+  await page.type('đổi nơ');
+  assert.deepEqual(await says(), [], 'the picture that is chosen shows it');
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  assert.deepEqual(await says(), ['Gemini đã viết lại.']);
+}, KEYS);
+
+act('words that were written while the style was still empty are not said to follow it once it is filled in', async () => {
+  await js(`store.setBoard({ styleId: 'phang-abcd' }); store.editStyle('phang-abcd', { name: 'Phẳng', rules: '' })`);
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  await js(`store.editStyle('phang-abcd', { rules: 'flat' })`);
+  assert.deepEqual(await says(), ['Gemini đã viết lại, chưa theo bộ phong cách nào.']);
+  await press('Nhờ Gemini viết bản khác');
+  await see(`document.querySelector('${ROW}').innerText.includes('Gemini đã viết theo bộ Phẳng.')`, 'words that follow it');
+}, KEYS);
+
+act('a style that was chosen and cannot be found is not taken for none', async () => {
+  await js(`disk.styles.delete('mem-abcd'); disk.emit({ type: 'changed', slug: '' })`);
+  await see(`store.get().project.styles.length === 1`, 'the style is gone');
+  await typeNew();
+  assert.deepEqual([await says(), (await last())[0]], [['Không tìm thấy bộ phong cách nên Gemini chưa biết game trông thế nào.'], 'Không tìm thấy bộ phong cách của board này. Chọn lại bộ phong cách rồi tạo ảnh.']);
+}, KEYS);
+
+act('beside the reason why nothing was written stands nothing else that could pass for it', async () => {
+  await js(`store.setBoard({ styleId: null })`);
+  await typeNew();
+  await fails('Gemini không viết được. Thử lại lần nữa.');
+  await press('Nhờ Gemini viết rõ hơn');
+  await see(`document.querySelector('${ROW} [role=alert]').textContent`, 'the reason');
+  assert.deepEqual(await says(), ['Gemini không viết được. Thử lại lần nữa.']);
 }, KEYS);
 
 act('asked once more it begins with what the person has said, not with what became of it', async () => {
@@ -255,6 +303,19 @@ act('while Claude writes in its own app the row says what to do there, then that
   assert.equal(await looks(), last, 'nobody looks into it any more');
 }, HERE);
 
+act('as long as the Claude app is not open nobody is told to send a sentence that does not stand there', async () => {
+  await typeNew();
+  await slow();
+  await press('Nhờ Claude viết rõ hơn');
+  await atIt();
+  await row('Vào app Claude, thấy câu gõ sẵn ở đó thì bấm gửi.');
+  assert.deepEqual([await halt(), await js(`document.querySelector('${ROW} p').classList.contains('muted')`)], [['Mở lại Claude', 'Dừng'], false], 'there is something to do for the person');
+  await js(`disk.locals.claude = { ...disk.locals.claude, state: 'ready' }`);
+  await row('Bấm gửi câu có sẵn trong app Claude.');
+  await js(`disk.locals.claude = { ...disk.locals.claude, state: 'asleep' }`);
+  await row('Vào app Claude, thấy câu gõ sẵn ở đó thì bấm gửi.');
+}, `${HERE}&claude=asleep`);
+
 act('what Claude did with the question before is not taken for the next one, and Stop ends it', async () => {
   await typeNew();
   await reads();
@@ -319,6 +380,26 @@ act('nothing typed is nothing to write; who can write is asked once, and a failu
   await page.click('[aria-label="Chọn hết"]');
   assert.deepEqual([await isOff(), await words(`${ROW} .prompt-ask`)], [true, ['Nhờ Gemini tả món']]);
 }, KEYS);
+
+act('what was connected or chosen in another window is known here when the person comes back, and nobody looks while they are at it themselves', async () => {
+  const elsewhere = (way: string | null, ...on: string[]) => js(`disk.writers = disk.writers.map((one) => (one.id === 'claude' ? { ...one, way: ${JSON.stringify(way)}, key: ${way && "'xyz7'"} } : one));
+    disk.lore = disk.lore.map((one) => ({ ...one, isOn: ${JSON.stringify(on)}.includes(one.id) }))`);
+  const back = () => js(`dispatchEvent(new Event('focus'))`);
+  const says = (button: string, lent: string) => see(`[...document.querySelectorAll('.prompt-ask, .prompt-lent')].map((one) => one.innerText.trim()).join() === '${button},${lent}'`, `${button}, ${lent}`);
+  await typeNew();
+  await says('Nhờ Gemini viết rõ hơn', 'Kèm 1 skill');
+  await elsewhere('key', 've-do-choi', 'mau', 'tidy');
+  await back();
+  await says('Nhờ Claude viết rõ hơn', 'Kèm 2 skill, ghi nhớ');
+  await page.key('Escape');
+  await elsewhere(null);
+  await back();
+  await begin();
+  await says('Nhờ Gemini viết rõ hơn', 'Thêm skill, ghi nhớ');
+  await js(`desk.root.append(document.createElement('dialog')); desk.root.lastElementChild.showModal(); disk.log.length = 0`);
+  await back();
+  assert.deepEqual(await js('disk.log'), []);
+}, 'keys=');
 
 act('the ticked items of a long list are described part by part, as one step that one press takes back', async () => {
   const before = await notes();
@@ -556,7 +637,7 @@ act('ChatGPT writes only for whoever agrees to the account, and has not to be as
   await press('Nhờ ChatGPT viết rõ hơn');
   await see(`document.querySelector('dialog.connect')?.open`, 'the window');
   assert.deepEqual(await words('dialog.connect button:not(.icon-btn)'), ['Viết bằng tài khoản này']);
-  assert.match((await words('dialog.connect'))[0]!, /ảnh đang chọn, skill và ghi nhớ dùng kèm được gửi tới ChatGPT/);
+  assert.match((await words('dialog.connect'))[0]!, /tên board và món, .*skill và ghi nhớ bạn chọn dùng kèm được gửi tới ChatGPT/);
   await page.key('Escape');
   await see(`!document.querySelector('dialog.connect')`, 'it is put away');
   assert.deepEqual([await wishes(), await says(), await text(), await js('store.get().notices.length')], [[], [], MINE, 0]);

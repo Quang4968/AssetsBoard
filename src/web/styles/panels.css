@@ -128,13 +128,14 @@
   animation: panels-spin 1s linear infinite; }
 @keyframes panels-spin { to { transform: rotate(1turn); } }
 
-/* Windows */
+/* Windows. A long one scrolls below its head, and not as a whole: a press on its own scroll bar would count as one beside it, and put it away. */
 .connect { width: 460px; }
+.connect[open] { display: flex; flex-direction: column; overflow: hidden; }
 .connect .card-head { padding: 14px 14px 6px 18px; }
 .connect .title { font-size: 15px; outline: none; }
 .connect-ways .btn:disabled { opacity: 1; }
 .connect-title { display: flex; align-items: center; gap: 9px; }
-.connect-body { display: grid; gap: 14px; padding: 2px 18px 18px; user-select: text; }
+.connect-body { display: grid; gap: 14px; min-height: 0; padding: 2px 18px 18px; overflow: auto; user-select: text; }
 .connect-ways { display: flex; flex-wrap: wrap; gap: 8px; }
 .reports-what { display: grid; gap: 8px; margin: 0; }
 .reports-what dt { font-weight: 600; }

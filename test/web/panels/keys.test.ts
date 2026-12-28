@@ -23,10 +23,10 @@ act('before they give a key, people read what it costs, who reads along and wher
   await open('keys=');
   await ask('gemini');
   assert.equal(await title(), 'Thêm khoá Gemini');
-  assert.match(await text(), /không mất tiền.*Với khoá miễn phí, Google dùng chúng để cải thiện sản phẩm và có thể có người đọc.*Chỉ trên máy này.*không lên Git/);
+  assert.match(await text(), /không mất tiền.*Khoá trả tiền thì Google tính tiền.*Với khoá miễn phí, Google dùng chúng để cải thiện sản phẩm và có thể có người đọc.*Chỉ trên máy này.*không lên Git/);
   await page.key('Escape');
   await ask('claude');
-  assert.match(await text(), /Mỗi lần viết khoảng 400 đến 3\.200 đồng.*gói Claude Pro hay Max không gồm khoản này.*gửi tới Anthropic/);
+  assert.match(await text(), /Mỗi lần viết khoảng 400 đến 3\.200 đồng.*gói Claude Pro không gồm khoản này\. Gói Max, Ultra và Team có sẵn một khoản mỗi tháng, nhận ở mục Billing trên claude\.ai.*gửi tới Anthropic/);
 });
 
 act('a button opens the page of the maker, the address stands there to be typed, and the field waits for the key', async () => {
@@ -183,6 +183,20 @@ act('in a small window everything can be reached', async () => {
   await press('Thử và lưu khoá', 'dialog.key');
   await see(`document.querySelector('dialog.key .bad-text').checkVisibility()`, 'the button was reached');
   assert.equal(await js(`{ const { scrollWidth, clientWidth } = document.querySelector('dialog.key'); scrollWidth - clientWidth }`), 0);
+});
+
+act('where scroll bars take room, as on Windows, a press on the one of a low window scrolls it, and the key that was just put in stays', async () => {
+  await open('keys=', 1280, 540);
+  await js(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.connect, .connect * { scrollbar-width: auto; scrollbar-color: auto; } .connect::-webkit-scrollbar, .connect ::-webkit-scrollbar { width: 14px; }' }))`);
+  await ask('claude');
+  await give(KEY);
+  const scrolls = `[...document.querySelectorAll('dialog.key, dialog.key *')].find((one) => one.scrollHeight > one.clientHeight && getComputedStyle(one).overflowY === 'auto')`;
+  await js(`${scrolls}.scrollTop = 0`);
+  await page.click(...await js<[number, number]>(`{ const { right, bottom } = ${scrolls}.getBoundingClientRect(); [right - 6, bottom - 30] }`));
+  assert.equal(await isOpen(), true);
+  await see(`${scrolls}.scrollTop > 0`, 'what was below');
+  assert.equal(await typed(), KEY);
+  assert.equal(await js(`document.querySelector('dialog.key .icon-btn').checkVisibility() && document.querySelector('dialog.key .icon-btn').getBoundingClientRect().top > 0`), true, 'the cross stays where it was');
 });
 
 act('the window of the shortcuts tells of the AIs that write only where they do', async () => {

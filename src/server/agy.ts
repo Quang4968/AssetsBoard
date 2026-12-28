@@ -33,44 +33,50 @@ export interface AgyOptions {
   /**
    * ms. After `idle` without anything to do the program ends, and after `settle` more its conversations are removed once the oldest one is as old as `kept`. `signing` is the
    * time to sign in, and an answer that is not there after `late` is not waited for. Whoever looks waits no longer than `soon`. Where something is missing the next look that
-   * comes after `fresh` looks anew, and after `calm` where there is no line to Google: pages look again and again then.
+   * comes after `fresh` looks anew.
    */
   times?: Partial<typeof USUAL>;
 }
 
 const USUAL = {
-  idle: 120_000, settle: 2000, signing: 300_000, late: 90_000, soon: 25_000, fresh: 3000, calm: 15_000,
+  idle: 120_000, settle: 2000, signing: 300_000, late: 90_000, soon: 25_000, fresh: 1000,
   // Windows cannot end what may be left behind by that, see agytraces.ts. So there it is done once a day at most.
   kept: process.platform === 'win32' ? 86_400_000 : 0,
 };
-/** ms. So long it is taken for granted that it can still be asked, and no look starts it for that. A question finds out soon enough when it cannot. */
+/** ms. So long it is taken for granted that it can still be asked, or that nothing is left of the plan. A question finds out soon enough when it is otherwise. */
 const KNOWN = 600_000;
 /** ms that it has to come to its end, and when this program ends as well. */
 const [FORCE, LAST] = [3000, 800];
 const LOOKING: Local = { state: 'looking', done: null, back: null, asked: null };
 
-/** One that runs. `session`: waits for its question. `spoilt`: models that were not there when they were asked. */
-interface Run { agy: Agy; line: AgyLine; session: Session | null; spoilt: Set<string> }
+/** One that runs. `session`: waits for its question. `spoilt`: models that were not there when they were asked. `begun`: ms, null once that was written down. */
+interface Run { agy: Agy; line: AgyLine; session: Session | null; spoilt: Set<string>; begun: number | null }
 /** The person has pressed something else meanwhile, or the server stops. */
 class Overtaken extends Error {}
 
 /** They keep an account out. Another one may get in. */
 const OF_ACCOUNT = ['forbidden', 'closed', 'unverified'];
+/** The states that trouble leads to, by its kind. A program that does not hold out needs the same as an old one, and an account that is kept out the same as none. */
+const STATES: Record<string, Local['state']> = { missing: 'missing', old: 'old', broken: 'old', offline: 'offline', out: 'out', forbidden: 'out', closed: 'out', unverified: 'out' };
 
 const wait = (ms: number): Promise<void> => after(ms, undefined, { ref: false });
 
 export function createAgy({ version, folder, home, fetch: call, log, program, times }: AgyOptions): LocalWriter {
-  const { idle: IDLE, settle: SETTLE, kept: KEPT, signing: SIGNING, late: LATE, soon: SOON, fresh: FRESH, calm: CALM } = { ...USUAL, ...times };
+  const { idle: IDLE, settle: SETTLE, kept: KEPT, signing: SIGNING, late: LATE, soon: SOON, fresh: FRESH } = { ...USUAL, ...times };
   const desk = join(folder, 'desk');
   const programs = createPrograms({ folder: join(folder, 'program'), home, fetch: call, program });
   const traces = createTraces(join(folder, 'asked'), KEPT, log);
   const inTurn = createQueue();
   let now = LOOKING;
-  /** When that was found out. */
+  /** When that was found out, or why it is so was told. */
   let since = -Infinity;
   /** What went wrong while nobody waited for it. The next look tells it. */
   let untold: Trouble | null = null;
+  /** Why Google does not let in the account that is signed in. A question may find that out while its program has nothing to say against it. */
+  let barred: Trouble | null = null;
   let run: Run | null = null;
+  /** Programs that have ended before anybody could ask them anything. As long as there is another one they are left out. */
+  const dead = new Set<string>();
   const lines = new Set<AgyLine>();
   /** Another number each time that the one that runs is let go of. */
   let turn = 0;
@@ -94,16 +100,17 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
     const mayGoOn = () => { if (stopped || mine !== turn) throw new Overtaken(); };
     const { all, isOld } = await programs.find();
     if (all.length) await makeDesk(desk);
-    for (const agy of all) {
+    for (const agy of all.filter(({ program: [command] }) => !dead.has(command))) {
       let line: AgyLine | null = null;
       try {
         mayGoOn();
+        const begun = Date.now();
         const it = line = startAgy(agy, desk);
         lines.add(it);
         void it.gone.then(() => { lines.delete(it); });
         await it.greet(version);
         mayGoOn();
-        const one: Run = run = { agy, line: it, session: null, spoilt: new Set() };
+        const one: Run = run = { agy, line: it, session: null, spoilt: new Set(), begun };
         void it.gone.then(async () => {
           if (run === one) run = null;
           await wait(SETTLE);
@@ -114,30 +121,45 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
       } catch (error) {
         line?.end(0);
         if (error instanceof Overtaken) throw error;
-        // Nobody has asked it anything yet, so nothing of that is in what it complains about.
-        log(`gemini: ${agy.version} does not answer: ${plainly(error instanceof Error ? error.message : String(error))}`);
+        leaveOut(agy, error);
       }
     }
-    // One that does not answer is of no more use than an old one, and there is the same help for both.
-    throw notNow(isOld || all.length ? 'old' : 'missing');
+    // The next time each of them gets another chance.
+    dead.clear();
+    throw notNow(all.length ? 'broken' : isOld ? 'old' : 'missing');
+  }
+  function leaveOut({ version: its, program: [command] }: Agy, error: unknown): void {
+    dead.add(command);
+    // Nobody has asked it anything yet, so nothing of that is in what it complains about.
+    log(`gemini: ${its} does not hold out: ${plainly(error instanceof Error ? error.message : String(error))}`);
   }
   async function begin(mine: Run): Promise<Run> {
-    const from = Date.now();
     const session = await mine.line.open();
     if (run !== mine) throw new Overtaken();
     // Only that shows when it has no line to Google, and it does not find one later by itself.
     if (!session.models.length) throw notNow('offline');
     mine.session = session;
     be('ready');
-    log(`gemini: ${mine.agy.version}${mine.agy.isOurs ? ', fetched here,' : ''} is ready after ${Date.now() - from} ms with ${session.models.length} models`);
+    const { agy, begun } = mine;
+    if (begun !== null) log(`gemini: ${agy.version}${agy.isOurs ? ', fetched here,' : ''} is ready after ${Date.now() - begun} ms with ${session.models.map(({ id }) => id).join(', ')}`);
+    mine.begun = null;
     return mine;
   }
   async function openAnew(): Promise<Run> {
     const mine = turn;
-    try {
-      const one = run ?? await start();
-      return one.session ? one : await begin(one);
-    } catch (error) { throw mine === turn ? error : new Overtaken(); }
+    for (;;) {
+      let one: Run | null = null;
+      try {
+        one = run ?? await start();
+        return one.session ? one : await begin(one);
+      } catch (error) {
+        if (mine !== turn) throw new Overtaken();
+        // One that has been ready before may be so again.
+        if (!one || one.begun === null || !(error instanceof LineError && error.kind === 'gone')) throw error;
+        run = null;
+        leaveOut(one.agy, error);
+      }
+    }
   }
   /** One that runs, with a conversation that waits for its question. Whoever needs that at the same time gets the same. */
   const open = (): Promise<Run> => (opening ??= openAnew().finally(() => { opening = null; }));
@@ -159,26 +181,38 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
     const { kind } = trouble;
     // As it is on most machines, and a page that waits for it looks every few seconds.
     if (kind !== 'missing') log(`gemini: no ${what}, ${kind}${error instanceof LineError && error.code ? ` (${error.code})` : ''}`);
-    const isState = kind === 'missing' || kind === 'old' || kind === 'out' || kind === 'offline';
-    // Only Google can say that. One that has ended by itself may do better the next time.
-    if (kind === 'old' && run && !(error instanceof LineError && error.kind === 'gone')) programs.retire(run.agy.version);
-    if (isState) be(kind); else if (what !== 'answer') be(what === 'sign-in' || OF_ACCOUNT.includes(kind) ? 'out' : 'offline');
-    if (isState || what !== 'answer' || !(error instanceof Trouble)) letGo();
+    if (OF_ACCOUNT.includes(kind)) barred = trouble; else if (kind === 'out') barred = null;
+    // Only Google can say that.
+    if (kind === 'old' && run) programs.retire(run.agy.version);
+    const state = STATES[kind] ?? { answer: null, 'sign-in': 'out', line: 'offline' }[what] as Local['state'] | null;
+    if (state) be(state);
+    if (state || !(error instanceof Trouble)) letGo();
     return trouble;
   }
 
   // ---------------------------------------------------------------- what the person can do about it
 
   async function lookAnew(): Promise<void> {
-    try { await open(); be('ready'); } catch (error) {
+    const from = Date.now();
+    // Whoever does not wait for the end of it shall look again, and not take how it was for how it is.
+    be('looking');
+    try {
+      await open();
+      // That stays so until another one signs in, or a question goes well.
+      if (barred) throw barred;
+      be('ready');
+    } catch (error) {
       if (error instanceof Overtaken) return;
       const trouble = takeIn(error, 'line');
-      if (OF_ACCOUNT.includes(trouble.kind)) untold = trouble;
+      // Meanwhile the network may have come back.
+      since = from;
+      // Unless it is just what the state says.
+      if (trouble.kind !== now.state) untold = trouble;
     } finally { rest(); }
   }
   const holds = (): number => {
     if (now.state === 'spent' && now.back) return Date.parse(now.back) - since;
-    return now.state === 'ready' || now.state === 'spent' ? KNOWN : now.state === 'offline' ? CALM : FRESH;
+    return now.state === 'ready' || now.state === 'spent' ? KNOWN : FRESH;
   };
 
   async function signIn(): Promise<void> {
@@ -188,7 +222,11 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
     be('signing');
     try {
       const one = await start();
+      if (barred?.kind === 'forbidden') await one.line.signOut().catch(() => undefined);
       await one.line.signIn(SIGNING);
+      barred = null;
+      // How long the person took says nothing about the program.
+      one.begun = Date.now();
       await begin(one);
     } catch (error) {
       if (signing !== mine || error instanceof Overtaken) return;
@@ -225,7 +263,8 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
 
   async function put(question: Question, signal: AbortSignal): Promise<string> {
     if (now.state === 'getting' || now.state === 'signing') throw notNow(now.state);
-    if (now.state === 'spent' && now.back && Date.parse(now.back) > Date.now()) throw spentUntil(now.back);
+    // It may be days, and the person may have taken a larger plan meanwhile.
+    if (now.state === 'spent' && now.back && Date.parse(now.back) > Date.now() && Date.now() - since < KNOWN) throw spentUntil(now.back);
     const parts = partsOf(question);
     const mine = await open();
     signal.throwIfAborted();
@@ -243,7 +282,7 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
     const at = new Date();
     log(`gemini: ${model} has ended after ${at.getTime() - from.getTime()} ms with ${end}, ${tokens ?? '?'} tokens read`);
     const answer = answerIn(text, question.schema);
-    if (answer) { be('ready'); return answer; }
+    if (answer) { barred = null; be('ready'); return answer; }
     const trouble = troubleIn(text, end, at);
     if (trouble.kind === 'spent') be('spent', { back: backIn(text, at) });
     // It may be a passing fault of theirs, or the model is gone. The next press asks another one, and so it helps against both.
@@ -259,7 +298,7 @@ export function createAgy({ version, folder, home, fetch: call, log, program, ti
       }
       const trouble = untold;
       untold = null;
-      if (trouble) throw trouble;
+      if (trouble) { since = Date.now(); throw trouble; }
       return now;
     },
     async step(step) {

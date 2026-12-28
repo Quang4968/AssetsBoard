@@ -1,9 +1,9 @@
 /** Has an AI write the words of the box, or what the items of a list look like. One thing at a time, until it is there, it fails, or the person stops it. */
-import { MOST_ITEMS } from '../../core/writing.ts';
+import { isSetUp, MOST_ITEMS } from '../../core/writing.ts';
 import type { Id, Keyed, Terms, Wish, Writer, Written } from '../../shared/types.ts';
 import { ApiError, isUnlinked, NeverMind } from '../app/api.ts';
 import type { Desk } from '../app/desk.ts';
-import { sentence } from '../app/state.ts';
+import { sentence, styleOf } from '../app/state.ts';
 import { tellOf } from '../app/telling.ts';
 import { writerOf } from '../app/way.ts';
 import { connect } from './connect.ts';
@@ -14,13 +14,16 @@ import { WHO, type Doing } from './promptwords.ts';
 type By = Writer['id'];
 /** `sends`: what comes of it is sent at once. `isAsked`: the AI is at it, and nobody has to agree to anything any more. */
 interface Job extends Doing { sends: boolean; stop: AbortController; isAsked: boolean }
-/** The person's own words, and what was made of them. `styleId`: that of the board then. `isOwn`: they have taken theirs back. */
-interface Draft { by: By; own: string; made: string; styleId: Id | null; isOwn: boolean }
+/**
+ * The person's own words, and what was made of them. `styleId`: the style it went by, null when there was nothing in it yet. `saw`: pictures of the board as well.
+ * `isOwn`: they have taken theirs back.
+ */
+interface Draft { by: By; own: string; made: string; styleId: Id | null; saw: boolean; isOwn: boolean }
 /** Why nothing was written. `isOfLink`: the AI cannot be asked the way it is connected. */
 export interface Problem { by: By; sends: boolean; text: string; isOfLink: boolean }
 
 export interface Writing {
-  /** Asks who can write and what is lent to them, unless that was done a moment ago. */
+  /** Asks who can write and what is lent to them, where somebody may, and unless that was done a moment ago. */
   look(): void;
   /** `sends`: only what no AI has written yet is written, and then all of it is sent. */
   begin(sends: boolean): void;
@@ -35,7 +38,7 @@ export interface Writing {
   swap(): void;
   /** What the person typed at first, while these words are still those of an AI, or nearly. */
   idea(words: string): string | undefined;
-  /** Other words stand in the box, or a hand has changed them. `words`: those that are put there. When an AI has written them, the own ones are still a press away. */
+  /** Other words stand in the box, or a hand has changed them. `words`: those that are there now. When an AI has written them, the own ones are still a press away. */
   forget(words?: string): void;
   /** Whoever has to write before this is sent. Null: nobody. */
   first(): By | null;
@@ -100,11 +103,12 @@ export function createWriting(desk: Desk, box: Box): Writing {
     box.changed();
     // Asked once more it begins with what the person has said, and not with what became of it.
     const own = draft?.own ?? wish.words;
-    const { styleId } = store.get().open!.board;
+    const style = styleOf(store.get());
+    const styleId = isSetUp(style) ? style!.id : null;
     const came = await ask(mine, { ...wish, words: own }, terms);
     signal.throwIfAborted();
     if (came.kind !== 'words') return;
-    draft = { by: mine.by, own, made: box.say(came.text), styleId, isOwn: false };
+    draft = { by: mine.by, own, made: box.say(came.text), styleId, saw: wish.pictures.length > 0, isOwn: false };
     written.set(draft.made, draft);
   }
 
@@ -142,6 +146,14 @@ export function createWriting(desk: Desk, box: Box): Writing {
     }
   }
 
+  function look(): void {
+    if (!store.get().project?.writes || performance.now() - looked < FRESH) return;
+    looked = performance.now();
+    store.lookAtWriters().catch(() => { looked = -Infinity; });
+  }
+  // Another window may have connected one of them meanwhile, or chosen other skills. As long as a window is open here the person may be changing that themselves.
+  addEventListener('focus', () => { looked = -Infinity; if (desk.prompt.isOpen() && !desk.root.querySelector('dialog[open]')) look(); });
+
   async function begin(sends: boolean): Promise<void> {
     if (job) return;
     const mine: Job = job = { by: by(), sends, stop: new AbortController(), isAsked: false, app: null, done: 0, all: 0 };
@@ -158,12 +170,7 @@ export function createWriting(desk: Desk, box: Box): Writing {
 
   return {
     isBusy: () => job !== null, job: () => (job?.isAsked ? job : null), problem: () => problem, draft: () => draft,
-    begin(sends) { void begin(sends); },
-    look() {
-      if (performance.now() - looked < FRESH) return;
-      looked = performance.now();
-      store.lookAtWriters().catch(() => { looked = -Infinity; });
-    },
+    look, begin(sends) { void begin(sends); },
     stop() { job?.stop.abort(new NeverMind()); job = null; },
     swap() {
       if (!draft) return;

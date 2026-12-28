@@ -1,6 +1,6 @@
 /** From an untouched project to an export, and what lies on the disk afterwards. */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { answer } from '../../dev/fake-agent.mjs';
@@ -113,6 +113,22 @@ suite('a round', { concurrency: true }, () => {
     const text = (path: string) => readFileSync(join(project, 'asset-board', path), 'utf8');
     assert.equal(text('.gitignore'), '/.lock\n/trash/\n/boards/*/inbox/\n/boards/*/requests/*.md\n/boards/*/images/vung-*.png\n/exports/*/tong-quan-*.png\n/png/\n*.tmp\n');
     assert.equal(text('boards/do-choi/items/xe.json'), writeJson(xe));
+  });
+
+  test('why a picture did not come goes into the request and so into Git: nothing in it says whose machine this is', async (t) => {
+    const { project, ...server } = await serve(t);
+    const page = pageOf(server);
+    await page.create('Đồ chơi');
+    const inbox = join(project, 'asset-board/boards/do-choi/inbox');
+    mkdirSync(inbox, { recursive: true });
+    /** What the page hears of the words that an agent, or ChatGPT, has left there. */
+    const heard = async (words: string) => {
+      writeFileSync(join(inbox, 'R001-s01.error.txt'), words);
+      return (await page.call('GET', '/api/boards/do-choi/inbox/R001-s01.error.txt')).text;
+    };
+    assert.equal(await heard("ENOENT: no such file, open '/Users/lan/Khách ABC/mẫu 1.png' (lan@example.com)"), "ENOENT: no such file, open '…/mẫu 1.png' ((e-mail))");
+    for (const place of ['[/Users/lan/a.png]', 'path=/Users/lan/a.png', 'file:///Users/lan/a.png', '“C:\\Users\\lan\\a.png”', '{C:/Users/lan/a.png}', '\\\\nas\\lan\\a.png']) assert.doesNotMatch(await heard(`unable to read ${place}`), /lan/, place);
+    assert.equal(await heard('Hết lượt tạo ảnh (trái/phải), thử lại sau 13:00'), 'Hết lượt tạo ảnh (trái/phải), thử lại sau 13:00');
   });
 
   test('Git sees only what belongs to everyone', async (t) => {

@@ -10,7 +10,7 @@ act('it asks as soon as the page is there, says what is sent and what is not, an
   await open('board=none&reports=asked');
   await see(`document.querySelector('dialog.reports')?.open`, 'the window');
   assert.equal(await title(), 'Gửi lựa chọn và lỗi về cho nhóm làm Asset Board?');
-  assert.match((await words('dialog.reports')).join(), /Gửi.*sau bao lâu.*nhờ AI nào viết.*không kèm tên.*kể cả của người làm chung.*Không gửi.*Ảnh, tài khoản, e-mail.*KQZTB/s);
+  assert.match((await words('dialog.reports')).join(), /Gửi.*mở app lúc nào.*sau bao lâu.*nhờ AI nào viết.*không kèm tên.*mô tả và quy tắc vẽ, kể cả của người làm chung.*Không gửi.*Ảnh, tài khoản, e-mail.*KQZTB/s);
   assert.equal(await isOn(), null);
   await press('Đồng ý gửi', 'dialog');
   await see(`!document.querySelector('dialog.reports')`, 'the window to go');

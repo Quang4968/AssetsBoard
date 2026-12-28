@@ -5,6 +5,7 @@ import type { Desk } from '../app/desk.ts';
 import { recall, remember } from '../app/prefs.ts';
 import { sentence } from '../app/state.ts';
 import { cardHead, EARLY, ignoreHeld, onceInEach } from './kit.ts';
+import { SENT } from './linkwords.ts';
 import { moment } from './words.ts';
 
 /** ms between two looks while the window is open: when the person is at it, in the app or in the browser, and when only time can help. */
@@ -14,8 +15,8 @@ const FRESH = 60_000;
 /** What the account is wanted for, and what a person reads about that. */
 type Work = 'draw' | 'write';
 const WORDS: Record<Work, { does: string; Does: string; free: string; each: string; byEach: string; sent: string }> = {
-  draw: { does: 'vẽ', Does: 'Vẽ', free: 'chưa vẽ ảnh', each: 'mỗi ảnh', byEach: 'theo ảnh', sent: 'Mô tả, ảnh mẫu và ảnh cần vẽ lại' },
-  write: { does: 'viết', Does: 'Viết', free: 'chưa viết', each: 'mỗi lần viết', byEach: 'theo lần', sent: 'Mô tả, ảnh mẫu, ảnh đang chọn, skill và ghi nhớ dùng kèm' },
+  draw: { does: 'vẽ', Does: 'Vẽ', free: 'chưa vẽ ảnh', each: 'mỗi ảnh', byEach: 'theo ảnh', sent: 'Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại và ảnh nhắc bằng @' },
+  write: { does: 'viết', Does: 'Viết', free: 'chưa viết', each: 'mỗi lần viết', byEach: 'theo lần', sent: SENT },
 };
 const TRAINS = ' Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó trong cài đặt của ChatGPT.';
 /** Nobody else draws here, but others write. */
@@ -23,7 +24,8 @@ const OTHERS = ' Hoặc đóng cửa sổ này, bấm mũi tên cạnh nút nh�
 const SWITCH = 'Muốn dùng tài khoản khác thì đổi trong app ChatGPT rồi quay lại đây.';
 /** The names people know. All others are for the books of OpenAI. */
 const PLANS: Record<string, string> = { go: 'Go', plus: 'Plus', pro: 'Pro', prolite: 'Pro', promax: 'Pro', team: 'Business', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' };
-const PERSONAL = ['free', 'go', 'plus', 'pro', 'prolite', 'promax'];
+/** Any other plan may be one of the person's own, also one that has come since. */
+const OF_COMPANIES = ['team', 'business', 'enterprise', 'edu'];
 
 type Do = 'app' | 'signIn' | 'use';
 interface Step { title: string; text: string; button?: [text: string, act: Do]; isBusy?: boolean }
@@ -144,7 +146,7 @@ function openWindow({ root, store }: Desk, work: Work, isLook = false): Promise<
       setText(title, what);
       setText(text, words);
       setText(go, label);
-      setText(small, `${WORDS[work].sent} được gửi tới ChatGPT bằng tài khoản của bạn.${PERSONAL.includes(painter?.plan ?? '') ? TRAINS : ''}`);
+      setText(small, `${WORDS[work].sent} được gửi tới ChatGPT bằng tài khoản của bạn.${painter?.plan && !painter.company && !OF_COMPANIES.includes(painter.plan) ? TRAINS : ''}`);
       text.hidden = !words;
       spin.hidden = !isBusy;
       go.hidden = !does || (isLook && does === 'use');

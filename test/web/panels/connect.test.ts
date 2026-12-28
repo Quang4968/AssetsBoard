@@ -38,7 +38,7 @@ act('signed in it does not go on by itself: the person sees whose account that i
   await begin('signing', { account: null, plan: null });
   await be({ state: 'ready', account: 'lan@example.test', plan: 'plus' });
   assert.equal(await title(), 'Đã nối với ChatGPT');
-  assert.match(await text(), /Tài khoản lan@example\.test, gói Plus\. Đã dùng 21% lượt.*huấn luyện AI/);
+  assert.match(await text(), /Tài khoản lan@example\.test, gói Plus\. Đã dùng 21% lượt.*Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại và ảnh nhắc bằng @ được gửi tới ChatGPT.*huấn luyện AI/);
   assert.equal(await requests(), 0);
   await press('Vẽ bằng tài khoản này', 'dialog');
   assert.equal(await js('await asking'), true);
@@ -81,7 +81,9 @@ act('the same address with another plan or another company is asked for anew, an
   await asks();
   await see(`document.querySelector('dialog.connect')?.innerText.includes('gói Plus')`, 'the window for the account of their own');
   assert.match(await text(), /huấn luyện AI/);
-  await be({ pays: 'unknown', used: null });
+  await be({ plan: 'unknown' });
+  assert.match(await text(), /Tài khoản lan@example\.test\..*Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI/, 'a plan that is newer than this program may be one of their own');
+  await be({ plan: 'plus', pays: 'unknown', used: null });
   assert.match(await text(), /chưa nói còn bao nhiêu lượt.*hỏi bạn trước khi dùng tới credit/);
   await press('Vẽ bằng tài khoản này', 'dialog');
   await js('await asking');
@@ -201,7 +203,7 @@ act('asked for writing the window speaks of that, offers nobody else, and the ye
     [{ state: 'missing' }, /Cần app ChatGPT để viết/, 'Tải app ChatGPT'], [{ state: 'old' }, /chưa viết giúp được/, 'Tải bản mới'], [{ state: 'free' }, /Gói miễn phí chưa viết ở đây được.*chọn AI khác/, null],
     [{ state: 'spent' }, /chọn AI khác/, null], [{ state: 'capped' }, /chọn AI khác/, null],
     [{ state: 'ready', pays: 'credits' }, /Viết tiếp sẽ trừ vào credit/, 'Viết bằng credit'], [{ pays: 'api' }, /mỗi lần viết tính tiền theo giá API/, 'Viết, trả tiền theo lần'],
-    [{ pays: 'plan' }, /skill và ghi nhớ dùng kèm được gửi tới ChatGPT/, 'Viết bằng tài khoản này'],
+    [{ pays: 'plan' }, /tên board và món, .*skill và ghi nhớ bạn chọn dùng kèm được gửi tới ChatGPT/, 'Viết bằng tài khoản này'],
   ] as const) {
     await be(patch);
     assert.match(await text(), says);

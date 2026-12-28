@@ -15,6 +15,8 @@ const words = (text: string, pictures: string[] = []): Wish => ({ kind: 'words',
 const typed = (address = '') => (address.startsWith('claude:') ? new URL(address).searchParams.get('q') ?? '' : '');
 const codeIn = (address?: string) => /yêu cầu ([A-Z]\d[A-Z]\d)/.exec(typed(address))?.[1] ?? '';
 const NEVER = { start: 10_000, late: 10_000, lull: 10_000 };
+const doorsOf = (home: string) => join(home, '.asset-board/doors');
+const doorOf = (home: string) => { const [name = ''] = readdirSync(doorsOf(home)); return JSON.parse(readFileSync(join(doorsOf(home), name), 'utf8')) as { port: number; token: string; proof: string; pid: number }; };
 
 /** A machine with the Claude app, and a board of three items on it. */
 async function machine(t: TestContext, behaviour: Partial<FakeClaude> = {}, more: Partial<WritersOptions> = {}, home = tempFolder(t)) {
@@ -56,7 +58,7 @@ suite('Claude on this machine', { concurrency: true }, () => {
     assert.equal((await m.look()).asked, 'sent');
     const line = m.claude.line()!;
     const { text, pictures } = await line.call('read_request', { request: code });
-    assert.match(text, new RegExp(`^Request ${code}: a description for the board "Đồ chơi"\\.\\n\\nYou write the description that an image model draws`));
+    assert.match(text, new RegExp(`^Request ${code}: a description for the board "Đồ chơi"\\. [^\\n]*never open, send or change anything[^\\n]*\\n\\nYou write the description that an image model draws`), 'before anything that somebody else may have written');
     assert.match(text, /Gấu bông, nâu[^]*The words of the artist:\nvoi đỏ\n\nWhen it is written, call send_description with request "\w+" and the text under the id "1"\.$/);
     assert.deepEqual(pictures.map(({ type, mimeType, data }) => [type, mimeType, Buffer.from(data, 'base64').equals(png())]), [['image', 'image/png', true]]);
     assert.equal((await m.look()).asked, 'read');
@@ -140,6 +142,36 @@ suite('Claude on this machine', { concurrency: true }, () => {
     assert.equal((await m.look()).asked, null);
   });
 
+  test('Claude hands them over once more: it hears that the words are there, and sends nobody back to the button', async (t) => {
+    const m = await machine(t, { sends: false });
+    await m.ready();
+    const answer = m.write(words('voi'));
+    const request = await m.asked();
+    const line = m.claude.line()!;
+    const send = (text: string) => line.call('send_description', { request, descriptions: [{ id: '1', text }] });
+    assert.equal((await send('voi xám')).isError, false);
+    assert.equal((await answer).json.text, 'voi xám');
+    for (const { isError, text } of [await send('voi xám, tai to'), await line.call('read_request', { request })]) {
+      assert.equal(isError, true);
+      assert.match(text, new RegExp(`^Request ${request} is done: its words are in Asset Board already, and nothing has changed there now\\.`));
+    }
+  });
+
+  test('sent at the last moment: once Claude has read it there is still time to write', async (t) => {
+    const m = await machine(t, { sends: false }, { claude: { times: { late: 2000 } } });
+    await m.ready();
+    const line = m.claude.line()!;
+    const answer = m.write(words('voi'));
+    const request = await m.asked();
+    const unread = m.write(words('thỏ'));
+    await until(() => m.claude.opened.length === 2);
+    await line.call('read_request', { request });
+    // It was asked later, so the time of the first one is over by then.
+    assert.equal((await unread).status, 502);
+    assert.equal((await line.call('send_description', { request, descriptions: [{ id: '1', text: 'voi xám' }] })).isError, false);
+    assert.equal((await answer).json.text, 'voi xám');
+  });
+
   test('two boards are open at once: each gets its own words, whatever is sent first', async (t) => {
     const home = tempFolder(t);
     const one = await machine(t, { sends: false }, {}, home);
@@ -207,13 +239,17 @@ suite('Claude on this machine', { concurrency: true }, () => {
     const m = await machine(t, { isInstalled: false, isJoined: false });
     const state = async () => (await m.look()).state;
     assert.equal(await state(), 'missing');
-    const [no, shut] = [await m.write(words('voi')), await m.step('open')];
+    const no = await m.write(words('voi'));
     assert.deepEqual([no.status, no.json.error], [424, 'Máy này chưa có app Claude. Bấm “Cách nối Claude…” để xem cách tải.']);
-    assert.deepEqual([shut.status, shut.json.error], [502, 'Chưa mở được app Claude. Bạn tự mở app đó rồi thử lại.']);
     assert.equal((await m.step('get')).status, 200);
     assert.equal(m.claude.opened.at(-1), 'https://claude.com/download');
     m.claude.isInstalled = true;
     assert.equal(await state(), 'apart');
+    const { show } = m.claude.app;
+    m.claude.app.show = async () => { throw new Error('it does not come up'); };
+    const shut = await m.step('open');
+    assert.deepEqual([shut.status, shut.json.error], [502, 'Chưa mở được app Claude. Bạn tự mở app đó rồi thử lại.']);
+    m.claude.app.show = show;
     assert.match((await m.write(words('voi'))).json.error, /^App Claude chưa nối với Asset Board\..* để nối\.$/);
     assert.deepEqual(readdirSync(m.own), ['ways.json'], 'nothing is kept of somebody who only looks');
     assert.equal((await m.step('join')).status, 200);
@@ -250,6 +286,41 @@ suite('Claude on this machine', { concurrency: true }, () => {
     await until(async () => (await m.look()).state === 'asleep');
     assert.match((await m.write(words('voi'))).json.error, /^Máy này chưa có app Claude/, 'the person has removed it');
     assert.equal((await m.look()).state, 'missing');
+  });
+
+  test('the person has taken the connector out of the app, or the app from the machine: whoever only opens it hears that too, and can join it anew', async (t) => {
+    const m = await machine(t, {}, { claude: { times: { start: 200 } } });
+    const state = async () => (await m.look()).state;
+    await m.ready();
+    await m.claude.quit();
+    m.claude.isJoined = false;
+    await until(async () => await state() === 'asleep');
+    assert.equal((await m.step('open')).json.state, 'asleep');
+    await until(async () => await state() === 'apart');
+    await m.step('join');
+    await until(async () => await state() === 'ready');
+    m.claude.isInstalled = false;
+    await m.claude.quit();
+    await until(async () => await state() === 'asleep');
+    const { status, json } = await m.step('open');
+    assert.deepEqual([status, json.state], [200, 'missing']);
+  });
+
+  test('the connector has come, and the person closes the app again at once: nobody says that it never came', async (t) => {
+    const m = await machine(t, { sends: false }, { claude: { times: { start: 1200, late: 2500 } } });
+    await m.ready();
+    await m.claude.quit();
+    await until(async () => (await m.look()).state === 'asleep');
+    // This time the test is the connector: on a busy machine the real one takes longer to begin than the board waits here.
+    m.claude.isJoined = false;
+    const answer = m.write(words('voi'));
+    await until(() => m.claude.opened.at(-1) === 'app');
+    const line = await fetch(`${m.server.origin}/claude/line`, { headers: { authorization: `Bearer ${doorOf(m.home).token}`, 'x-way': '1' } });
+    await m.asked();
+    await line.body!.cancel();
+    // It fails in the end, long after the connector had to be there, and for the right reason.
+    assert.deepEqual([(await answer).status, (await answer).json.error], [502, 'Claude chưa nhận được yêu cầu. Nhờ lại, rồi bấm gửi câu có sẵn trong app Claude.']);
+    assert.equal((await m.look()).state, 'asleep');
   });
 
   test('a connector from before does not go with this board: the person hears it, and so does Claude, until the right one is there', async (t) => {
@@ -297,8 +368,8 @@ suite('Claude on this machine', { concurrency: true }, () => {
 
   test('the board comes back to the front when the words are there, but never while somebody types or works elsewhere', async (t) => {
     const came: boolean[] = [];
-    let idle = 5;
-    const m = await machine(t, {}, { comeBack: (isAwaited) => { came.push(isAwaited); }, idle: () => idle });
+    let [idle, looks] = [5, 0];
+    const m = await machine(t, {}, { comeBack: (isAwaited) => { came.push(isAwaited); }, idle: () => { looks++; return idle; } });
     await m.ready();
     await m.write(words('voi'));
     await until(() => came.length === 1);
@@ -310,11 +381,40 @@ suite('Claude on this machine', { concurrency: true }, () => {
     m.claude.app.isInFront = async () => true;
     idle = 0;
     await m.write(words('voi'));
-    await m.look();
+    looks = 0;
+    await until(() => looks > 1);
     assert.equal(came.length, 2, 'they are typing');
     idle = 1;
     await until(() => came.length === 3);
     assert.equal(came[2], true);
+  });
+
+  test('a long list goes in parts: the board stays behind while the next sentence waits for the person in Claude', async (t) => {
+    const came: boolean[] = [];
+    let idle = 0;
+    let looks = 0;
+    const m = await machine(t, { sends: false }, { comeBack: (isAwaited) => { came.push(isAwaited); }, idle: () => idle });
+    await m.ready();
+    m.claude.app.isInFront = async () => { looks++; return true; };
+    /** Asks for the note of one item, and has Claude write it. */
+    const part = async (id: string, act = async () => {}) => {
+      const at = m.claude.opened.length;
+      const answer = m.write({ kind: 'notes', items: [id] });
+      const request = await until(() => codeIn(m.claude.opened[at]));
+      await act();
+      await m.claude.line()!.call('send_description', { request, descriptions: [{ id, text: 'nâu' }] });
+      await answer;
+    };
+    await part('gau');
+    await part('voi', async () => {
+      // They have stopped typing, and read what stands in Claude now.
+      idle = 5;
+      await until(() => looks === 1);
+      await m.look();
+      assert.deepEqual(came, []);
+    });
+    await until(() => came.length === 1);
+    assert.deepEqual(came, [true], 'with the last part it comes');
   });
 
   test('hands that never come to rest are not disturbed: the person is only told', async (t) => {
@@ -339,9 +439,6 @@ suite('Claude on this machine', { concurrency: true }, () => {
 });
 
 suite('the door for the connector', { concurrency: true }, () => {
-  const doorsOf = (home: string) => join(home, '.asset-board/doors');
-  const doorOf = (home: string) => { const [name = ''] = readdirSync(doorsOf(home)); return JSON.parse(readFileSync(join(doorsOf(home), name), 'utf8')) as { port: number; token: string; pid: number }; };
-
   test('its key opens what the connector needs and nothing else, and no other key opens that', async (t) => {
     const m = await machine(t, { sends: false });
     const { token, port } = doorOf(m.home);
@@ -350,6 +447,8 @@ suite('the door for the connector', { concurrency: true }, () => {
     const status = async (method: string, path: string, headers: Record<string, string>) => (await raw(m.server.origin, method, path, headers)).status;
     const mine = { authorization: `Bearer ${token}`, 'x-way': '1' };
     assert.equal(await status('GET', '/claude/requests', mine), 200);
+    const says = async (headers: Record<string, string>) => (await raw(m.server.origin, 'GET', '/claude/requests', headers)).headers['x-proof'];
+    assert.deepEqual([await says(mine), await says({ ...mine, authorization: 'Bearer x' }), await says({ ...mine, origin: 'https://evil.example' })], [doorOf(m.home).proof, undefined, undefined], 'by what a board is known only whoever has its key gets to hear');
     for (const path of ['/api/project', '/api/writers', '/api/lore', '/img/a.png']) assert.equal(await status('GET', path, mine), 401, path);
     for (const wrong of ['', `Bearer ${token}x`, `Bearer ${token.slice(1)}`, `Bearer ${m.server.token}`, token]) {
       for (const path of ['/claude/requests', '/claude/line', '/claude/requests/K7Q2']) assert.equal(await status('GET', path, { ...mine, authorization: wrong }), 401, `${wrong} ${path}`);
@@ -395,15 +494,15 @@ suite('the door for the connector', { concurrency: true }, () => {
     const other = createServer((request, response) => { calls.push(request.url!); response.writeHead(200).write('{"code":'); });
     await new Promise<void>((done) => { other.listen(0, '127.0.0.1', done); });
     later(t, () => { other.close(); other.closeAllConnections(); });
-    const token = 'x'.repeat(43);
+    const [token, proof] = ['x'.repeat(43), 'y'.repeat(43)];
     const { port } = other.address() as { port: number };
-    put('taken.json', { port, token, pid: process.pid });
+    put('taken.json', { port, token, proof, pid: process.pid });
     put('dead.json', { port: 9, token, pid: 2 ** 30 });
-    for (const [n, odd] of ['{"port":1,', 'null', { port: 70_000, token }, { port, token: 'a\nb' }, { port: '1', token }, { port, token: 5 }].entries()) put(`odd${n}.json`, odd);
+    for (const [n, odd] of ['{"port":1,', 'null', { port: 70_000, token, proof }, { port, token: 'a\nb', proof }, { port: '1', token, proof }, { port, token: 5, proof }, { port, token }].entries()) put(`odd${n}.json`, odd);
     const m = await machine(t, { sends: false }, {}, home);
     assert.ok(!readdirSync(doorsOf(home)).includes('dead.json'));
     await m.ready();
-    assert.deepEqual(calls.slice(0, 1), ['/claude/line?version=1.0.0&who=claude-ai']);
+    assert.deepEqual(calls.slice(0, 1), ['/claude/line?version=1.0.1&who=claude-ai']);
     const answer = m.write(words('voi'));
     const request = await m.asked();
     other.closeAllConnections();
@@ -433,7 +532,7 @@ suite('the door for the connector', { concurrency: true }, () => {
     const odd = await fetch(`${m.server.origin}/claude/line?version=${'9'.repeat(90)}&who=${encodeURIComponent('/Users/hoa\nGET')}`, { headers: { authorization: `Bearer ${doorOf(m.home).token}`, 'x-way': '1' } });
     await odd.body!.cancel();
     const mine = m.log.filter((line) => /claude/i.test(line));
-    assert.deepEqual(mine, ['claude: connector 1.0.0 is there, started by claude-ai', 'GET /claude/requests/K7Q2 401', `claude: connector ${'9'.repeat(40)} is there, started by UsershoaGET`]);
+    assert.deepEqual(mine, ['claude: connector 1.0.1 is there, started by claude-ai', 'GET /claude/requests/K7Q2 401', `claude: connector ${'9'.repeat(40)} is there, started by UsershoaGET`]);
     assert.ok(!m.log.some((line) => line.includes(doorOf(m.home).token) || line.includes('Hoa')));
     assert.doesNotMatch(m.claude.line()!.log, /Hoa|asset-board-\w/);
   });

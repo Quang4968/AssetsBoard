@@ -166,7 +166,7 @@ test('what goes wrong is told in a sentence, and nothing of what the makers say 
   assert.match(await why('claude', claude('{"text":', 'max_tokens')), /chưa viết xong/);
   assert.match(await why('claude', claude('', 'schema_enforcement_failed')), /chưa viết xong/);
   await m.keep('claude', null);
-  assert.match(await why('claude', {}), /^424 Chưa có khoá/);
+  assert.equal(await why('claude', {}), '424 Chưa có khoá để hỏi AI này. Bấm “Cách nối Claude…” để thêm khoá.', 'the button of this name stands beside it');
   assert.equal((await m.write('gemini', { kind: 'notes', items: ['gone'] })).status, 404);
   assert.match(await why('gemini', {}, 'a'.repeat(20_001)), /^413 Mô tả dài hơn 20\.000 ký tự .*Rút ngắn lại/, 'and nothing about a program that has to be opened anew');
   assert.equal((await m.page.call('POST', `/api/boards/${m.slug}/write`, { by: 'somebody', wish: words('x') })).status, 400);

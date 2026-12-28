@@ -64,8 +64,9 @@ const ASKERS: Record<Keyed, Asker> = { gemini: askGemini, claude: askClaude };
 const FOREIGN: Record<Keyed, RegExp> = { gemini: /^sk-/, claude: /^(?:AIza|AQ\.|sk-(?!ant-))/ };
 /** Where their makers give out keys. */
 export const KEY_PAGES: Record<Keyed, string> = { gemini: 'https://aistudio.google.com/apikey', claude: 'https://platform.claude.com/keys/api-keys' };
-const NO_KEY = 'Chưa có khoá để hỏi AI này. Bấm vào tên AI trong khung mô tả để thêm khoá.';
-const NO_WAY = 'Chưa nối với AI này. Bấm vào tên AI trong khung mô tả để nối.';
+/** Nobody has said yet how this one is asked, or its key is gone. The page shows the button of that name beside it, see UNLINKED in errors.ts. */
+const noWay = (id: Keyed, isOfKey: boolean): Refusal =>
+  new Refusal(424, `${isOfKey ? 'Chưa có khoá để hỏi AI này' : 'Chưa nối với AI này'}. Bấm “Cách nối ${id === 'claude' ? 'Claude' : 'Gemini'}…” để ${isOfKey ? 'thêm khoá' : 'nối'}.`);
 /** So much of a key is shown: enough to tell it from another one. */
 const TAIL = 4;
 
@@ -109,7 +110,7 @@ export function createWriters({ folder, fetch: call = fetch }: WritersOptions, c
       } else {
         const [chosen, mine] = await Promise.all([read(waysFile), keys()]);
         const way = wayOf(chosen, mine, id);
-        if (!way) throw new Refusal(424, chosen[id] === 'key' ? NO_KEY : NO_WAY);
+        if (!way) throw noWay(id, chosen[id] === 'key');
         answer = way === 'here' ? await locals[id].ask(question, about, signal) : await ASKERS[id].ask(call, mine[id]!, question, signal);
       }
       try { return JSON.parse(answer); } catch { throw new Refusal(502, 'AI trả lời không đúng dạng cần thiết. Thử lại lần nữa.'); }

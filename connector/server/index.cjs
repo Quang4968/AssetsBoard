@@ -12,17 +12,15 @@ const { request: knock } = require('node:http');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 
-const NAME = { name: 'asset-board', title: 'Asset Board', version: '1.0.0' };
+const NAME = { name: 'asset-board', title: 'Asset Board', version: '1.0.1' };
 /** How it talks with a board. A board that wants another way says so, to the model here and to the person there. */
 const WAY = '1';
-/** Each open board has a small file there, which says where it is and holds a key for it. */
+/** Each open board has a small file there. It says where the board is, and holds a key for it and a word that nobody but the board says back. */
 const DOORS = join(homedir(), '.asset-board', 'doors');
 /** Versions of the protocol: those that begin with a greeting, the newest first, and those that have none. */
 const [GREETED, PLAIN] = [['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'], ['2026-07-28']];
 /** ms. How often it looks for boards, the longest pause before it tries one again that does not answer, and how long it waits for an answer. */
 const [LOOK, REST, LATE] = [2000, 60_000, 15_000];
-/** Bytes. No board says more than that: it is some other program that has the port by now. */
-const MOST = 8_000_000;
 
 const ABOUT = 'Asset Board is a program on this computer in which game artists make pictures of game items. When the person asks for a description for Asset Board, or names a '
   + 'request code like K7Q2, read the request with read_request, write what it asks for, and hand it back with send_description. There is no need to ask first: the artist sees '
@@ -71,13 +69,13 @@ const NOTHING = 'Nothing is waiting in Asset Board. Either it is not open on thi
 
 // ---------------------------------------------------------------- the boards
 
-/** Every board that says it is open. One that was cut off has left its file behind: there nobody answers any more, or somebody who does not know the key. */
+/** Every board that says it is open. One that was cut off has left its file behind: there nobody answers any more, or another program, which does not know the word. */
 async function doors() {
   const names = await readdir(DOORS).catch(() => []);
   const all = await Promise.all(names.filter((name) => name.endsWith('.json')).map(async (id) => {
-    try { const { port, token } = JSON.parse(await readFile(join(DOORS, id), 'utf8')); return { id, port, token }; } catch { return null; /* half written, or gone meanwhile */ }
+    try { const { port, token, proof } = JSON.parse(await readFile(join(DOORS, id), 'utf8')); return { id, port, token, proof }; } catch { return null; /* half written, or gone meanwhile */ }
   }));
-  return all.filter((door) => Number.isInteger(door?.port) && door.port > 0 && door.port < 65_536 && /^[\w-]{20,100}$/.test(door.token));
+  return all.filter((door) => Number.isInteger(door?.port) && door.port > 0 && door.port < 65_536 && [door.token, door.proof].every((one) => /^[\w-]{20,100}$/.test(one)));
 }
 const toDoor = ({ port, token }, path, more) =>
   ({ host: '127.0.0.1', port, path: `/claude/${path}`, agent: false, headers: { authorization: `Bearer ${token}`, 'x-way': WAY }, ...more });
@@ -85,9 +83,9 @@ const toDoor = ({ port, token }, path, more) =>
 /** One question to a board. Null when no board answers there. */
 const ask = (door, path, signal, method = 'GET', body = undefined) => new Promise((done) => {
   const line = knock(toDoor(door, path, { method, signal, timeout: LATE }), (response) => {
+    if (response.headers['x-proof'] !== door.proof) { line.destroy(); done(null); return; }
     const parts = [];
-    let size = 0;
-    response.on('data', (part) => { parts.push(part); if ((size += part.length) > MOST) line.destroy(); }).on('error', () => undefined).on('close', () => done(null));
+    response.on('data', (part) => { parts.push(part); }).on('error', () => undefined).on('close', () => done(null));
     response.on('end', () => { try { done({ status: response.statusCode, json: Object(JSON.parse(Buffer.concat(parts).toString('utf8'))) }); } catch { done(null); } });
   });
   line.on('error', () => done(null)).on('timeout', () => line.destroy());
@@ -190,7 +188,8 @@ async function answer({ method, params }, signal) {
     case 'initialize': return { protocolVersion: GREETED.includes(params?.protocolVersion) ? params.protocolVersion : GREETED[0], serverInfo: NAME, ...can };
     case 'server/discover': return whole({ supportedVersions: PLAIN, ...can }, HOLDS);
     case 'ping': return whole({});
-    case 'tools/list': begin(); return whole({ tools: TOOLS }, HOLDS);
+    // Never kept: whoever has the list already asks nothing of a connector that has just begun, and then no board knows that it is there.
+    case 'tools/list': begin(); return whole({ tools: TOOLS }, { ...HOLDS, ttlMs: 0 });
     case 'tools/call': {
       begin();
       const run = RUNS.get(params?.name);

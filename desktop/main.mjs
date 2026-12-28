@@ -20,6 +20,9 @@ import { openSettings } from './settings.mjs';
 
 const { values: options, positionals } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, close: { type: 'boolean' }, quiet: { type: 'boolean' }, codex: { type: 'string', multiple: true }, reports: { type: 'string' } }, strict: false, allowPositionals: true });
 const [asked] = [options.folder, positionals[0]].filter((one) => typeof one === 'string').map((one) => resolve(one));
+// Windows keeps the folder that a program works in as it is, and whatever this one starts works there too, like the Claude app, which goes on when this one ends.
+// Started by a double click on the program itself that would be its own folder, and no update could replace it.
+try { process.chdir(homedir()); } catch { /* a home folder that is not there, e.g. on a network */ }
 // Before the app is ready, or its icon would jump in the Dock. Windows does not know this.
 if (options.quiet) app.setActivationPolicy?.('accessory');
 

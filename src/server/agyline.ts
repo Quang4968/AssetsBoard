@@ -23,6 +23,8 @@ export interface AgyLine extends Pick<Talk, 'gone'> {
   greet(version: string): Promise<void>;
   /** Resolves once somebody is signed in. When nobody is, their page opens in the browser, so only a press may lead here. */
   signIn(patience: number): Promise<void>;
+  /** For all programs of Google that share this sign-in. Without it whoever is signed in is taken again, and no other account can come in. */
+  signOut(): Promise<void>;
   open(): Promise<Session>;
   /** Fails with Trouble when it begins with something else than an answer, or with what `signal` was aborted with. By then it has stopped. */
   put(session: Session, question: object[], signal: AbortSignal): Promise<Said>;
@@ -52,13 +54,14 @@ const STOPPING = 2000;
 const LONG = 3_600_000;
 const isWindows = process.platform === 'win32';
 
-/** What it says when a conversation begins. Models stand in one place or in the other, and the choices there may be in groups. */
+/** What it says when a conversation begins. Models stand in one place or in the other, and the choices there may be in groups. What is not there can also be null. */
 interface Begun {
   sessionId: string;
-  models?: { availableModels?: { modelId: string; name?: string }[] };
-  configOptions?: { id: string; options?: (Choice | { options: Choice[] })[] }[];
+  models?: { availableModels?: { modelId: string; name?: string }[] } | null;
+  configOptions?: { id: string; options?: (Choice | { options: Choice[] })[] }[] | null;
 }
 interface Choice { value: string; name?: string }
+interface Greeting { agentCapabilities?: { auth?: { logout?: object | null } | null } }
 interface Update { sessionUpdate?: string; content?: { text?: string } }
 
 /** Quick, good with words, and in every plan. Names come and go, so others will do as well, as long as it is a Gemini. */
@@ -87,9 +90,12 @@ export async function makeDesk(desk: string): Promise<void> {
   if (!await isThere()) await writeOwn(file, AGENT).catch(async (error: unknown) => { if (!await isThere()) throw error; });
 }
 
-export function startAgy({ program: [command, ...before], args, isOurs }: Agy, desk: string): AgyLine {
-  const child = spawn(command, [...before, ...args, '--agent', NAME, '--disable-telemetry'], { cwd: desk, env: envFor(isOurs), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !isWindows });
+export function startAgy({ program: [command, ...before], args }: Agy, desk: string): AgyLine {
+  const child = spawn(command, [...before, ...args, '--agent', NAME, '--disable-telemetry'], { cwd: desk, env: envFor(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !isWindows });
+  // It is known to leave helpers of the person behind, see agytraces.ts, and nobody else would ever end them.
+  child.on('exit', () => endByForce(child));
   let hear: (from: string, update: Update) => void = () => {};
+  let canSignOut = false;
   const { ask, tell, gone } = talkTo(child, ({ method, params }) => { if (method === 'session/update') hear(params.sessionId, params.update ?? {}); }, { jsonrpc: '2.0' },
     (method) => (method === 'session/request_permission' ? { outcome: { outcome: 'cancelled' } } : null));
 
@@ -102,13 +108,15 @@ export function startAgy({ program: [command, ...before], args, isOurs }: Agy, d
     gone, end,
     async greet(version) {
       const clientCapabilities = { fs: { readTextFile: false, writeTextFile: false }, terminal: false };
-      await ask('initialize', { protocolVersion: 1, clientCapabilities, clientInfo: { name: 'asset-board', title: 'Asset Board', version } });
+      const { agentCapabilities } = await ask<Greeting>('initialize', { protocolVersion: 1, clientCapabilities, clientInfo: { name: 'asset-board', title: 'Asset Board', version } });
+      canSignOut = Boolean(agentCapabilities?.auth?.logout);
     },
+    async signOut() { if (canSignOut) await ask('logout'); },
     async signIn(patience) { await ask('authenticate', { methodId: 'oauth-personal' }, patience); },
     async open() {
-      const { sessionId, models, configOptions = [] } = await ask<Begun>('session/new', { cwd: desk, mcpServers: [] });
+      const { sessionId, models, configOptions } = await ask<Begun>('session/new', { cwd: desk, mcpServers: [] });
       const named = (models?.availableModels ?? []).map(({ modelId: id, name = '' }) => ({ id, name }));
-      const choices = (configOptions.find(({ id }) => id === 'model')?.options ?? []).flatMap((one) => ('options' in one ? one.options : [one]));
+      const choices = (configOptions?.find(({ id }) => id === 'model')?.options ?? []).flatMap((one) => ('options' in one ? one.options : [one]));
       const choose = (configId: string, value: string) => ask('session/set_config_option', { sessionId, configId, value });
       return {
         id: sessionId, models: named.length ? named : choices.map(({ value: id, name = '' }) => ({ id, name })),
@@ -133,6 +141,8 @@ export function startAgy({ program: [command, ...before], args, isOurs }: Agy, d
       const asked = ask<{ stopReason?: string; usage?: { inputTokens?: number } }>('session/prompt', { sessionId, prompt }, LONG);
       try {
         const { stopReason = '', usage } = await Promise.race([asked, aborted(signal), aborted(strange.signal)]);
+        // Its answer may have come together with the tool.
+        strange.signal.throwIfAborted();
         return { text, end: stopReason, tokens: usage?.inputTokens ?? null };
       } catch (error) {
         const isIn = (some: Promise<unknown>) => Promise.race([some.then(() => true, () => true), sleep(STOPPING).then(() => false)]);

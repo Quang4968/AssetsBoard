@@ -98,10 +98,11 @@ function picture() {
   }
   return encodePng(pixels, size, size);
 }
-/** What the board itself would ask about it. */
+/** What the board itself would ask about it. That it is red and has white dots stands nowhere in the words: whoever names that has seen the picture. */
 function question() {
-  const item = { id: 'bong', name: 'Quả bóng', note: 'đỏ, chấm bi trắng', variants: [{ id: 'v1', file: 'v1.png' }] };
-  const { system, text, schema } = jobFor({ board: { name: 'Đồ chơi' }, items: [item] }, null, { kind: 'words', words: 'thêm một cái nơ xanh', pictures: ['v1'], together: false }, []);
+  const item = { id: 'bong', name: 'Quả bóng', note: '', variants: [{ id: 'v1', file: 'v1.png' }] };
+  const words = 'giữ nguyên như trong ảnh, ghi rõ đó là màu gì và hoạ tiết gì, rồi thêm một cái nơ xanh';
+  const { system, text, schema } = jobFor({ board: { name: 'Đồ chơi' }, items: [item] }, null, { kind: 'words', words, pictures: ['v1'], together: false }, []);
   return { system, text, schema, pictures: [picture()] };
 }
 
@@ -122,7 +123,11 @@ try {
   else if (does.ask) {
     const from = Date.now();
     const said = await gemini.ask(question(), 'Đồ chơi', new AbortController().signal).catch(tell);
-    if (said) say(`trả lời sau ${Date.now() - from} ms: ${JSON.parse(said).text}`);
+    if (said) {
+      const { text } = JSON.parse(said);
+      say(`trả lời sau ${Date.now() - from} ms: ${text}`);
+      say(/đỏ/i.test(text) && /trắng/i.test(text) ? 'có nhắc màu đỏ và màu trắng, hai điều chỉ có trong ảnh: Gemini xem được ảnh' : 'KHÔNG nhắc đủ màu đỏ và màu trắng, hai điều chỉ có trong ảnh: có thể Gemini chưa xem được ảnh');
+    }
     const [, tokens] = /(\d+) tokens read/.exec(lines.join('\n')) ?? [];
     // The usual agent brings 12,000 and more along for its tools.
     if (tokens) say(tokens < 5000 ? `đọc ${tokens} token: đúng là agent của Asset Board, không có công cụ nào` : `ĐỌC TỚI ${tokens} TOKEN: có thể agent của Asset Board không được dùng. Đừng hỏi thêm, báo lại số này.`);

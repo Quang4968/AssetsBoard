@@ -1,6 +1,5 @@
 /** Messages in JSON, one on each line, with a program that runs beside this one. So Codex is talked to, and the Antigravity CLI. */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createInterface } from 'node:readline';
 
 /** What the program tells by itself, e.g. that a picture is there. */
 export interface Note { method: string; params: Record<string, any> }
@@ -59,7 +58,7 @@ export function talkTo(child: ChildProcessWithoutNullStreams, hear: (note: Note)
   child.stdin.on('error', () => undefined);
   const write = (message: object) => { child.stdin.write(`${JSON.stringify({ ...common, ...message })}\n`); };
 
-  createInterface({ input: child.stdout }).on('line', (text) => {
+  function take(text: string): void {
     let message: any;
     try { message = JSON.parse(text); } catch { return; /* not for us */ }
     const { id, method, params, result, error } = message ?? {};
@@ -71,6 +70,13 @@ export function talkTo(child: ChildProcessWithoutNullStreams, hear: (note: Note)
     const asked = waiting.get(id);
     waiting.delete(id);
     if (error) asked?.fail(new LineError('refused', String(error.message ?? 'no reason'), typeof error.code === 'number' ? error.code : null)); else asked?.done(result);
+  }
+  // Not by readline: that one also breaks a line at signs which may well stand in the words of a person, and then the message is lost.
+  let parts: string[] = [];
+  child.stdout.setEncoding('utf8').on('data', (data: string) => {
+    const [first = '', ...others] = data.split('\n');
+    parts.push(first);
+    for (const next of others) { take(parts.join('')); parts = [next]; }
   });
 
   return {

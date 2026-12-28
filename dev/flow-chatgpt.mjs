@@ -97,7 +97,12 @@ await w.step('refused: the frame says why, its words come back with L, and in ot
   await page.key('l');
   await page.shown('.prompt[data-open]');
   same(await page.eval(`document.getElementById('prompt-text').value`), 'chuột Mickey cầm cốc', 'the words in the box');
-  await page.key('Escape');
+  await page.selectAll();
+  await page.type('chuột cầm cốc');
+  await page.press('Vẽ bằng ChatGPT', '.prompt');
+  await w.becomes(() => w.item(slug, 'Chuột cầm cốc')?.variants.length, 2, 'pictures in other words');
+  // With each picture ChatGPT also says how much is left. The next step is about that.
+  await w.becomes(line, '', 'the line');
 });
 
 await w.step('nothing left: every picture is told so, and the next press says when there is something again', async () => {

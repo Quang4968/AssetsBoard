@@ -32,7 +32,9 @@ const { path: scenario, asked } = play('scenario.json', {});
 const agy = play('agy.json', { account: false });
 let goOn;
 const half = new Promise((done) => { goOn = done; });
-const google = process.platform === 'win32' ? null : fakeGoogle({ program: programFor(agy.path), half: () => half });
+/** How the line to Google is: the first time it breaks off. */
+let line = 'cut';
+const google = process.platform === 'win32' ? null : { cut: fakeGoogle({ program: programFor(agy.path), way: 'cut' }), well: fakeGoogle({ program: programFor(agy.path), half: () => half }) };
 /** The words of every picture that ChatGPT was asked for. */
 const drawn = () => asked('turn/start').map(({ params: { input } }) => input.at(-1).text).filter((text) => text.includes('imagegen')).map((text) => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)).prompt);
 
@@ -47,7 +49,7 @@ const wrote = (text) => {
 async function web(address, options = {}) {
   const { headers = {}, body } = options;
   const say = (json, status = 200) => new Response(JSON.stringify(json), { status });
-  if (google && /^https:\/\/(?:cdn\.agentclientprotocol\.com|storage\.googleapis\.com)\//.test(address)) return google.fetch(address, options);
+  if (google && /^https:\/\/(?:cdn\.agentclientprotocol\.com|storage\.googleapis\.com)\//.test(address)) return google[line].fetch(address, options);
   if (!String(address).startsWith('https://generativelanguage.googleapis.com/')) throw new Error(`the walk does not go to ${address}`);
   if (headers['x-goog-api-key'] !== KEY) return say([{ error: { code: 400, message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }], 400);
   if (!body) return say({ models: [] });
@@ -219,15 +221,21 @@ await w.step('Claude writes without a key: its app takes the connector once, and
   same(claude.failures, [], 'what went wrong in the app');
 });
 
-await w.step('Gemini writes without a key too: its program is fetched and the person signs in, once, and then it is one press as before', async () => {
+await w.step('Gemini writes without a key too: its program is fetched, at the second try, the person signs in, and from then on it is one press as before', async () => {
   await pickLine('Gemini, dùng khoá');
   await pickLine('Cách nối Gemini…');
   await w.becomes(window, ['Nối với Gemini'], 'the window');
   if (google) {
     await page.press('Tải về từ Google', 'dialog');
+    await w.until(async () => (await page.texts('dialog')).join().includes('Chưa tải được Gemini từ Google'), 'why it did not come');
+    refused('/api/writers/gemini/here');
+    line = 'well';
+    await page.press('Tải về từ Google', 'dialog');
     await w.until(async () => /[3-6]\d%/.test((await page.texts('dialog .linking-got')).join()), 'how far it is');
     goOn();
   }
+  // Until then it is unpacked and started, and the page looks once a second.
+  await w.until(async () => (await page.texts('dialog')).join().includes('Gemini chưa đăng nhập'), 'the program that was fetched');
   await page.press('Đăng nhập Google', 'dialog');
   await w.until(() => agy.asked('browser').length, 'the page to sign in');
   agy.set({});

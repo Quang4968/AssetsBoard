@@ -55,10 +55,10 @@ App chỉ gửi khi người dùng máy đó bấm **Đồng ý gửi**. Cửa s
 
 | Tab | Mỗi dòng là |
 | --- | --- |
-| Quyết định | Một việc người dùng làm: nhờ vẽ, chốt, loại, sửa tay, cắt, bỏ chờ, hoàn tác, đổi phong cách, xuất ảnh… kèm tên món, mô tả đã gõ, phong cách, ai vẽ và mất bao lâu. Ảnh về cũng là một dòng |
+| Quyết định | Một việc người dùng làm: mở app, nhờ vẽ, chốt, loại, sửa tay, cắt, bỏ chờ, hoàn tác, đổi phong cách, xuất ảnh… kèm tên món, mô tả đã gõ, phong cách, ai vẽ và mất bao lâu. Sửa quy tắc vẽ thì kèm cả câu quy tắc. Ảnh về cũng là một dòng |
 | Lỗi | Một lần app báo lỗi: câu người dùng thấy, nguyên nhân bên dưới, và việc họ vừa làm |
 
-Cột **Máy** là 5 chữ ngẫu nhiên, mỗi máy một mã, không kèm tên người. Ai cần giúp thì đọc cho bạn mã ghi ở cuối cửa sổ hỏi để tìm đúng dòng.
+Dòng nào cũng có tên dự án, bản app và bản hệ điều hành. Cột **Máy** là 5 chữ ngẫu nhiên, mỗi máy một mã, không kèm tên người. Ai cần giúp thì đọc cho bạn mã ghi ở cuối cửa sổ hỏi để tìm đúng dòng.
 
 Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI, nó viết trên máy hay bằng khoá, và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
 

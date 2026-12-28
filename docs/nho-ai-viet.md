@@ -42,7 +42,7 @@ hàng nút ghi câu đó theo bộ nào. Đổi sang bộ khác thì nhờ viế
 | ChatGPT trên máy này | App ChatGPT đã đăng nhập, như khi vẽ | Bấm một nút | Trừ vào lượt của gói, ít hơn vẽ một ảnh nhiều |
 | Gemini trên máy này | Tài khoản Google, gói miễn phí cũng được | Bấm một nút | Trừ vào lượt của tài khoản |
 | Claude trên máy này | App Claude đã đăng nhập, gói miễn phí cũng được | Bấm nút, rồi bấm gửi trong app Claude | Trừ vào lượt của gói Claude |
-| Gemini, dùng khoá | Tài khoản Google và một khoá | Bấm một nút | Khoá miễn phí thì không mất tiền, có giới hạn số lần mỗi ngày |
+| Gemini, dùng khoá | Tài khoản Google và một khoá | Bấm một nút | Khoá miễn phí thì không mất tiền, có giới hạn số lần mỗi ngày. Khoá trả tiền thì Google tính tiền từng lần viết |
 | Claude, dùng khoá | Tài khoản Claude Console đã nạp tiền và một khoá | Bấm một nút | Khoảng 400 đến 3.200 đồng |
 
 Ba cách đầu dùng tài khoản bạn đang có, không cần khoá. Đang dùng khoá mà muốn đổi thì mở **Cách nối Gemini…** (hoặc Claude) trong menu. Khoá cũ vẫn còn đó cho tới khi bạn bấm quên nó.
@@ -78,6 +78,8 @@ Asset Board. Phải tự tay bấm gửi vì Anthropic không cho chương trìn
 - Claude hỏi có cho dùng “Asset Board” không thì chọn **Always allow**. Dòng chữ đỏ trên ô chat cũng là bình thường: nó nhắc rằng câu đó do app khác gõ vào.
 - Tả cả loạt thì mỗi lần gửi được 40 món. Có 60 món thì app Claude mở ra hai lần, bạn bấm gửi hai lần.
 - Mỗi lần nhờ để lại một đoạn chat trong app Claude.
+- App Asset Board thu nhỏ ảnh mẫu rồi gửi kèm. Bản chạy trong trình duyệt không thu nhỏ được, nên ảnh mẫu nặng quá thì Claude chỉ đọc quy tắc bằng chữ.
+- Hết lượt thì phải đợi. Ai đã bật usage credits trong Claude (**Settings > Usage**) thì lúc đó Claude tính tiền vào đó.
 
 ### ChatGPT
 
@@ -111,7 +113,7 @@ Tài khoản Google của công ty không tạo được khoá thì hỏi ngư�
 
 Không thấy nút **Create key** thì tài khoản của bạn chưa được phép tạo khoá, hãy hỏi người quản lý tài khoản Claude của công ty.
 
-Gói Claude Pro không gồm khoản này. Gói Max, Ultra và Team có một khoản tiền API mỗi tháng, phải nhận riêng trong phần Billing trên claude.ai.
+Tiền trừ ở Claude Console, gói Claude Pro không gồm khoản này. Gói Max, Ultra và Team có sẵn một khoản tiền API mỗi tháng, nhận ở mục **Billing** trên claude.ai.
 
 Giá trong bảng tính theo bảng giá của Claude Opus 5.6 tháng 12/2026 (4 USD cho một triệu token gửi đi, 20 USD cho một triệu token viết ra) và 26.300 đồng một USD: ít nhất là
 một câu ngắn không kèm skill, nhiều nhất là kèm nhiều skill dài. Tả cả loạt món thì câu trả lời dài hơn, 40 món tốn khoảng gấp đôi mức cao nhất đó.
@@ -164,7 +166,8 @@ Chỉ AI bạn chọn nhận những thứ này, và chỉ khi bạn bấm nhờ
   của Claude. Những gì gửi qua khoá thì mặc định không bị dùng để huấn luyện AI.
 - **OpenAI** (ChatGPT): như khi vẽ. Với gói cá nhân, họ có thể dùng để huấn luyện AI nếu bạn chưa tắt việc đó trong cài đặt của ChatGPT.
 
-Điều cần giữ kín thì đừng gửi bằng tài khoản cá nhân hay khoá miễn phí. Ghi nhớ có thể có tên người, tên khách hay việc riêng. Hãy xem trước rồi mới đánh dấu.
+Điều cần giữ kín thì đừng gửi bằng tài khoản cá nhân hay khoá miễn phí. Ghi nhớ có thể có tên người, tên khách hay việc riêng. Hãy xem trước rồi mới đánh dấu,
+và thỉnh thoảng xem lại: AI ghi thêm gì vào đó về sau thì phần mới cũng đi theo.
 
 ## Khoá, chương trình và lựa chọn nằm ở đâu
 
@@ -172,11 +175,14 @@ Chỉ AI bạn chọn nhận những thứ này, và chỉ khi bạn bấm nhờ
   `%APPDATA%\Asset Board\writers` trên Windows. App và bản chạy trong trình duyệt dùng chung chỗ này. Khoá không nằm trong project, nên người làm chung qua Git không có
   khoá của bạn: mỗi người tự thêm khoá của mình.
 - Skill, ghi nhớ bạn thêm và những gì bạn đánh dấu cũng nằm ở đó. Mỗi project trên máy có lựa chọn riêng.
-- Chương trình Gemini mà Asset Board tải về nằm trong thư mục `agy` ở đó. Đăng nhập Google thì chương trình ấy tự giữ.
+- Chương trình Gemini mà Asset Board tải về nằm trong thư mục `agy` ở đó. Đăng nhập Google thì chương trình ấy tự giữ. Nó còn giữ lại mỗi câu hỏi, kèm ảnh, trên máy này. Asset Board nhờ nó
+  xoá những câu đó sau khi dùng xong, có khi phải tới lần dùng sau, trên Windows thì nhiều nhất mỗi ngày một lần.
 - Phần nối với Claude nằm trong app Claude, ở mục **Extensions** của **Settings**, và gỡ cũng ở đó. Lúc đang mở, Asset Board để một file nhỏ trong thư mục `.asset-board` ở thư mục nhà để
   phần nối tìm thấy nó, đóng lại thì xoá.
 - Muốn xoá khoá khỏi máy thì mở **Cách nối Gemini…** (hoặc Claude), bấm **Khoá đang dùng**, rồi **Quên khoá này**. Khoá vẫn dùng được ở nơi khác cho tới khi bạn xoá nó ở trang của hãng. Lỡ để lộ khoá thì xoá ở
   trang đó ngay.
+- Gỡ Asset Board thì những thứ trên vẫn còn trên máy. Trước khi trả máy hay đưa máy cho người khác thì quên khoá, gỡ app, rồi xoá thư mục `~/Library/Application Support/Asset Board` (Mac)
+  hoặc `%APPDATA%\Asset Board` (Windows). Đừng nhầm với thư mục `Asset Board` ở thư mục nhà: board và ảnh của bạn nằm trong đó.
 
 ## Khi không được
 
@@ -185,7 +191,7 @@ Câu của bạn luôn được giữ khi AI không viết được. Lỗi do c�
 | Asset Board báo, hoặc bạn thấy | Làm gì |
 | --- | --- |
 | Google cần bạn đăng nhập lại | Bấm **Cách nối Gemini…**, rồi **Đăng nhập Google** |
-| Tài khoản Google này chưa dùng được Antigravity | Công ty chưa bật Antigravity, hoặc chủ tài khoản chưa đủ 18 tuổi. Đăng nhập tài khoản khác, hoặc dùng khoá |
+| Tài khoản Google này chưa dùng được Antigravity | Công ty chưa bật Antigravity, hoặc chủ tài khoản chưa đủ 18 tuổi. Bấm **Cách nối Gemini…**, rồi **Đăng nhập Google** để vào bằng tài khoản khác: Antigravity trên máy cũng đổi sang tài khoản đó. Hoặc dùng khoá |
 | Google muốn bạn xác minh tài khoản | Mở app Antigravity hoặc trang tài khoản Google để xác minh, xong rồi nhờ lại |
 | Google đã tắt Antigravity của tài khoản này | Bấm **Cách nối Gemini…**, rồi **Dùng khoá**, hoặc chọn AI khác |
 | Bấm **Thêm vào app Claude** mà app Claude không hỏi gì | Bấm lại lần nữa. Có thư mục với file `Asset-Board` hiện ra thì kéo file đó vào trang **Extensions** của app Claude |
@@ -201,6 +207,6 @@ Câu của bạn luôn được giữ khi AI không viết được. Lỗi do c�
 | Claude không trả lời được (400 …) | Có thể khoá được tạo với **Scope** là **Organization**. Tạo khoá khác, chọn một workspace |
 | AI làm mất chỗ nhắc ảnh `@` hoặc giá trị trong dấu `< >` | Bấm lại lần nữa. Vẫn vậy thì viết câu ngắn hơn, hoặc tự viết |
 | AI không viết gì, hoặc từ chối | Đổi lời: có thể câu có nội dung hãng đó không cho phép |
-| Chưa nối được | Kiểm tra mạng và VPN |
+| Chưa nối được | Kiểm tra mạng và VPN rồi thử lại |
 
 AI viết lạc đề thì xem lại những skill và ghi nhớ đang đánh dấu: bỏ bớt cái không liên quan rồi thử lại.

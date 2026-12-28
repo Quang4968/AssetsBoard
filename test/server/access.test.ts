@@ -140,6 +140,14 @@ suite('access', { concurrency: true }, () => {
     assert.ok(one.isReadKey(one.readKey) && !one.isReadKey(two.readKey) && !one.isReadKey(null));
   });
 
+  test('nothing that is told or written down holds a key, also not in the letters that the address of the page has it in', async (t) => {
+    const server = await serve(t);
+    const { hide, readKey } = createKeys(server.token);
+    // So Electron says it when the page does not come.
+    assert.equal(hide(`ERR_FAILED (-2) loading '${server.address({ theme: 'dark' })}'`), `ERR_FAILED (-2) loading '${server.origin}/web/index.html'`);
+    assert.equal(hide(`Bearer ${server.token}, ?k=${readKey}`), 'Bearer ***, ?k=***');
+  });
+
   test('with the key of an earlier run a page that is still open goes on', async (t) => {
     const first = await serve(t);
     const { board } = await pageOf(first).create('Đồ chơi');

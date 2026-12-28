@@ -51,9 +51,9 @@ export interface ServerOptions {
    */
   reports?: ReportsOptions;
   /**
-   * Lets an AI write what a picture is drawn from: ChatGPT as above, or Gemini and Claude with a key of the person's own. To each the person can lend skills and
-   * notes that AIs have on this machine. Default: nobody writes, and nothing outside of the project is read. `folder`: one of this program alone, for the keys and
-   * for what was chosen.
+   * Lets an AI write what a picture is drawn from: ChatGPT as above, or Gemini and Claude, each through what is on this machine or with a key of the person's own. To
+   * each the person can lend skills and notes that AIs have on this machine. Default: nobody writes, and nothing outside of the project is read. `folder`: one of
+   * this program alone, for the keys, for what was chosen and for the program that asks Gemini.
    */
   writers?: WritersOptions & Pick<LoreOptions, 'home'>;
   log?: (line: string) => void;

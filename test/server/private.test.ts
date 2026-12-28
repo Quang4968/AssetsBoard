@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHider, plainly } from '../../src/server/private.ts';
+import { timeOf } from '../speed.ts';
 
 const mac = createHider([['/Users/lan/Game Tết', 'dự án:'], ['/Applications/Asset Board.app/Contents/Resources/app/board', 'app:'], ['http://127.0.0.1:20311', 'trang:'], ['/Users/lan', '~']]);
 const windows = createHider([['C:\\Users\\Lan Nguyen\\Games\\Candy', 'dự án:'], ['C:\\Users\\Lan Nguyen', '~']]);
@@ -26,8 +27,20 @@ test('any other path loses its folders, however it is written', () => {
   for (const text of ["open 'C:\\Users\\Lan Nguyen\\Khach-ABC\\x.png'", 'D:\\Khach ABC\\mật\\x.png', '\\\\nas\\Khach\\x.png', 'C:/Khach ABC/x.png']) assert.doesNotMatch(windows(text), /Khach|mật|Lan|nas/, text);
 });
 
+test('the number that OpenAI has for an account is taken out as well', () => {
+  assert.equal(mac('Rate limit reached for gpt-image-2 in organization org-AbCdEfGh1JkLmNoPqRsTuVwX on tokens per min'), 'Rate limit reached for gpt-image-2 in organization (tài khoản) on tokens per min');
+  for (const text of ['user-avatar-frame-gold-large', 'org-chart-icon', 'proj_icon']) assert.equal(mac(text), text, 'the name of an item');
+});
+
 test('words that a person typed stay as they are', () => {
   for (const text of ['gấu / thỏ / voi', 'và/hoặc nơ đỏ, tỉ lệ 1/2', 'Gấu bông như @Gấu 1', '20/30 px, 3:4', '1 / 2 / 3', 'nửa đen/nửa trắng (trái/phải)']) assert.equal(mac(text), text);
+});
+
+test('a picture that somebody has pasted as text, or that a tool has put into its error, holds nobody up', () => {
+  for (const [name, part] of [['of a picture', '/9j/4AAQSkZJRgABAQ'], ['without any sign', 'a'], ['with dots', 'a.'], ['with slashes', '/a'], ['with quotes', '"/a '], ['with @', 'a@']] as const) {
+    const time = timeOf(() => mac(part.repeat(200_000 / part.length)));
+    assert.ok(time < 1000, `${name}: ${Math.round(time)} ms`);
+  }
 });
 
 test('of what another program says only the beginning gets into the log, without quotes and ids', () => {

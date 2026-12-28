@@ -6,7 +6,7 @@ import { suite, test, type TestContext } from 'node:test';
 import { fakeGoogle, programFor, type Build, type Entry, type Google } from '../../dev/fake-google.mjs';
 import { createAgy, type AgyOptions } from '../../src/server/agy.ts';
 import { createPrograms, foldersFor, isAtLeast, versionOf } from '../../src/server/agyprogram.ts';
-import { answerIn, backIn, partsOf, troubleIn } from '../../src/server/agywords.ts';
+import { answerIn, backIn, partsOf, troubleIn, troubleOf } from '../../src/server/agywords.ts';
 import type { Question } from '../../src/server/chatgpt.ts';
 import { answerTo } from '../../src/server/errors.ts';
 import { clock, Trouble } from '../../src/server/trouble.ts';
@@ -15,7 +15,7 @@ import { asked, codex, item, later, pageOf, png, serve, sleep, tempFolder, tree,
 
 const NO_CHAIN = process.platform === 'win32' && 'only an .exe is a program there, and the stand-in is none';
 // Whatever keys lie around on a machine, none of them pays for this.
-const KEYS = { GEMINI_API_KEY: 'AIza-somebody-pays', GOOGLE_API_KEY: 'AIza-somebody-else-pays', GOOGLE_GEMINI_BASE_URL: 'http://127.0.0.1:9' };
+const KEYS = { GEMINI_API_KEY: 'AIza-somebody-pays', GOOGLE_API_KEY: 'AIza-somebody-else-pays', GOOGLE_GEMINI_BASE_URL: 'http://127.0.0.1:9', AGY_ADC_AUTH: 'true' };
 Object.assign(process.env, KEYS);
 
 const nowhere = (async (address: string) => assert.fail(`nothing here may ask for ${address}`)) as unknown as typeof fetch;
@@ -31,7 +31,7 @@ function gemini(t: TestContext, scenario: object = {}, { times, ...more }: Parti
   const log: string[] = [];
   const one = createAgy({
     version: '1.2.3', folder, home: tempFolder(t), fetch: nowhere, log: (line) => { log.push(line); }, program: [process.execPath, join(import.meta.dirname, '../../dev/fake-agy.mjs'), path],
-    times: { settle: 0, fresh: 0, calm: 0, kept: 0, ...times }, ...more,
+    times: { settle: 0, fresh: 0, kept: 0, ...times }, ...more,
   });
   later(t, one.stop);
   const calls = (method: string) => asked(path).filter((line) => line.method === method);
@@ -70,6 +70,20 @@ suite('what is asked, and what is read in the answer', { concurrency: true }, ()
     assert.equal(troubleIn('⚠ Quota limit reached').message, 'Hết lượt Gemini của tài khoản này. Cần ngay thì chọn AI khác để viết.');
   });
 
+  test('what the program of Google says to people is understood, also where no code stands beside it', () => {
+    // From its changelog (1.3.3, 1.5.25, 1.5.32, 1.6.0), its help for companies, and the program itself.
+    const said: [string, kind: string, says: RegExp][] = [
+      ['Authentication expired. Please log back in.', 'out', /đăng nhập lại/], ['You are not logged into Antigravity.', 'out', /đăng nhập lại/],
+      ['5-hour usage limit reached', 'spent', /^Hết lượt Gemini/], ['Model quota reached', 'spent', /^Hết lượt Gemini/],
+      ['Your organization is out of prepaid AI credits. Contact your administrator to add more credits.', 'capped', /người quản lý tài khoản/],
+      ["RESOURCE_EXHAUSTED (code 429): Your organization's prepaid balance is insufficient. Contact your administrator to add prepaid credits.", 'capped', /người quản lý tài khoản/],
+      ['Spending limit reached (user or project)', 'capped', /người quản lý tài khoản/],
+      ['Antigravity is not currently available in your subscription.', 'forbidden', /gói của công ty/], ['Access is restricted. Run /logout to sign in with another account.', 'forbidden', /tài khoản khác/],
+      ['Our servers are experiencing high traffic right now, please try again in a minute.', 'busy', /quá tải/],
+    ];
+    for (const [text, kind, says] of said) { const { kind: its, message } = troubleIn(`\n⚠ ${text}\n`); assert.deepEqual([its, says.test(message)], [kind, true], `${text} ${message}`); }
+  });
+
   test('the words of the person arrive whole: less of what is lent goes along, or it is not asked at all', () => {
     const lent = 'ồ'.repeat(70_000);
     const long = question('voi', { text: `The board: x\n<lent>\n${lent}\n</lent>\nThe words of the artist:\nvoi` });
@@ -99,7 +113,8 @@ suite('one question', { concurrency: true }, () => {
     assert.equal(await ask('gấu "bông" 🧸', go, { pictures: [picture] }), 'gấu "bông" 🧸, tròn và bóng');
     const { args, cwd, env } = calls('start')[0]!.params;
     assert.deepEqual([args, realpathSync.native(cwd)], [['acp', '--agent', 'asset-board-writer', '--disable-telemetry'], realpathSync.native(join(folder, 'desk'))]);
-    for (const name of [...Object.keys(KEYS), 'AGY_CLI_DISABLE_AUTO_UPDATE']) assert.ok(!env.includes(name), `${name}: no key of theirs pays for it, and their own program goes on looking after itself`);
+    for (const name of Object.keys(KEYS)) assert.ok(!env.includes(name), `${name}: no key of theirs pays for it`);
+    assert.ok(env.includes('AGY_CLI_DISABLE_AUTO_UPDATE'), 'whatever it has started ends with it, and an update of their own program shall not be cut off in the middle');
     assert.deepEqual(tree(join(folder, 'desk')), ['.agents/agents/asset-board-writer.md']);
     const agent = readFileSync(join(folder, 'desk/.agents/agents/asset-board-writer.md'), 'utf8');
     for (const line of ['name: asset-board-writer', 'tools: []', 'excludeDefaultComponents: true', 'inheritCustomizations: false', 'inheritMcp: false']) assert.ok(agent.split('\n').includes(line), line);
@@ -211,10 +226,13 @@ suite('one question', { concurrency: true }, () => {
   });
 
   test('one that wants to use a tool is not our agent: it is ended, and nothing it says counts', async (t) => {
-    const { ask, pids, calls } = gemini(t, { write: 'tool' });
-    assert.equal((await why(ask())).kind, 'tool');
-    assert.equal(runs(pids()[0]!), false);
-    assert.deepEqual([calls('session/prompt').length, calls('tool').length], [1, 0], 'before the tool is done, and it is not asked again');
+    // The tool of the first is never done. The second has its answer ready in the same moment.
+    for (const write of ['tool', 'tooled']) {
+      const { ask, pids, calls } = gemini(t, { write });
+      assert.equal((await why(ask())).kind, 'tool', write);
+      await until(() => !runs(pids()[0]!));
+      assert.equal(calls('session/prompt').length, 1, `${write}: it is not asked again`);
+    }
   });
 
   test('nobody allows it anything, and nobody reads a file for it', async (t) => {
@@ -263,7 +281,8 @@ suite('how it is', { concurrency: true }, () => {
     assert.deepEqual([pids().length, calls('session/new').length, calls('authenticate').length], [1, 1, 0]);
     await ask();
     assert.deepEqual([pids().length, calls('session/new').length], [1, 1], 'the question goes into the conversation that the look has begun');
-    assert.match(log.join('\n'), /1\.6\.4 is ready after \d+ ms with 6 models/);
+    await ask();
+    assert.deepEqual(log.filter((line) => /^gemini: 1\.6\.4 is ready after \d+ ms with gemini-4-neon-high, .*gemini-helium-low, /.test(line)).length, 1, 'once for each start');
   });
 
   test('each state in which it cannot write has a name of its own, and whoever asks all the same hears what to do', async (t) => {
@@ -275,9 +294,8 @@ suite('how it is', { concurrency: true }, () => {
     };
     assert.deepEqual(await says({ account: false }), ['out', 'Gemini cần bạn đăng nhập Google. Bấm “Cách nối Gemini…” để đăng nhập.', UNLINKED]);
     assert.deepEqual(await says({ offline: true }), ['offline', 'Chưa nối được với Gemini. Kiểm tra mạng rồi thử lại.', 502]);
-    assert.deepEqual(await says({ start: 'fails' }), ['old', 'Chương trình Gemini trên máy này đã cũ. Bấm “Cách nối Gemini…” để tải bản mới.', UNLINKED]);
     const before = pids().length;
-    assert.equal((await says({ version: '1.6.1' }))[0], 'old');
+    assert.deepEqual(await says({ version: '1.6.1' }), ['old', 'Chương trình Gemini trên máy này đã cũ. Bấm “Cách nối Gemini…” để tải bản mới.', UNLINKED]);
     assert.equal((await says({ version: 'editor' }))[0], 'missing', 'the editor of the same name is none');
     assert.equal(pids().length, before, 'and neither of them is started');
     set({ version: '1.10.0' });
@@ -289,7 +307,7 @@ suite('how it is', { concurrency: true }, () => {
 
   test('whatever comes to light in an answer is known from then on', async (t) => {
     for (const [write, state] of [['out', 'out'], ['cut', 'offline'], ['retired', 'old']] as const) {
-      const it = gemini(t, { write }, { times: { fresh: 60_000, calm: 60_000 } });
+      const it = gemini(t, { write }, { times: { fresh: 60_000 } });
       assert.equal((await why(it.ask())).kind, state);
       assert.equal(await it.state(), state);
       await until(() => !runs(it.pids()[0]!));
@@ -301,10 +319,40 @@ suite('how it is', { concurrency: true }, () => {
     assert.equal(await it.state(), 'ready');
   });
 
-  test('without a line to Google a page may look again and again, and it is tried only now and then', async (t) => {
-    const { state, pids } = gemini(t, { offline: true }, { times: { calm: 60_000 } });
-    for (let n = 0; n < 5; n++) assert.equal(await state(), 'offline');
-    assert.equal(pids().length, 1);
+  test('whoever tries again when the network is back hears how it is now, not how it was', async (t) => {
+    const { state, set } = gemini(t, { offline: true });
+    assert.equal(await state(), 'offline');
+    set({ offline: false });
+    assert.equal(await state(), 'ready');
+    // Also when that took a while: a network that comes back tells so only once, and maybe in the middle of a look.
+    const other = gemini(t, { offline: true, slow: true }, { times: { fresh: 300 } });
+    const looking = other.state();
+    await until(() => other.calls('session/new').length);
+    await sleep(300);
+    other.set({ slow: false });
+    assert.equal(await looking, 'offline');
+    other.set({ offline: false });
+    assert.equal(await other.state(), 'ready');
+  });
+
+  test('a try that takes long is not answered with how it was before', async (t) => {
+    const { state, set } = gemini(t, { offline: true }, { times: { soon: 300 } });
+    await until(async () => await state() === 'offline');
+    set({ offline: false, slow: true });
+    assert.equal(await state(), 'looking', 'the page looks again then');
+    set({ slow: false });
+    await until(async () => await state() === 'ready');
+  });
+
+  test('what keeps Gemini from beginning is told, and not taken for a broken line', async (t) => {
+    const { look, step, ask, folder, set } = gemini(t, { opens: 'busy' });
+    assert.equal((await why(look())).message, 'Gemini đang quá tải. Đợi một lát rồi thử lại.');
+    assert.equal((await step('open')).state, 'offline', 'no other state comes closer');
+    set({ opens: undefined });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'asked'), 'where a folder has to be');
+    assert.equal((await why(ask())).message, 'Gemini không viết được. Thử lại lần nữa.');
+    for (const isAsked of [true, false]) assert.equal(troubleOf(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }), isAsked).message, 'Ổ đĩa đã đầy nên Gemini chưa viết được. Xoá bớt file trên máy rồi thử lại.');
   });
 
   test('a look that takes long says so and goes on, and does not disturb a question', async (t) => {
@@ -360,6 +408,32 @@ suite('how it is', { concurrency: true }, () => {
     await until(() => !runs(alone.pids()[0]!));
   });
 
+  test('an account that Google does not let in makes room for another one, and until then nobody hears that Gemini is ready', async (t) => {
+    const { ask, look, state, step, calls, set } = gemini(t, { account: 'công ty', write: 'barred' });
+    const { message } = await why(ask());
+    assert.match(message, /Đăng nhập tài khoản khác/);
+    assert.equal((await why(look())).message, message, 'its program itself has nothing to say against it');
+    assert.equal((await step('open')).state, 'out');
+    await step('signIn');
+    await until(() => calls('browser').length);
+    assert.equal(calls('logout').length, 1, 'or the same account would be taken once more, without a page');
+    set({ account: 'của mình', write: 'well' });
+    await until(async () => await state() === 'ready');
+    assert.equal(await ask(), 'voi, tròn và bóng');
+  });
+
+  test('nobody is signed out whose account Google has closed or wants to see verified: that would be of no help', async (t) => {
+    for (const write of ['closed', 'unverified']) {
+      const { ask, look, step, calls, set, state } = gemini(t, { write });
+      const { message } = await why(ask());
+      assert.equal((await why(look())).message, message);
+      set({ write: 'well' });
+      if (write === 'closed') { await step('signIn'); await until(async () => await state() === 'ready'); }
+      assert.equal(await ask(), 'voi, tròn và bóng');
+      assert.deepEqual([await state(), calls('logout').length, calls('browser').length], ['ready', 0, 0], write);
+    }
+  });
+
   test('steps that are not for Gemini change nothing', async (t) => {
     const { step, pids } = gemini(t);
     for (const one of ['join', 'open'] as LocalStep[]) assert.equal((await step(one)).state, 'looking');
@@ -411,6 +485,16 @@ suite('how it is', { concurrency: true }, () => {
     await until(() => !runs(later.pids()[0]!));
     await sleep(100);
     assert.deepEqual([later.calls('clean').length, readdirSync(join(later.folder, 'asked')).length, readdirSync(join(folder, 'asked')).length, pids().length], [0, 1, 0, 1]);
+  });
+
+  test('when it ends by itself, idle or in a crash, what it has started for the person does not stay behind', { skip: process.platform === 'win32' && 'there nobody knows any more what belonged to it' }, async (t) => {
+    const { ask, calls, set } = gemini(t, { helper: true }, { times: { idle: 50, kept: 60_000 } });
+    const helper = (n: number) => until(() => calls('helper')[n]?.params.pid as number | undefined);
+    await ask();
+    await until(async () => !runs(await helper(0)));
+    set({ write: 'dead' });
+    await why(ask());
+    await until(async () => !runs(await helper(1)));
   });
 
   test('conversations are not removed as long as another program of ours runs, and then all of them are', async (t) => {
@@ -488,7 +572,7 @@ suite('where it is, and getting it', { concurrency: true }, () => {
       ['no newer', { version: '1.6.1' }, 1], ['no file', { change: (_, entry: Entry) => { entry.distribution.binary = {}; } }, 1], ['moved', { change: (_, entry) => { entry.id = 'gone'; } }, 1],
       ...['http://storage.googleapis.com/antigravity-public/a', 'https://storage.googleapis.com.example.test/antigravity-public/a', 'https://lan@storage.googleapis.com/antigravity-public/a',
         'https://storage.googleapis.com/antigravity-public/../other/a', 'https://storage.googleapis.com/other/antigravity-public/a', 'file:///antigravity-public/a', 'a'].map((archive): [string, Partial<Google>, number] => ['moved', { change: at(archive) }, 1]),
-      ...[{ sha256: '' }, { cmd: '../../bin/sh' }, { cmd: '/bin/sh' }, { cmd: '' }, { args: ['-p', 'x'] }, { args: ['acp', '--dangerously-skip-permissions'] }, { args: null }].map((other): [string, Partial<Google>, number] => ['moved', { change: (build) => { Object.assign(build, other); } }, 1]),
+      ...[{ sha256: '' }, { cmd: '../../bin/sh' }, { cmd: '/bin/sh' }, { cmd: '' }, { args: ['-p', 'x'] }, { args: ['acp', '--dangerously-skip-permissions'] }, { args: ['acp', '--log-file', '/Users/lan/.zshrc'] }, { args: ['acp', '--log-file=../../keys.json'] }, { args: null }].map((other): [string, Partial<Google>, number] => ['moved', { change: (build) => { Object.assign(build, other); } }, 1]),
     ];
     for (const [kind, google, asks] of ways) {
       const { get, folder, web, programs } = shop(t, google);
@@ -574,6 +658,32 @@ suite('where it is, and getting it', { concurrency: true }, () => {
     assert.deepEqual((await programs.find()).all.map(({ version }) => version), ['1.6.9']);
   });
 
+  test('one that does not hold out makes way for a copy of Google, and when that one does not either only a key is left', { skip: NO_CHAIN }, async (t) => {
+    const [theirs, googles, home] = [codex(t, { opens: 'dead' }), codex(t), tempFolder(t)];
+    mkdirSync(join(home, '.local/bin'), { recursive: true });
+    writeFileSync(join(home, '.local/bin/agy'), programFor(theirs.path), { mode: 0o755 });
+    const { look, step, state, ask, log } = gemini(t, {}, { program: undefined, home, fetch: fakeGoogle({ program: programFor(googles.path) }).fetch, times: { idle: 50 } });
+    const starts = (path: string) => asked(path).filter(({ method }) => method === 'start').length;
+    for (const start of [undefined, 'fails']) {
+      theirs.set({ start });
+      assert.match((await why(look())).message, /không khởi động được.*tải bản mới.*vẫn vậy thì dùng khoá Gemini/);
+      assert.equal((await step('open')).state, 'old', 'the window offers a new copy then');
+    }
+    theirs.set({ start: undefined });
+    await step('get');
+    await until(async () => await state() === 'ready');
+    const before = starts(theirs.path);
+    assert.equal(await ask(), 'voi, tròn và bóng');
+    await until(() => log.at(-1)?.endsWith('removed'));
+    assert.deepEqual([await ask(), starts(googles.path), starts(theirs.path)], ['voi, tròn và bóng', 2, before], 'the one that ends is not tried again as long as there is another');
+    googles.set({ opens: 'dead' });
+    assert.equal((await why(ask())).kind, 'gone');
+    const { status, sentence } = answerTo(await why(ask()));
+    assert.deepEqual([status, /không khởi động được.*dùng khoá Gemini/.test(sentence)], [UNLINKED, true]);
+    googles.set({ opens: undefined });
+    assert.equal(await ask(), 'voi, tròn và bóng', 'each gets another chance with the next press');
+  });
+
   test('a fetch that fails is told once, and then it is missing as before', async (t) => {
     const { look, step, state } = gemini(t, {}, { program: undefined, fetch: fakeGoogle({ program: Buffer.from('x'), way: 'cut' }).fetch });
     await step('get');
@@ -590,6 +700,28 @@ suite('where it is, and getting it', { concurrency: true }, () => {
     await stop();
     assert.deepEqual(copies(join(folder, 'program')), []);
   });
+});
+
+// Not in a suite: the clock is that of all tests.
+test('whoever has heard why it came to nothing hears right after it how it is, and nothing is started for that', async (t) => {
+  const { step, look, state, pids, log } = gemini(t, { account: false, signIn: 'blind' }, { times: { fresh: 1000 } });
+  await step('signIn');
+  await until(() => log.at(-1)?.startsWith('gemini: no sign-in'));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2000 });
+  assert.match((await why(look())).message, /^Chưa mở được trình duyệt/);
+  assert.deepEqual([await state(), pids().length], ['out', 1]);
+});
+
+test('whoever has taken a larger plan does not wait for days until the old one goes on: after ten minutes a press asks again', async (t) => {
+  const { ask, calls, set } = gemini(t, { write: 'spent' });
+  assert.equal((await why(ask())).kind, 'spent');
+  set({ write: 'well' });
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: start + 540_000 });
+  assert.equal((await why(ask())).kind, 'spent');
+  assert.equal(calls('session/prompt').length, 1);
+  t.mock.timers.setTime(start + 660_000);
+  assert.equal(await ask(), 'voi, tròn và bóng');
 });
 
 test('from the page: Gemini on this machine writes with the pictures and the style, and what is wrong comes back as a sentence', async (t) => {

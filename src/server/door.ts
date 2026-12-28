@@ -27,6 +27,8 @@ export interface Waiting {
   text: string;
   pictures: View[];
   isRead: boolean;
+  /** The model has fetched it. */
+  read(): void;
   /** What the model has to correct, in words for it. Null: its texts are taken. */
   take(texts: Text[]): string | null;
 }
@@ -47,6 +49,8 @@ interface DoorOptions { home: string; waiting: ReadonlyMap<string, Waiting>; cha
 const WAY = '1';
 const OLD = 'This connector does not fit the Asset Board that is open, and has to be installed again. Tell the person to go back to Asset Board, which says what to do.';
 const TAKEN = 'It is in Asset Board now. Tell the artist so in one short sentence, in their language.';
+const done = (code: string): string => `Request ${code} is done: its words are in Asset Board already, and nothing has changed there now. `
+  + 'If you have other words for it, give them to the artist here in the chat, so that they can copy them.';
 const NOT_FOR_YOU = 'Chỗ này chỉ dành cho phần nối với app Claude.';
 /** Bytes of what a model sends, and texts in it. Nobody has asked for more. */
 const [LARGE, MANY] = [1_000_000, 1000];
@@ -55,10 +59,14 @@ const BEAT = 20_000;
 
 export function createDoor({ home, waiting, changed, log }: DoorOptions): Door {
   const keys = createKeys();
+  /** Goes back with each answer, and stands nowhere else but in the file: by that the connector knows a board from a program that has the port of one that was cut off. */
+  const proof = randomBytes(32).toString('base64url');
   const folder = join(home, '.asset-board/doors');
   const file = join(folder, `${randomBytes(6).toString('hex')}.json`);
   /** The app starts several connectors: one for its chats, and others for what else it does. */
   const lines = new Set<ServerResponse>();
+  /** The codes of what was answered. Some models send the same twice, or once more when the person asks for something else in the chat. */
+  const answered = new Set<string>();
   let isOld = false;
   const beats = setInterval(() => { for (const line of lines) line.write(':\n\n'); }, BEAT);
   beats.unref();
@@ -84,11 +92,12 @@ export function createDoor({ home, waiting, changed, log }: DoorOptions): Door {
         const left = Object(await readFile(join(folder, name), 'utf8').then(JSON.parse).catch(() => null)) as { pid?: unknown };
         if (!isRunning(left.pid)) await rm(join(folder, name), { force: true });
       }
-      await writeOwn(file, JSON.stringify({ port, token: keys.token, pid: process.pid }));
+      await writeOwn(file, JSON.stringify({ port, token: keys.token, proof, pid: process.pid }));
     },
     async answer(request, response, { parts: [area, code, ...rest], query }) {
       const { method, headers } = request;
       if (!keys.isToken(headers.authorization)) throw new Refusal(401, NOT_FOR_YOU);
+      response.setHeader('x-proof', proof);
       if (headers['x-way'] !== WAY) { isOld = true; changed(); sendJson(response, 409, { said: OLD }); return; }
       if (method === 'GET' && area === 'line' && !code) { hold(response, query); return; }
       if (area !== 'requests' || rest.length) throw new Refusal(404, NOT_FOR_YOU);
@@ -96,10 +105,16 @@ export function createDoor({ home, waiting, changed, log }: DoorOptions): Door {
       const texts = method === 'PUT' ? textsIn(await readBody(request, LARGE, NOT_FOR_YOU)) : null;
       // The person may have stopped it meanwhile.
       const one = waiting.get(code ?? '');
+      if (!one && code && answered.has(code)) { sendJson(response, 410, { said: done(code) }); return; }
       if (!one) throw new Refusal(404, NOT_FOR_YOU);
-      if (texts) { const wrong = one.take(texts); sendJson(response, wrong ? 422 : 200, { said: wrong ?? TAKEN }); return; }
+      if (texts) {
+        const wrong = one.take(texts);
+        if (!wrong) answered.add(one.code);
+        sendJson(response, wrong ? 422 : 200, { said: wrong ?? TAKEN });
+        return;
+      }
       if (method !== 'GET') throw new Refusal(405, NOT_FOR_YOU);
-      one.isRead = true;
+      one.read();
       sendJson(response, 200, { text: one.text, pictures: one.pictures.map(({ type, data }) => ({ type, data: data.toString('base64') })) });
     },
     async close() {

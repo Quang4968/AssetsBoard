@@ -3,6 +3,7 @@
  * tells so in the middle of the text and ends like any other time.
  */
 import { trimLent } from '../core/writing.ts';
+import { FULL } from './agyprogram.ts';
 import type { Question } from './chatgpt.ts';
 import { codeOf } from './errors.ts';
 import { LineError } from './line.ts';
@@ -61,17 +62,18 @@ const THERE = 'Bấm “Cách nối Gemini…” để';
 const SIGNS: [sign: RegExp, kind: string, sentence: string][] = [
   [/VALIDATION_REQUIRED|verify your account/i, 'unverified', 'Google muốn bạn xác minh tài khoản trước. Mở app Antigravity hoặc trang tài khoản Google để xác minh, xong rồi thử lại.'],
   [/disabled in this account/i, 'closed', 'Google đã tắt Antigravity của tài khoản này nên Gemini trên máy không viết được. Dùng khoá Gemini, hoặc chọn AI khác để viết.'],
-  [/not eligible for|SUBSCRIPTION_REQUIRED/i, 'forbidden', 'Tài khoản Google này chưa dùng được Antigravity, có thể vì tuổi, quốc gia hoặc gói của công ty. Đăng nhập tài khoản khác, hoặc dùng khoá Gemini.'],
+  [/not eligible for|SUBSCRIPTION_REQUIRED|not currently available in your subscription|sign in with another account/i, 'forbidden', 'Tài khoản Google này chưa dùng được Antigravity, có thể vì tuổi, quốc gia hoặc gói của công ty. Đăng nhập tài khoản khác, hoặc dùng khoá Gemini.'],
+  [/prepaid (?:balance|AI credits)|spending limit/i, 'capped', 'Công ty của bạn đã hết tiền hoặc chạm hạn mức cho Antigravity. Nhờ người quản lý tài khoản nạp thêm, hoặc chọn AI khác để viết.'],
   [/no longer supported/i, 'old', `Google không nhận bản Antigravity CLI trên máy này nữa. ${THERE} tải bản mới.`],
   [/blocked by (?:Gemini's filters|content safety)/i, 'refused', 'Gemini không viết vì lời mô tả hoặc ảnh có nội dung họ không cho phép. Đổi lời rồi thử lại.'],
   [/RESOURCE_EXHAUSTED|code 429/, 'hurried', 'Gemini đang bị hỏi dồn, hoặc không nhận câu này. Đợi một phút rồi thử lại. Vẫn vậy thì bỏ bớt skill và ghi nhớ dùng kèm.'],
-  [/UNAUTHENTICATED|code 401|not logged in|Authentication required/i, 'out', `Google cần bạn đăng nhập lại. ${THERE} đăng nhập.`],
+  [/UNAUTHENTICATED|code 401|not logged in|Authentication (?:required|expired)/i, 'out', `Google cần bạn đăng nhập lại. ${THERE} đăng nhập.`],
   [/NOT_FOUND|code 404|unknown model|\bmodel\b.{0,80}\b(?:unavailable|not available)/i, 'no model', 'Gemini vừa trục trặc. Bấm lại lần nữa.'],
   [/PERMISSION_DENIED|code 403/, 'forbidden', 'Google chưa cho tài khoản này dùng Gemini trên máy. Đăng nhập tài khoản khác, hoặc dùng khoá Gemini.'],
-  [/UNAVAILABLE|code 50\d/, 'busy', 'Gemini đang quá tải. Đợi một lát rồi thử lại.'],
+  [/UNAVAILABLE|code 50\d|high traffic/, 'busy', 'Gemini đang quá tải. Đợi một lát rồi thử lại.'],
   [/network issue|request failed:|stream idle timeout|no such host|TLS handshake|connection (?:reset|refused)|\bEOF\b/i, 'offline', 'Chưa nối được với Gemini. Kiểm tra mạng rồi thử lại.'],
 ];
-const SPENT = /quota (?:limit )?reached|QUOTA_EXHAUSTED/i;
+const SPENT = /(?:quota|usage)(?: limit)? reached|QUOTA_EXHAUSTED/i;
 /** e.g. 4h33m33s */
 const LEFT = /Resets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)/;
 const UNITS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1000, ms: 1 };
@@ -97,9 +99,10 @@ export function troubleIn(said: string, end = 'end_turn', now = new Date()): Tro
 }
 
 /** What the person hears who asks while Gemini cannot answer, by the state that it is in. */
-export function notNow(state: 'missing' | 'old' | 'out' | 'getting' | 'signing' | 'offline'): Trouble {
+export function notNow(state: 'missing' | 'old' | 'broken' | 'out' | 'getting' | 'signing' | 'offline'): Trouble {
   const sentences = {
     missing: `Máy này chưa có Gemini. ${THERE} tải về.`, old: `Chương trình Gemini trên máy này đã cũ. ${THERE} tải bản mới.`, out: `Gemini cần bạn đăng nhập Google. ${THERE} đăng nhập.`,
+    broken: 'Chương trình Gemini trên máy này không khởi động được. Thử lại lần nữa, hoặc tải bản mới. Tải rồi mà vẫn vậy thì dùng khoá Gemini.',
     getting: 'Đang tải Gemini về máy này. Tải xong rồi bấm lại.', signing: 'Đang chờ bạn đăng nhập Google trong trình duyệt. Xong rồi bấm lại.', offline: 'Chưa nối được với Gemini. Kiểm tra mạng rồi thử lại.',
   };
   return new Trouble(sentences[state], 'one', state, state === 'out');
@@ -109,10 +112,10 @@ export function notNow(state: 'missing' | 'old' | 'out' | 'getting' | 'signing' 
 export function troubleOf(error: unknown, isAsked: boolean): Trouble {
   if (error instanceof Trouble) return error;
   if ((error as Error | null)?.name === 'TimeoutError') return new Trouble('Gemini trả lời quá lâu. Thử lại lần nữa.', 'one', 'late');
+  if (FULL.includes(codeOf(error))) return new Trouble('Ổ đĩa đã đầy nên Gemini chưa viết được. Xoá bớt file trên máy rồi thử lại.', 'one', 'no room');
   if (!(error instanceof LineError)) return new Trouble('Gemini không viết được. Thử lại lần nữa.', 'one', codeOf(error) || 'unexpected');
   if (error.code === -32000) return notNow('out');
   if (error.kind === 'silent') return notNow('offline');
-  // One that ends before anybody has asked it anything may be broken, and a new one helps.
-  if (error.kind === 'gone') return isAsked ? new Trouble('Gemini vừa bị tắt giữa chừng. Thử lại lần nữa.', 'one', 'gone') : notNow('old');
+  if (error.kind === 'gone') return isAsked ? new Trouble('Gemini vừa bị tắt giữa chừng. Thử lại lần nữa.', 'one', 'gone') : notNow('broken');
   return troubleIn(`⚠ ${error.message}`);
 }

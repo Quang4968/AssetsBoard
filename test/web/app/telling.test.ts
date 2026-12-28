@@ -23,12 +23,12 @@ const board = (): World => {
 };
 const wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
 
-/** `typed`: ms until typing counts as over. */
-async function heard(disk: World, typed = 30) {
+/** `typed`: ms until typing counts as over. `sentence`: how long an error waits for the sentence the person gets for it. */
+async function heard(disk: World, typed = 30, sentence = 10) {
   const one = page(disk);
   const rows: Report[] = [];
   let bug = (_error: unknown) => {};
-  const store = listening(one.store, async (list) => { rows.push(...list); }, { onBug(on) { bug = on; } }, () => LATER, { soon: 1, typed, sentence: 10 });
+  const store = listening(one.store, async (list) => { rows.push(...list); }, { onBug(on) { bug = on; } }, () => LATER, { soon: 1, typed, sentence });
   await store.start();
   await settle();
   await wait(5);
@@ -36,7 +36,7 @@ async function heard(disk: World, typed = 30) {
   /** Everything told since the last time. */
   const told = async (ms = 5) => { await settle(); await wait(ms); return rows.splice(0); };
   /** So many rows, however busy the machine is, and whatever comes right behind them. */
-  const comes = async (count: number) => { for (let n = 0; n < 1000 && rows.length < count; n++) await wait(5); return told(40); };
+  const comes = async (count: number) => { for (let n = 0; n < 1000 && rows.length < count; n++) await wait(5); return told(sentence + 30); };
   return { ...one, store, told, comes, bug: (error: unknown) => bug(error) };
 }
 /** Nothing of the ChatGPT account but how it is. */
@@ -106,6 +106,11 @@ test('a request, the pictures that come of it and those that are refused are tol
 test('a sentence that names a file of the person\'s own is not told', async () => {
   const { store, told } = await heard(board());
   store.notify('error', 'Khách hàng An.md: Chỉ nhận file chữ.', { isPrivate: true });
+  const own = (name: string, content = 'broken') => [new File([content], `Hợp đồng ${name}.png`, { type: 'image/png' })];
+  await store.dropPictures('i2', own('An'));
+  await store.addRefs('mem', own('Bình'));
+  await store.dropPictures('gone', own('Chi', 'x'));
+  assert.equal(store.get().notices.filter(({ text }) => /Hợp đồng (An|Bình|Chi)\.png/.test(text)).length, 3, 'the person reads which one it was');
   store.notify('error', 'Chưa lưu được.');
   assert.deepEqual((await told()).map(({ shown }) => shown), ['Chưa lưu được.']);
 });
@@ -132,12 +137,12 @@ test('what a person made or brought is told as often as it is there, and never w
   const { store, told } = await heard(disk);
   const file = (name: string, content = 'x') => new File([content], name, { type: 'image/png' });
   await store.dropPictures('i2', [file('a.png'), file('b.png', 'broken')]);
-  assert.deepEqual((await told()).map(({ kind, what, count }) => [kind, what, count]), [['error', 'Thông báo', undefined], ['decision', 'Thêm ảnh có sẵn', 1]]);
+  assert.deepEqual((await told()).map(({ kind, what, count }) => [kind, what, count]), [['decision', 'Thêm ảnh có sẵn', 1]]);
   store.undo();
   store.redo();
   assert.deepEqual((await told()).map(({ what, item: name, more }) => [what, name, more!.split(', ').at(-1)]), [['Bỏ ảnh vừa thêm', 'Voi', 'hoàn tác'], ['Đưa ảnh vừa bỏ trở lại', 'Voi', 'làm lại']]);
   await store.dropPictures('i2', [file('c.png', 'broken')]);
-  assert.deepEqual((await told()).map(({ what }) => what), ['Thông báo']);
+  assert.deepEqual(await told(), []);
   await store.addRefs('mem', [file('m.png')]);
   assert.deepEqual((await told()).map(({ what, style: name, count }) => [what, name, count]), [['Thêm ảnh mẫu', 'Mềm', 1]]);
   // Taken back while it was still being written: nobody asked for anything.
@@ -233,7 +238,8 @@ test('writing that fails is an error, and writing that was stopped is not a wind
 
 test('an error is one row: the sentence the person saw, what was behind it, and what they did last', async () => {
   const disk = board();
-  const { store, told, comes, bug } = await heard(disk);
+  // On a busy machine more than a moment may lie between the call that failed and the notice about it.
+  const { store, told, comes, bug } = await heard(disk, 30, 200);
   store.togglePick(['v2']);
   await told();
   // The card shows the sentence in its own place, others put it into a notice.
