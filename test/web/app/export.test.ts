@@ -155,16 +155,18 @@ test('references: at most three, 1024 px, the picture before the style names it,
   assert.deepEqual(disk.log, ['saveStyle mem', 'putRef mem', 'saveStyle mem']);
   assert.equal(await disk.refs.get(`mem/${refs()[1]}`)!.text(), '1 1024');
   assert.deepEqual(texts(), [
-    'Mỗi bộ giữ nhiều nhất 3 ảnh mẫu, nên chỉ lấy 2 ảnh đầu.',
+    'Ảnh mẫu đã đủ 3 nên 1 ảnh còn lại vào kho ảnh mẫu.',
     'Chưa thêm được 1 trong 2 ảnh. broken.png: Đây không phải file ảnh.',
+    'Chưa thêm ảnh nào. Bỏ qua 1 ảnh quá nhỏ.',
   ]);
   // Exactly as many as fit: nothing is left out, so nothing is said.
   await store.addRefs('moi', files('1', '2', '3'));
-  assert.deepEqual([store.get().project!.styles[1]!.refs.length, texts().length], [3, 2]);
+  assert.deepEqual([store.get().project!.styles[1]!.refs.length, texts().length], [3, 3]);
   // Two handfuls in a row: the second one finds out what the first one left free.
-  await Promise.all([store.addRefs('mem', files('4')), store.addRefs('mem', files('5'))]);
+  await Promise.all([store.addRefs('mem', files('bốn')), store.addRefs('mem', files('năm'))]);
   assert.equal(refs().length, 3);
-  assert.match(texts().at(-1)!, /đã đủ 3 ảnh mẫu/);
+  assert.deepEqual(texts().slice(-2), ['Ảnh mẫu đã đủ 3 nên ảnh này vào kho ảnh mẫu.', 'Đã thêm 1 ảnh vào kho ảnh mẫu, chưa tới 1 MB.']);
+  assert.deepEqual(disk.libraries.get('mem')!.pictures.map(({ name }) => name), ['năm']);
   disk.log.length = 0;
   const [, gone] = refs();
   await store.removeRef('mem', gone!);

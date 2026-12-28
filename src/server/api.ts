@@ -1,8 +1,8 @@
 /** The calls of the page, one line each, in the order of `Api` in shared/types.ts. */
-import { readBoard, readItem, readLayout, readRequest, readStyle } from '../core/files.ts';
+import { readBoard, readItem, readLayout, readLibrary, readRequest, readStyle } from '../core/files.ts';
 import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
-import type { Keyed, LocalStep, Report, Terms, Writer } from '../shared/types.ts';
+import type { Keyed, LocalStep, Report, Terms, UpdateStep, Writer } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
 import { BRING_LIMIT, type Lores } from './lore.ts';
@@ -12,8 +12,9 @@ import type { OpenProject, Reader } from './project.ts';
 import type { Reporting } from './reports.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
 import { saveSingle } from './singles.ts';
+import type { Updates } from './updates.ts';
 import { KEY_PAGES, type Writers } from './writers.ts';
-import { readWish, write } from './writing.ts';
+import { lookAtLibrary, readSheet, readWish, write } from './writing.ts';
 
 export interface Call extends Reader {
   query: URLSearchParams;
@@ -37,6 +38,7 @@ const OTHER_VERSION = 'Trang này và máy chủ của nó khác phiên bản. H
 const noFile = () => new Refusal(404, 'Không thấy file này nữa.');
 const DOWNLOAD = 'https://chatgpt.com/download/';
 const STEPS: readonly LocalStep[] = ['get', 'signIn', 'join', 'open'];
+const UPDATE_STEPS: readonly UpdateStep[] = ['look', 'get', 'install', 'page'];
 
 const list = (json: unknown): unknown[] => { if (Array.isArray(json)) return json; throw broken(); };
 const name = (value: unknown): string => { if (typeof value === 'string' && isSafeName(value)) return value; throw broken(); };
@@ -47,7 +49,7 @@ const matching = <T extends { id: string }>(value: T, id: string): T => { if (va
 export type AskApi = (method: string, parts: string[], call: Call) => Promise<unknown>;
 
 /** `openAddress`: opens a page in the browser of the person. There whenever `project.painting` is. */
-export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}, reports?: Reporting, writing?: { writers: Writers; lores: Lores }): AskApi {
+export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}, reports?: Reporting, writing?: { writers: Writers; lores: Lores }, updates?: Pick<Updates, 'step'>): AskApi {
   const { disk, boards, styles, inbox, exports, painting, summary, load, change, changeThing, createBoard } = project;
   const onBoard = <T>(call: Call, slug: string, run: () => Promise<T>) => changeThing(call.page, `boards/${slug}`, run);
   const picture = (folder: 'images' | 'thumbs'): Route[2] => async (call, slug, file) => {
@@ -182,6 +184,16 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       const data = await call.png();
       return change(() => disk.write(place, data));
     }],
+    ['PUT', 'styles/:/library', async (call, id) => {
+      const library = matching(readLibrary(await call.json()), id);
+      return changeThing(call.page, `styles/${id}`, () => styles.saveLibrary(call.page, library));
+    }],
+    // It writes nothing into the project, so it needs no lock.
+    ['POST', 'styles/:/look', async (call, id) => {
+      const { by, terms, ...sent } = Object(await call.json()) as { by?: unknown; terms?: unknown };
+      const { writers } = mine();
+      return lookAtLibrary(project, writers, id, writer(by), readSheet(sent), terms == null ? null : termsIn(terms), call.gone);
+    }],
     // Nothing of the project is written with these two, so they need no lock.
     ['PUT', 'reports', async (call) => {
       const rows = list(await call.json());
@@ -201,6 +213,14 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       const folder = await disk.openable(parts);
       if (!folder) throw new Refusal(404, 'Không thấy thư mục này nữa.');
       openFolder(folder);
+    }],
+    // About the program and not about the project: no lock. Nobody waits for the step here: installing stops this very server, which would then wait for its own answer.
+    ['POST', 'update', async (call) => {
+      const { step } = Object(await call.json()) as { step?: unknown };
+      const known = UPDATE_STEPS.find((one) => one === step);
+      if (!updates) throw new Refusal(404, 'Ở đây không tự lên bản mới được.');
+      if (!known) throw broken();
+      updates.step(known);
     }],
   ];
 

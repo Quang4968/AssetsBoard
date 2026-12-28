@@ -1,21 +1,32 @@
 /** The reference pictures of a style: shown, removed, and added by click, drop or paste. */
 import { MAX_REFS, type Id, type StyleSet } from '../../shared/types.ts';
-import { h, icon, iconButton, isPicture, isWriting, keyed, setText, type Part } from '../app/dom.ts';
+import { h, icon, iconButton, isPicture, isWriting, keyed, setText, showRef, type Part } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
+import { goesOn } from '../app/byhand.ts';
+import { filesIn, hasFolder, named } from '../app/dropped.ts';
 import { attempt } from './kit.ts';
+import { adderOf } from './libraryadd.ts';
 
 /** Without a style no picture is taken. */
 export interface Refs { el: HTMLElement; update(style: StyleSet | null, writer: boolean): void }
 
 /** `zone`: the card that takes dropped pictures, and pasted ones while the keyboard is in it. */
-export function refsField({ store }: Desk, zone: HTMLElement): Refs {
+export function refsField(desk: Desk, zone: HTMLElement): Refs {
+  const { store } = desk;
   let style: StyleSet | null = null;
   let writer = false;
 
-  /** The store says what it cannot use, and which ones are too many. */
+  /** The store says what it cannot use. What finds no room here goes into the library. */
   const add = (files: File[]) => {
     const id = style?.id;
-    if (id && writer && files.length) void attempt(store, () => store.addRefs(id, files));
+    if (!id || !writer || !files.length) return;
+    const free = Math.max(0, MAX_REFS - style!.refs.length);
+    const [first, rest] = [files.slice(0, free), files.slice(free)];
+    if (first.length) void attempt(store, () => store.addRefs(id, first));
+    if (!rest.length) return;
+    // Whoever drops two hundred files without their folder can stop that as well.
+    store.notify('info', goesOn(rest.length, files.length));
+    adderOf(desk).add(id, named(rest));
   };
 
   const input = h('input', {
@@ -38,7 +49,12 @@ export function refsField({ store }: Desk, zone: HTMLElement): Refs {
   drag('dragenter', () => mark(1));
   drag('dragleave', () => mark(-1));
   drag('dragover', (data) => { data.dropEffect = 'copy'; });
-  drag('drop', (data) => { mark(0); add([...data.files]); });
+  drag('drop', (data) => {
+    mark(0);
+    const { id } = style!;
+    // Nobody drops a folder for the sake of three pictures.
+    if (hasFolder(data)) void filesIn(data).then((files) => adderOf(desk).add(id, files)); else add([...data.files]);
+  });
 
   zone.addEventListener('paste', (event) => {
     const data = event.clipboardData!;
@@ -48,7 +64,7 @@ export function refsField({ store }: Desk, zone: HTMLElement): Refs {
     add(files);
   });
 
-  const picture = (file: string): Part<{ id: Id; file: string; place: number }> => {
+  const picture = (file: string): Part<{ id: Id; file: string; place: number; isLost: boolean }> => {
     const img = h('img', { alt: '', draggable: 'false' });
     const remove = iconButton('close', '', () => {
       if (!style) return;
@@ -59,9 +75,8 @@ export function refsField({ store }: Desk, zone: HTMLElement): Refs {
     }, { class: 'icon-btn ref-remove' });
     return {
       el: h('div', { class: 'ref' }, img, remove),
-      update({ id, place }) {
-        const src = store.api.refUrl(id, file);
-        if (img.getAttribute('src') !== src) img.src = src;
+      update({ id, place, isLost }) {
+        showRef(img, store.api.refUrl(id, file), isLost);
         img.alt = `Ảnh mẫu ${place}`;
         remove.title = `Bỏ ảnh mẫu ${place}`;
         remove.setAttribute('aria-label', remove.title);
@@ -79,10 +94,12 @@ export function refsField({ store }: Desk, zone: HTMLElement): Refs {
       if (!next) return;
       const { id, refs } = next;
       const full = refs.length >= MAX_REFS;
-      setText(count, `${refs.length}/${MAX_REFS}`);
-      keyed(pictures, refs.map((file, n) => ({ id, file, place: n + 1 })), (ref) => `${ref.id}/${ref.file}`, (ref) => picture(ref.file));
+      const lost = store.get().project?.lost[id] ?? [];
+      setText(count, `${refs.length}/${MAX_REFS}, luôn đi kèm`);
+      keyed(pictures, refs.map((file, n) => ({ id, file, place: n + 1, isLost: lost.includes(file) })), (ref) => `${ref.id}/${ref.file}`, (ref) => picture(ref.file));
       plus.hidden = how.hidden = !writer || full;
-      warning.hidden = refs.length > 0;
+      // With a library some of that go along.
+      warning.hidden = refs.length > 0 || (store.get().project?.libraries.some((one) => one.id === id && one.pictures.length > 0) ?? false);
     },
   };
 }

@@ -1,17 +1,21 @@
 /** What a person does with pictures, items and requests, from the canvas, a menu, a key or a card. The store says no by itself while the project is read only. */
 import { called, isShown, picks } from '../../core/board.ts';
 import { tilesOf } from '../../core/places.ts';
-import { coming, pictureOf, wordsOf } from '../../core/request.ts';
-import { sourcesOf } from '../../core/status.ts';
+import { lacking, lackText, settledText } from '../../core/missing.ts';
+import { beginsNew, withoutPlaces } from '../../core/reading.ts';
+import { coming, isGivenUp, itemFor, pictureOf, wordsOf } from '../../core/request.ts';
+import { likeOf, sourcesOf } from '../../core/status.ts';
 import { isLeftOut } from '../../core/tally.ts';
-import { listed } from '../../core/text.ts';
-import type { BoardFull, Id, Item, Spot, Terms } from '../../shared/types.ts';
+import { listed, oneLine } from '../../core/text.ts';
+import { bare } from '../../core/words.ts';
+import type { BoardFull, Id, Item, Spot, TableRow, Terms, Variant } from '../../shared/types.ts';
 import { openEditor } from '../edit/window.ts';
 import { openCompare } from '../panels/compare.ts';
 import { connect } from '../panels/connect.ts';
 import { NeverMind, readPicture } from './api.ts';
 import { chooseItem } from './choose.ts';
 import type { Actions, Desk } from './desk.ts';
+import { heldBack } from './requests.ts';
 import { READ_ONLY, sentence, styleOf } from './state.ts';
 import { wayOf } from './way.ts';
 
@@ -26,6 +30,27 @@ export function createActions(desk: Desk): Actions {
   const there = (open: BoardFull, ids: Id[]) => ids.flatMap((id) => pictureOf(open, id) ?? []);
   const itemsOf = (open: BoardFull, ids: Id[]): Item[] => [...new Set(there(open, ids).map(({ item }) => item))];
   const fail = (error: unknown) => store.notify('error', sentence(error));
+
+  /** Whether the files of all these pictures are there. If not the person hears of it now, and not when something has come to nothing. */
+  const areThere = (pictures: Id[], doing: string): boolean => {
+    const open = now();
+    const text = open && lackText(open, pictures, doing);
+    if (text) store.notify('error', text, { restores: pictures });
+    return !text;
+  };
+
+  /** What a picture is called where its item is not known: by that a library finds it again. */
+  const wordsFor = ({ name, note }: Item): string => oneLine([name, note].map((text) => withoutPlaces(text).trim()).filter(Boolean).join(', ') || 'Ảnh trên board', ' ');
+  /** A picture as a file, for a style. A slash in its name would be a folder. */
+  const fileOf = async (open: BoardFull, { item, variant: { file } }: { item: Item; variant: Variant }): Promise<File> =>
+    new File([await readPicture(store.api.pictureUrl(open.slug, 'images', file))], `${wordsFor(item).replaceAll('/', ' ')}.png`, { type: 'image/png' });
+
+  /** The item that a picture is when it does not belong to `item`: called after its words where they ask for something new, and exported in the same size. */
+  const ownItem = (open: BoardFull, picture: Id, item: Item): TableRow => {
+    const text = wordsOf(open, picture);
+    const row = itemFor(open, { kind: 'new', text, like: [picture] });
+    return beginsNew(text) ? row : { ...row, name: `${item.name.trim() || 'Món'} (mới)`, note: oneLine(bare(text, open)) };
+  };
 
   const tellSaved = ({ folder, files }: { folder: string; files: string[] }) => {
     const { can, project } = store.get();
@@ -65,6 +90,14 @@ export function createActions(desk: Desk): Actions {
     else store.notify('done', `Đã chép ${what}. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ.`, { asks, ...(left && { offersAll: true }) });
   }
 
+  /** Those of these requests that somebody still waits for. */
+  const waited = (requests: Id[]): Id[] => {
+    const open = now()?.requests.filter(({ shots }) => shots.some(({ state }) => state === 'waiting')).map(({ id }) => id) ?? [];
+    return requests.filter((id) => open.includes(id));
+  };
+  /** What goes wrong with the others is no news. */
+  const failIfWaited = (requests: Id[]) => (error: unknown): void => { if (waited(requests).length) fail(error); };
+
   function showNew(made: Id[], areVersions: boolean): void {
     if (desk.canvas.makeRoom(made) || desk.crop.isOn()) return;
     // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
@@ -87,6 +120,11 @@ export function createActions(desk: Desk): Actions {
       };
       if (crowded.length) tell(crowded, `chỉ chốt một bản${crowded.length > 1 ? ' cho mỗi món' : ''}`);
       else tell(traded, `${traded.length > 1 ? 'các ' : ''}bản chốt trước được bỏ chốt`);
+      // It stands: somebody who has not pulled the whole files yet decides by the small ones. Only the export cannot do without.
+      const after = now();
+      const settled = settles && writes() && after ? there(after, pictures).filter(({ variant }) => variant.state === 'picked').map(({ variant }) => variant.id) : [];
+      const lack = after && settledText(after, settled);
+      if (lack) store.notify('info', lack, { restores: settled });
     },
     turnDown(pictures) {
       const { open, view } = store.get();
@@ -97,7 +135,13 @@ export function createActions(desk: Desk): Actions {
     },
     again(pictures) {
       store.setView({ chosen: pictures });
-      desk.prompt.open();
+      desk.prompt.open(undefined, { isNew: false });
+      desk.canvas.reveal(pictures);
+    },
+    newLike(pictures) {
+      if (!areThere(pictures, 'vẽ món mới theo ảnh đó')) return;
+      store.setView({ chosen: pictures });
+      desk.prompt.open(undefined, { isNew: true });
       desk.canvas.reveal(pictures);
     },
     more(pictures) { const open = now(); if (open) desk.prompt.many(itemsOf(open, pictures).map(({ id }) => id)); },
@@ -105,27 +149,43 @@ export function createActions(desk: Desk): Actions {
       const open = now();
       if (!open) return;
       const words = wordsOf(open, picture);
-      // One that could not be drawn is asked for in other words: as a new version of what it was to be drawn from, or as something new.
+      // One that could not be drawn is asked for in other words: as a new version of what it was to be drawn from, or as something new that shall be like the same pictures.
       const lost = coming(open).find(({ id }) => id === picture)?.shot;
-      const from = lost ? sourcesOf(lost).filter((id) => pictureOf(open, id)) : [picture];
+      const like = lost ? likeOf(lost).filter((id) => pictureOf(open, id)) : [];
+      const from = like.length ? like : lost ? sourcesOf(lost).filter((id) => pictureOf(open, id)) : [picture];
       store.setView({ chosen: from });
-      desk.prompt.open(words, ...(lost ? [{ together: from.length > 1, area: from.length === 1 ? lost.area : null }] : []));
+      desk.prompt.open(words, ...(like.length ? [{ isNew: true }] : lost ? [{ together: from.length > 1, area: from.length === 1 ? lost.area : null }] : []));
       desk.canvas.reveal([picture]);
     },
     async asModel(pictures) {
       const { open } = store.get();
       const style = styleOf(store.get());
-      if (!open) return;
+      if (!open || !areThere(pictures, 'dùng làm ảnh mẫu')) return;
       store.setView({ right: 'style' });
       if (!style) { store.notify('info', 'Board chưa dùng bộ phong cách nào. Tạo một bộ trước rồi thêm ảnh mẫu.'); return; }
-      try {
-        const files = await Promise.all(there(open, pictures).map(async ({ variant: { file } }) =>
-          new File([await readPicture(store.api.pictureUrl(open.slug, 'images', file))], file, { type: 'image/png' })));
-        await store.addRefs(style.id, files);
-      } catch (error) { fail(error); }
+      try { await store.addRefs(style.id, await Promise.all(there(open, pictures).map((one) => fileOf(open, one)))); } catch (error) { fail(error); }
     },
-    edit(picture, ready) { if (mayBegin()) { store.setView({ chosen: [picture] }); void openEditor(desk, picture, ready); } },
-    crop(picture) { if (mayBegin()) { store.setView({ chosen: [picture] }); desk.crop.start(picture); } },
+    async asBase(picture) {
+      const { open } = store.get();
+      const one = open && pictureOf(open, picture);
+      if (!one || !mayBegin() || !areThere([picture], 'dùng làm khuôn chung')) return;
+      if (!styleOf(store.get())) { store.setView({ right: 'style' }); store.notify('info', 'Board chưa dùng bộ phong cách nào. Tạo một bộ trước rồi chọn khuôn chung.'); return; }
+      try { await store.bringBase(await fileOf(open, one), wordsFor(one.item)); } catch (error) { fail(error); }
+    },
+    async restore(pictures) {
+      const key = `restore ${pictures.join()}`;
+      if (asking.has(key)) return;
+      asking.add(key);
+      const open = now();
+      const without = open ? lacking(open, pictures).filter(({ missing }) => !missing.original).length : 0;
+      try {
+        const count = await store.restorePictures(pictures);
+        if (count) store.notify('done', `Đã khôi phục ${count} ảnh.${without ? ` ${without} ảnh không khôi phục được trên máy này.` : ''}`);
+        else store.notify('info', 'File ảnh đã có lại, không cần khôi phục nữa.');
+      } catch (error) { fail(error); } finally { asking.delete(key); }
+    },
+    edit(picture, ready) { if (mayBegin() && areThere([picture], 'sửa')) { store.setView({ chosen: [picture] }); void openEditor(desk, picture, ready); } },
+    crop(picture) { if (mayBegin() && areThere([picture], 'cắt')) { store.setView({ chosen: [picture] }); desk.crop.start(picture); } },
     compare(pictures) {
       const open = now();
       if (!open) return;
@@ -136,6 +196,9 @@ export function createActions(desk: Desk): Actions {
       else store.notify('info', 'Ảnh này không có ảnh gốc để so. Chọn hai ảnh rồi nhấn V.');
     },
     async savePngs(pictures) {
+      const open = now();
+      // With some of them there those are saved, and the store tells of the others.
+      if (open && lacking(open, pictures).length === there(open, [...new Set(pictures)]).length && !areThere(pictures, 'lưu PNG')) return;
       try { tellSaved(await store.savePngs(pictures)); } catch (error) { fail(error); }
     },
     async saveFile(slug, name, picture) { tellSaved(await store.saveFile(slug, name, picture)); },
@@ -152,8 +215,14 @@ export function createActions(desk: Desk): Actions {
         const item = now()?.items.find((one) => one.id === id);
         if (item && now() !== before) store.notify('info', `Đã chuyển ${count(moved)} sang ${called(now()!, item)}.`, { undoes: true });
       };
-      if (to) give(to);
-      else chooseItem(desk.root, store, { title: `Chuyển ${count(there(open, pictures).length)} sang món nào?`, except: others.length ? undefined : first?.id }, give);
+      if (to) { give(to); return; }
+      /** What was meant as an item of its own and has become a version of another one. */
+      const part = () => {
+        const [id] = first ? store.addItems([ownItem(open, there(open, pictures)[0]!.variant.id, first)]) : [];
+        if (id) give(id);
+      };
+      const other = { text: 'Tách thành món mới', act: part };
+      chooseItem(desk.root, store, { title: `Chuyển ${count(there(open, pictures).length)} sang món nào?`, except: others.length ? undefined : first?.id, other }, give);
     },
     family(picture) {
       const open = now();
@@ -208,20 +277,28 @@ export function createActions(desk: Desk): Actions {
         // Whatever the canvas makes of it: the request stands, and whoever draws has to hear of it.
         try { showNew(made, ask.kind === 'again'); } catch (error) { console.error(error); }
         // The request is there now. When its line gets nowhere the person is told that, and asking once more would make another one.
-        await hand(line, 'yêu cầu', [request], await terms).catch(fail);
+        await hand(line, 'yêu cầu', [request], await terms).catch(failIfWaited([request]));
         return true;
       } catch (error) { if (!(error instanceof NeverMind)) fail(error); return false; } finally { asking.delete(key); }
     },
     async askAgain(requests) {
       const key = requests.join();
       if (asking.has(key)) return;
+      const held = writes() ? heldBack(store.get(), requests) : null;
+      // Nobody is asked about an account for something that cannot be drawn anyway.
+      if (held) { store.notify('error', held.reason, held.pictures.length ? { restores: held.pictures } : {}); return; }
       asking.add(key);
-      const what = requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu';
+      const before = now();
       const terms = termsFor();
       try {
         const line = await store.resumeRequests(requests, async () => { await terms; });
-        await hand(line, what, requests, await terms);
-      } catch (error) { if (!(error instanceof NeverMind)) fail(error); } finally { asking.delete(key); }
+        // Given up while it was under way. Whoever did that has read what came of it.
+        const left = line ? waited(requests) : [];
+        if (left.length) await hand(line, left.length > 1 ? `cả ${left.length} yêu cầu` : 'lại yêu cầu', left, await terms).catch(failIfWaited(left));
+      } catch (error) {
+        const after = now();
+        if (!(error instanceof NeverMind) && !(before && after && isGivenUp(before, after, requests))) fail(error);
+      } finally { asking.delete(key); }
     },
     show(id) {
       const open = now();

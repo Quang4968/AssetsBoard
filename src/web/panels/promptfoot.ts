@@ -12,9 +12,10 @@ export interface FootRow {
   el: HTMLElement;
   /**
    * `asked`: the person has typed something. `lacks`: a mark has no value yet. `busy`: the request is being written. `sent`: just this was asked
-   * for already. `first`: the AI that writes before anything is sent. `waits`: an AI is writing.
+   * for already. `gone`: what stood here was sent, and the empty field waits for the next item. `first`: the AI that writes before anything is sent. `waits`: an AI is
+   * writing.
    */
-  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; lacks: boolean; busy: boolean; sent: boolean; first: Writer['id'] | null; waits: boolean }): void;
+  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; lacks: boolean; busy: boolean; sent: boolean; gone: boolean; first: Writer['id'] | null; waits: boolean }): void;
 }
 interface Ways {
   send(): void;
@@ -62,7 +63,7 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
   const go = h('button', { type: 'button', class: 'btn big main prompt-go', onclick: ({ detail }: MouseEvent) => { if (detail < 2) send(); } });
   return {
     el: h('div', { class: 'prompt-foot' }, mode.el, versions.el, artist.el, words, go),
-    update(state, ask, plan, { asked, lacks, busy, sent, first, waits }) {
+    update(state, ask, plan, { asked, lacks, busy, sent, gone, first, waits }) {
       const { project } = state;
       const writer = project?.writer === true;
       const way = wayOf(state);
@@ -74,7 +75,7 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
       versions.say(isMany ? 'Số bản mỗi món' : 'Số bản', `${own ?? variants} bản`, writer);
       artist.el.hidden = !project?.paints;
       artist.say('Người vẽ', way === 'chatgpt' ? 'ChatGPT' : 'iVisual', writer);
-      setText(words, asked ? plan.problem ?? (sent ? 'Đã yêu cầu rồi, ảnh sẽ về trên canvas' : sum(ask, plan)) : '');
+      setText(words, asked ? plan.problem ?? (sent ? 'Đã yêu cầu rồi, ảnh sẽ về trên canvas' : sum(ask, plan)) : gone ? 'Đã nhờ vẽ, ảnh sẽ về trên canvas. Gõ tiếp món kế.' : '');
       // Nothing ticked or filled in yet is no trouble; something that cannot be drawn is.
       words.classList.toggle('warn-text', asked && plan.problem !== null && plan.shots > 0 && !lacks);
       setText(go, busy ? 'Đang soạn' : first ? sendFirst(first, way) : SEND[way][sent ? 1 : 0]);

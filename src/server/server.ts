@@ -22,6 +22,7 @@ import { openProject } from './project.ts';
 import { createReports, type ReportsOptions } from './reports.ts';
 import { programOf, readPage } from './static.ts';
 import { sleep } from './tasks.ts';
+import type { Updates } from './updates.ts';
 import { createWriters, type WritersOptions } from './writers.ts';
 
 export interface ServerOptions {
@@ -56,6 +57,8 @@ export interface ServerOptions {
    * this program alone, for the keys, for what was chosen and for the program that asks Gemini.
    */
   writers?: WritersOptions & Pick<LoreOptions, 'home'>;
+  /** Lets the page tell of new versions of this app and install them, see updates.ts. Default: it says nothing about them. Only for a program that can replace itself. */
+  updates?: Pick<Updates, 'state' | 'step' | 'listen'>;
   log?: (line: string) => void;
 }
 
@@ -110,7 +113,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const claude = writers && createDesk({ ...writers, ...writers.claude, connector: join(dist, 'connector/Asset-Board.mcpb'), openAddress, log });
   const gemini = writers && createAgy({ version, fetch, ...writers, folder: join(writers.folder, 'agy'), log, program: writers.agy });
   const writing = writers && { writers: createWriters(writers, project.chatgpt, { claude: claude!, gemini: gemini! }), lores: createLores(folder, { ...writers, folder: join(writers.folder, 'lore') }) };
-  const api = createApi(project, options.openFolder, openAddress, reports, writing);
+  const api = createApi(project, options.openFolder, openAddress, reports, writing, options.updates);
+  const deaf = options.updates?.listen((update) => project.events.send({ type: 'update', update }));
 
   let names: string[] = [];
   let ending = false;
@@ -140,7 +144,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const { method = '', headers: { authorization, 'x-page': page } } = request;
     const mayAll = keys.isToken(authorization);
     if (method === 'GET' && parts.join('/') === 'events' && (mayAll || keys.isReadKey(query.get('k')))) {
-      project.events.join(query.get('page') ?? '', response, { type: 'hello', writer: await project.writer(), program, painter: project.painting?.painter() });
+      project.events.join(query.get('page') ?? '', response, { type: 'hello', writer: await project.writer(), program, painter: project.painting?.painter(), update: options.updates?.state() });
       project.inbox.look();
       return;
     }
@@ -193,7 +197,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     server.once('error', fail).listen(port, '127.0.0.1', () => { server.off('error', fail); done(); });
   });
   try { await (options.port === undefined ? listen(usualPort(folder)).catch(() => listen(0)) : listen(options.port)); }
-  catch (error) { await project.stop(); throw error; }
+  catch (error) { deaf?.(); await project.stop(); throw error; }
   server.on('error', (error) => log(`server: ${error.stack}`));
   const { port } = server.address() as AddressInfo;
   names = [`127.0.0.1:${port}`, `localhost:${port}`];
@@ -216,6 +220,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     stop() {
       stopping ??= (async () => {
         log('stopping');
+        deaf?.();
         if (project.events.recently(1000)) await sleep(LAST_WORDS);
         ending = true;
         const closed = new Promise<void>((done) => { server.close(() => done()); });

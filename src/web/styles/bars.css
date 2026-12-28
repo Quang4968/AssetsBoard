@@ -11,7 +11,8 @@
 .steps { display: flex; align-items: center; gap: 2px; }
 .percent { min-width: 46px; font-variant-numeric: tabular-nums; }
 .waiting-number { display: none; }
-.panels[data-room='small'] :is(.crumb-project, .waiting-words) { display: none; }
+.update-button { flex: none; font-variant-numeric: tabular-nums; }
+.panels[data-room='small'] :is(.crumb-project, .waiting-words, .update-words) { display: none; }
 .panels[data-room='small'] .waiting-number { display: inline; }
 @container top (max-width: 470px) { .percent, .help-button { display: none; } }
 @container top (max-width: 340px) { .steps { display: none; } }
@@ -29,7 +30,7 @@
 .help-order .icon { width: 14px; height: 14px; vertical-align: -2px; }
 .help-writing { flex: none; margin: 0 18px 16px; padding: 10px 12px; border-radius: var(--r-m); background: var(--well); user-select: text; }
 .help-writing h3 { margin-bottom: 3px; font-size: inherit; font-weight: 600; }
-.help-reports { align-self: start; margin: 0 18px 16px; }
+.help-more { display: flex; flex: none; flex-wrap: wrap; gap: 8px; margin: 0 18px 16px; }
 @media (max-width: 700px) { .help-keys { grid-template-columns: 1fr; } }
 /* A list that scrolls by itself would end between two lines, and look as if that were all. */
 @media (max-height: 800px) { .help-keys { row-gap: 0; } .help-body:has(.help-writing) { overflow: auto; } .help-writing ~ *, .help-body:has(.help-writing) > .help-keys { flex: none; } }

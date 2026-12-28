@@ -1,10 +1,12 @@
 /** Right card: the style of this board, its reference pictures and its rules. And the menu that chooses a style, for this card and the box. */
+import { placeIn } from '../../core/reading.ts';
 import { h, icon, iconButton, setText, setValue } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
 import { styleOf } from '../app/state.ts';
 import { ask } from './ask.ts';
 import { cardHead, type Panel } from './kit.ts';
+import { libraryField } from './libraryfield.ts';
 import { refsField } from './refs.ts';
 
 const EXAMPLE = 'Ví dụ: Soft painterly illustration, warm cozy palette, light from the upper left, no heavy outline, three-quarter view.';
@@ -53,18 +55,21 @@ export function stylePanel(desk: Desk): Panel {
 
   const rules = h('textarea', {
     class: 'field rules', id: 'style-rules', rows: 6, spellcheck: 'false', 'aria-describedby': 'style-rules-help', placeholder: EXAMPLE,
-    oninput: () => { const style = styleOf(store.get()); if (style) store.editStyle(style.id, { rules: rules.value }); },
+    oninput: () => { sayPlaces(); const style = styleOf(store.get()); if (style) store.editStyle(style.id, { rules: rules.value }); },
   });
+  const places = h('p', { class: 'small warn-text style-places', role: 'status' });
+  const sayPlaces = () => setText(places, placeIn(rules.value) ? 'AI không mở được đường dẫn hay link nên bỏ qua chỗ này. Thả ảnh hoặc cả thư mục vào khung này thì dùng được.' : '');
   const el = h('section', { class: 'card style-card', tabindex: -1, 'aria-label': 'Bộ phong cách' });
   const refs = refsField(desk, el);
+  const library = libraryField(desk);
   /** The board has a style, but not one this page knows: its file is not there or cannot be read. */
   const lost = h('p', { class: 'small style-lost' }, icon('alert'),
     h('span', null, 'Không tìm thấy bộ phong cách của board này: file của nó chưa có ở đây hoặc tạm thời không đọc được.'));
   const first = h('button', { type: 'button', class: 'btn big main wide', onclick: () => newStyle(desk) }, 'Tạo bộ phong cách');
   const none = h('div', { class: 'stack' },
     h('p', { class: 'muted small' }, 'Bộ phong cách giữ ảnh mẫu và quy tắc vẽ, để mọi món ra cùng một kiểu. Board này chưa dùng bộ nào.'), first);
-  const some = h('div', { class: 'stack' }, refs.el,
-    h('div', null, h('label', { class: 'label', for: 'style-rules' }, 'Quy tắc vẽ, đi kèm mọi món'), rules,
+  const some = h('div', { class: 'stack' }, refs.el, library.el,
+    h('div', null, h('label', { class: 'label', for: 'style-rules' }, 'Quy tắc vẽ, đi kèm mọi món'), rules, places,
       h('p', { class: 'muted small', id: 'style-rules-help' }, 'Viết bằng tiếng Anh thì ảnh ra đúng hơn.')),
     h('p', { class: 'muted small' }, 'Mọi board của project dùng chung các bộ này: sửa ở đây là sửa cho tất cả.'));
   const row = h('div', { class: 'style-row' }, button, rename);
@@ -88,10 +93,12 @@ export function stylePanel(desk: Desk): Panel {
       first.disabled = rename.disabled = !project.writer;
       rules.readOnly = !project.writer;
       refs.update(style, project.writer);
+      library.update(state, style);
       if (!style) return;
       // Another style is another text, also while the keyboard is in the field.
       if (shown !== style.id) { shown = style.id; rules.value = style.rules; }
       setValue(rules, style.rules);
+      sayPlaces();
     },
   };
 }

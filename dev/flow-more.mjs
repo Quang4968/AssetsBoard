@@ -1,8 +1,8 @@
 // What people do beside the straight way: one item from typed words, turn pictures down and take them back, sort out what came
 // to the wrong items, bring pictures of their own, put the canvas in order, work with the list, make one picture out of three,
-// and change their mind after an export.
+// change their mind after an export, and have pictures back whose files are gone.
 //   npm run flow, or: node build.mjs --dev && node dev/flow-more.mjs [--dist <folder>] [--shots <folder>] [--keep] [--go-on]
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer, drawShot } from './fake-agent.mjs';
 import { COMMAND } from './hands.mjs';
@@ -246,6 +246,25 @@ await w.step('an export says what is too small and which files are old, and leav
   await page.press('Xuất vào thư mục', '.export-card');
   await w.until(async () => (await page.texts('.export-card')).join().includes('sửa tay'), 'a word about the picture that was changed by hand');
   check(readFileSync(lamp).equals(retouched), 'the export wrote over a picture that was changed by hand');
+});
+
+await w.step('files of pictures that somebody took away are cut anew out of what was drawn, the whole sheet with one press', async () => {
+  await tidy();
+  // Both came on one sheet, and the first one is settled.
+  const [lamp, pillow] = [versions('Đèn')[0], versions('Gối')[0]];
+  const file = (id) => w.board(slug, 'images', `${id}.png`);
+  const said = () => [...w.items(slug).map((one) => JSON.stringify(one)), JSON.stringify(w.places(slug))];
+  const [board, was] = [said(), [lamp, pillow].map((id) => readFileSync(file(id)))];
+  for (const id of [lamp, pillow]) rmSync(file(id));
+  const lacking = async () => page.eval(`[...document.querySelectorAll('.tile.missing')].map((one) => one.dataset.id).sort()`);
+  await w.until(async () => JSON.stringify(await lacking()) === JSON.stringify([lamp, pillow].sort()), 'the canvas says that both are missing');
+  await page.tap(`.tile[data-id="${lamp}"] .tile-gone button`);
+  await w.until(() => [lamp, pillow].every((id) => existsSync(file(id))), 'both files are there again');
+  check([lamp, pillow].every((id, n) => readFileSync(file(id)).equals(was[n])), 'what came back is another picture');
+  await w.becomes(lacking, [], 'pictures that are missing');
+  same(said(), board, 'the items and places on the disk');
+  // Until the page has heard of it, it may have asked for one of them.
+  page.errors.splice(0, page.errors.length, ...page.errors.filter((error) => ![lamp, pillow].some((id) => error.includes('404') && error.includes(`/images/${id}.png`))));
 });
 
 await w.end();

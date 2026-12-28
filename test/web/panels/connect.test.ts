@@ -38,7 +38,7 @@ act('signed in it does not go on by itself: the person sees whose account that i
   await begin('signing', { account: null, plan: null });
   await be({ state: 'ready', account: 'lan@example.test', plan: 'plus' });
   assert.equal(await title(), 'Đã nối với ChatGPT');
-  assert.match(await text(), /Tài khoản lan@example\.test, gói Plus\. Đã dùng 21% lượt.*Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại và ảnh nhắc bằng @ được gửi tới ChatGPT.*huấn luyện AI/);
+  assert.match(await text(), /Tài khoản lan@example\.test, gói Plus\. Đã dùng 21% lượt.*Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại, ảnh nhắc bằng @, vài ảnh trong kho kèm tên file và khuôn chung được gửi tới ChatGPT.*huấn luyện AI/);
   assert.equal(await requests(), 0);
   await press('Vẽ bằng tài khoản này', 'dialog');
   assert.equal(await js('await asking'), true);

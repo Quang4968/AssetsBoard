@@ -1,10 +1,11 @@
 {
   "name": "asset-board",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
   "reports": { "address": "https://script.google.com/macros/s/AKfycby5H2sWmc6FikjOloR01f8yZrN1mD4OiECwDsQLEbcfRzluZfH90PdUe90QLGL3wM3_jA/exec" },
+  "updates": { "address": "https://github.com/Quang4968/AssetsBoard/releases", "keys": [] },
   "scripts": {
     "start": "node build.mjs && node mo-board.mjs",
     "build": "node build.mjs",
@@ -15,6 +16,8 @@
     "drive": "node dev/drive.mjs",
     "mac": "node desktop/mac.mjs",
     "windows": "node desktop/windows.mjs",
+    "ivisual": "node desktop/ivisual.mjs",
+    "release": "node desktop/release.mjs",
     "flow:mac": "node desktop/mac.mjs --app --out tmp/app && node dev/flow-app.mjs \"tmp/app/Asset Board.app\""
   }
 }

@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { ServerOptions } from '../../src/server/server.ts';
-import type { Lore, Terms, Wish, Writer, Written } from '../../src/shared/types.ts';
+import type { Lore, Report, Terms, Wish, Writer, Written } from '../../src/shared/types.ts';
 import { asked, codex, item, pageOf, png, serve, sleep, tempFolder, variant } from './help.ts';
 
 interface Call { address: string; key: string; headers: Record<string, string>; body: any; signal: AbortSignal | undefined }
@@ -252,7 +252,6 @@ test('a page that goes away does not leave an AI writing, and nobody hears of a 
   m.server.failed('Sau đó', new Error('x'));
   await m.server.stop();
   // What would be told lies there until it is sent.
-  const told = readdirSync(join(folder, 'waiting')).map((name) => readFileSync(join(folder, 'waiting', name), 'utf8')).join();
-  assert.match(told, /Sau đó/);
-  assert.doesNotMatch(told, /write/);
+  const told = readdirSync(join(folder, 'waiting')).flatMap((name) => JSON.parse(readFileSync(join(folder, 'waiting', name), 'utf8')) as Report[]);
+  assert.deepEqual(told.map(({ what }) => what), ['Sau đó'], 'what came after it, and nothing about the call that was given up');
 });

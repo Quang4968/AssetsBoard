@@ -19,7 +19,8 @@ export const RETYPED = 'Bộ gõ tiếng Việt đang bật nên phím tắt kh�
 
 export const SHORTCUTS: [what: string, keys: string][] = [
   ['Mở khung mô tả', '/'], ['Gửi yêu cầu', 'Enter'], ['Chốt, bỏ chốt', 'K'], ['Bỏ ảnh, lấy lại', isMac ? 'X hoặc ⌫' : 'X hoặc Delete'],
-  ['Nhắc ảnh khác trong mô tả', '@'], ['Thử nhiều màu một lần', '<màu>'], ['Vẽ lại từ ảnh đang chọn', 'R'], ['Tạo thêm bản mới', 'N'],
+  ['Nhắc ảnh khác trong mô tả', '@'], ['Thử nhiều màu một lần', '<màu>'], ['Vẽ lại từ ảnh đang chọn', 'R'],
+  ['Vẽ món mới theo ảnh đang chọn', 'M'], ['Gửi thành món mới rồi gõ món kế', command('Enter')], ['Lấy lại câu vừa gửi', '↑ trong ô trống'], ['Tạo thêm bản mới', 'N'],
   ['Lấy lại câu mô tả', 'L'], ['Sửa ảnh', 'E'], ['Cắt khung', 'C'], ['So với ảnh gốc, so hai ảnh', 'V'], ['Ảnh kế tiếp, ảnh trước', `Tab, ${shifted('Tab')}`],
   ['Chọn hết', command('A')], ['Chọn thêm', `${SHIFT} hoặc ${COMMAND} và bấm`], ['Chọn một vùng', 'Kéo trên nền'],
   ['Dời từng chút', `Mũi tên, ${SHIFT} dời 10`], ['Xếp lại canvas, hoặc các ảnh đang chọn', 'A'], ['Hoàn tác, làm lại', `${command('Z')}, ${REDO}`],

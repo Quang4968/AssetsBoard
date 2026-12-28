@@ -2,12 +2,14 @@
 import { called, isDone, newStyle } from '../../core/board.ts';
 import { frameOf, TILE } from '../../core/places.ts';
 import { newId, newLetters, slugify } from '../../core/ids.ts';
+import { nameFor } from '../../core/library.ts';
 import { same } from '../../core/merge.ts';
-import { createQueue } from '../../core/queue.ts';
+import type { Queue } from '../../core/queue.ts';
 import { listed } from '../../core/text.ts';
 import { MAX_REFS } from '../../shared/types.ts';
 import type { Api, Id, Layout, Pictures, Spot, Store, StyleSet, TableRow, Variant } from '../../shared/types.ts';
 import type { Edits } from './edits.ts';
+import type { LibraryPart } from './library.ts';
 import type { Saving } from './saving.ts';
 import { sentence, styleOf, styleWith, type State } from './state.ts';
 
@@ -25,12 +27,15 @@ const NO_PLACE = 'món đó không còn trên board, hoặc file của nó tạm
 const STYLE_KEPT = 'Board này vẫn giữ bộ cũ, vì có thể bộ đó chỉ tạm chưa đọc được. Muốn dùng bộ mới ở đây thì chọn nó trong thẻ Bộ phong cách.';
 
 export type ByHand = Pick<Store, 'dropPictures' | 'createStyle' | 'editStyle' | 'addRefs' | 'removeRef'>;
-interface Parts { state: State; saving: Saving; edits: Edits; api: Api; pictures: Pictures; now: () => string }
+/** `inTurn`: a second handful waits for the first, so that it finds the free places right. `library`: takes the pictures that find no room among the references. */
+interface Parts { state: State; saving: Saving; edits: Edits; api: Api; pictures: Pictures; now: () => string; inTurn: Queue; library: Pick<LibraryPart, 'addNow'> }
 
-export function createByHand({ state, saving, edits, api, pictures, now }: Parts): ByHand {
-  /** A second handful waits for the first, so that it finds the free places right. */
-  const inTurn = createQueue();
+/** So many of `all` pictures find no room among the references. */
+export function goesOn(rest: number, all: number): string {
+  return `Ảnh mẫu đã đủ ${MAX_REFS} nên ${rest < all ? `${rest} ảnh còn lại` : rest > 1 ? `${rest} ảnh này` : 'ảnh này'} vào kho ảnh mẫu.`;
+}
 
+export function createByHand({ state, saving, edits, api, pictures, now, inTurn, library }: Parts): ByHand {
   /** One file after the other. One that cannot be used does not stop the rest; they are all named in one notice. */
   async function each(files: File[], take: (file: File) => Promise<void>): Promise<void> {
     const bad: string[] = [];
@@ -91,19 +96,23 @@ export function createByHand({ state, saving, edits, api, pictures, now }: Parts
   }
 
   async function add(id: Id, files: File[]): Promise<void> {
-    const free = MAX_REFS - (styleWith(state.get(), id)?.refs.length ?? MAX_REFS);
-    if (free <= 0) { state.notify('info', `Bộ này đã đủ ${MAX_REFS} ảnh mẫu. Bỏ bớt một ảnh rồi thêm lại.`); return; }
-    if (files.length > free) state.notify('info', `Mỗi bộ giữ nhiều nhất ${MAX_REFS} ảnh mẫu, nên chỉ lấy ${free} ảnh đầu.`);
+    const style = styleWith(state.get(), id);
+    if (!style) return;
+    const free = MAX_REFS - style.refs.length;
+    const rest = files.slice(Math.max(0, free));
+    if (rest.length) state.notify('info', goesOn(rest.length, files.length));
     // The style first: a folder with pictures alone is no style.
     await settle();
     const came: string[] = [];
-    await each(files.slice(0, free), async (file) => {
+    if (free > 0) await each(files.slice(0, free), async (file) => {
       const { png } = await pictures.normalise(file, REF_SIDE);
       const name = `${newId()}.png`;
       await api.putRef(id, name, png);
       if (putRefs(id, (refs) => [...refs, name])) came.push(name);
     });
     if (came.length) edits.beside(() => putRefs(id, (refs) => refs.filter((name) => !came.includes(name))));
+    // It has the turn already.
+    if (rest.length) await library.addNow(id, rest.map((file) => ({ file, name: nameFor(file.name) })));
     await settle();
   }
 

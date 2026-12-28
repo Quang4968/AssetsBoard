@@ -1,7 +1,9 @@
 /** Runs beside the page: opens pictures, hands them to the pure functions, writes PNG files. One call after another. */
 import type { Cut, Pictures } from '../../shared/types.ts';
+import { planContact } from './contact.ts';
 import { framed, tidy } from './frame.ts';
 import { graft } from './graft.ts';
+import { markOf } from './mark.ts';
 import type { Words } from './overview.ts';
 import { layOver, place, planOverview } from './overview.ts';
 import type { Pixels } from './pixels.ts';
@@ -16,6 +18,8 @@ export interface Answer { id: number; value?: unknown; error?: string }
 /** Longest side of a picture that is opened or made. */
 const LARGEST = 8192;
 const THUMB = 256;
+/** Longest side of what is left of a picture without its empty border. Below that nobody can see what it is, and an image tool can learn nothing from it. */
+const TOO_SMALL = 48;
 const PAPER = '#f4f3ef';
 const TITLE_INK = '#2b2926';
 const LABEL_INK = '#57534e';
@@ -64,6 +68,20 @@ const work: Pictures = {
     }
     write(sheet, plan.title, TITLE_INK);
     for (const label of plan.labels) write(sheet, label, LABEL_INK);
+    return asPng(sheet);
+  },
+  async sample(picture, longest) {
+    const cut = tidy(await decode(picture), longest);
+    return cut && Math.max(cut.width, cut.height) >= TOO_SMALL ? { png: await asPng(cut), mark: markOf(cut) } : null;
+  },
+  async contact(pictures) {
+    const small: Pixels[] = [];
+    // One after the other: thirty whole pictures at once would fill the memory.
+    for (const one of pictures) { const picture = await decode(one); const { width, height } = fit(picture.width, picture.height, THUMB); small.push(resize(picture, width, height)); }
+    const plan = planContact(small);
+    const sheet = paper(plan.width, plan.height);
+    for (const [n, one] of small.entries()) { const { left, top, width, height } = plan.spots[n]!; layOver(sheet, resize(one, width, height), left, top); }
+    for (const number of plan.numbers) write(sheet, number, TITLE_INK);
     return asPng(sheet);
   },
 };

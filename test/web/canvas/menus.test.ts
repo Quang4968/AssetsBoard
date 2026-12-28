@@ -20,14 +20,14 @@ const awaited = () => js<string>(`document.querySelector('.tile.waiting').datase
 act('the menu of one picture, and of several with their number', async () => {
   await click(picture('v1x1'), RIGHT);
   assert.deepEqual(await menu(), [
-    'Chốt', 'Bỏ ảnh', 'Vẽ lại từ ảnh này', 'Tạo thêm bản mới', 'Lấy lại câu mô tả', 'So với ảnh gốc', 'Sửa ảnh', 'Cắt khung', 'Dùng làm ảnh mẫu', 'Chuyển sang món khác', 'Chọn cả nhóm nối nhau (2)', 'Sửa món', 'Lưu PNG',
+    'Chốt', 'Bỏ ảnh', 'Vẽ lại từ ảnh này', 'Tạo thêm bản mới', 'Vẽ món mới theo ảnh này', 'Lấy lại câu mô tả', 'So với ảnh gốc', 'Sửa ảnh', 'Cắt khung', 'Dùng làm ảnh mẫu', 'Dùng làm khuôn chung', 'Chuyển sang món khác', 'Chọn cả nhóm nối nhau (2)', 'Sửa món', 'Lưu PNG',
   ]);
   await pick('Chọn cả nhóm nối nhau (2)');
   assert.deepEqual(await chosen(), ['v1x0', 'v1x1']);
   await choose('v0x0', 'v3x0', await awaited());
   await click(picture('v3x0'), RIGHT);
   assert.deepEqual(await menu(), [
-    'Xếp gọn', 'Chốt (2)', 'Bỏ ảnh (2)', 'Vẽ lại từ ảnh này (2)', 'Tạo thêm bản mới (2)', '(Lấy lại câu mô tả)', 'So hai ảnh này', '(Sửa ảnh)', '(Cắt khung)', 'Dùng làm ảnh mẫu (2)', 'Chuyển sang món khác (2)', '(Sửa món)', 'Lưu PNG (2)',
+    'Xếp gọn', 'Chốt (2)', 'Bỏ ảnh (2)', 'Vẽ lại từ ảnh này (2)', 'Tạo thêm bản mới (2)', 'Vẽ món mới theo ảnh này (2)', '(Lấy lại câu mô tả)', 'So hai ảnh này', '(Sửa ảnh)', '(Cắt khung)', 'Dùng làm ảnh mẫu (2)', '(Dùng làm khuôn chung)', 'Chuyển sang món khác (2)', '(Sửa món)', 'Lưu PNG (2)',
   ]);
   await pick('Chốt (2)');
   assert.deepEqual([await stateOf('v0x0'), await stateOf('v3x0')], ['picked', 'picked']);

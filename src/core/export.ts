@@ -2,6 +2,7 @@
 import type { BoardFull, ExportLine, ExportPlan, ExportPreset, ExportProblem, Id, Item, Variant } from '../shared/types.ts';
 import { called, picks } from './board.ts';
 import { isSafeName, plainSlug } from './ids.ts';
+import { lacking } from './missing.ts';
 import { fold, listed } from './text.ts';
 
 const MARK = /\{([^{}]*)\}/g;
@@ -16,7 +17,7 @@ const ALONE_SIDE = 900;
 
 /**
  * Every settled variant with its file name and size. `problems` block the export: a missing code, two pictures with one name
- * (case ignored), a name Windows cannot hold. `hints` do not.
+ * (case ignored), a name Windows cannot hold, a picture whose own file is not there. `hints` do not.
  */
 export function planExport(full: BoardFull): ExportPlan {
   const preset = full.board.export;
@@ -87,6 +88,11 @@ function problemsOf(full: BoardFull, pattern: string, marks: Set<string>, lines:
     problems.push(...list.slice(0, MOST_NAMES));
     if (list.length > MOST_NAMES) problems.push(about(null, `Còn ${list.length - MOST_NAMES} tên file nữa cũng bị như vậy.`));
   }
+  // Known now, and not when half of the files are written.
+  const lost = lacking(full, lines.map(({ variantId }) => variantId));
+  problems.push(...lost.slice(0, MOST_NAMES).map(({ item, variant, missing }): ExportProblem =>
+    ({ ...about(item.id, `Bản ${item.variants.indexOf(variant) + 1} của ${called(full, item)} thiếu file ảnh. ${missing.original === null ? 'Nhấn N để vẽ bản khác' : 'Khôi phục ảnh'}, hoặc chốt bản khác.`), pictureId: variant.id })));
+  if (lost.length > MOST_NAMES) problems.push(about(null, `Còn ${lost.length - MOST_NAMES} ảnh nữa cũng thiếu file.`));
   return problems;
 }
 

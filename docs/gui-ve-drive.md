@@ -43,8 +43,8 @@ danh, chỉ đăng nhập tài khoản sở hữu thư mục: với nhiều tài
    npm run windows
    ```
 
-   Hai lệnh này tạo `Asset-Board-<số bản>-mac.dmg` và `Asset-Board-<số bản>-windows.exe` trong `release/`. Đổi đường dẫn tải trong [README.md](../README.md) sang file mới rồi mới phát cho mọi người: bản cũ
-   không hỏi và không gửi gì.
+   Hai lệnh này tạo `Asset-Board-<số bản>-mac.dmg` và `Asset-Board-<số bản>-windows.exe` trong `release/`. Phát cho mọi người
+   theo mục [Phát hành bản mới](../README.md#phát-hành-bản-mới): bản đóng gói khi chưa có địa chỉ không hỏi và không gửi gì.
 
 Để trống `reports.address` thì app không ghi, không gửi và không hỏi gì.
 
@@ -55,12 +55,12 @@ App chỉ gửi khi người dùng máy đó bấm **Đồng ý gửi**. Cửa s
 
 | Tab | Mỗi dòng là |
 | --- | --- |
-| Quyết định | Một việc người dùng làm: mở app, nhờ vẽ, chốt, loại, sửa tay, cắt, bỏ chờ, hoàn tác, đổi phong cách, xuất ảnh… kèm tên món, mô tả đã gõ, phong cách, ai vẽ và mất bao lâu. Sửa quy tắc vẽ thì kèm cả câu quy tắc. Ảnh về cũng là một dòng |
-| Lỗi | Một lần app báo lỗi: câu người dùng thấy, nguyên nhân bên dưới, và việc họ vừa làm |
+| Quyết định | Một việc người dùng làm: mở app, nhờ vẽ, chốt, loại, sửa tay, cắt, bỏ chờ, hoàn tác, đổi phong cách, thêm ảnh mẫu, chọn khuôn chung, nhờ AI xem kho, khôi phục ảnh, xuất ảnh, tải và cài bản mới… kèm tên món, mô tả đã gõ, phong cách, ai vẽ và mất bao lâu. Sửa quy tắc vẽ thì kèm cả câu quy tắc. Ảnh về cũng là một dòng |
+| Lỗi | Một lần app báo lỗi: câu người dùng thấy, nguyên nhân bên dưới, và việc họ vừa làm. Ảnh của board thiếu file cũng là một dòng: tên các file đó, và máy còn ảnh nhỏ, ảnh AI đã trả về hay không |
 
 Dòng nào cũng có tên dự án, bản app và bản hệ điều hành. Cột **Máy** là 5 chữ ngẫu nhiên, mỗi máy một mã, không kèm tên người. Ai cần giúp thì đọc cho bạn mã ghi ở cuối cửa sổ hỏi để tìm đúng dòng.
 
-Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI, nó viết trên máy hay bằng khoá, và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
+Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI, nó viết trên máy hay bằng khoá, và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tên file trong kho ảnh mẫu, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
 
 Bạn dời cột, thêm cột riêng như “Đã sửa”, đổi tên tab hay sắp xếp lại đều được: script tìm cột theo tiêu đề ở dòng 1, nên chỉ cần giữ nguyên chữ của các
 tiêu đề có sẵn.

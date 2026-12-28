@@ -25,15 +25,30 @@ Bấm mũi tên bên cạnh nút đó thì có menu:
 - **Cách nối Gemini…** hoặc **Cách nối Claude…**, tuỳ AI đang chọn: đổi giữa dùng tài khoản và dùng khoá, đổi hoặc quên khoá.
 
 **Tả cả loạt món:** bấm **Tạo cả loạt**, đánh dấu các món rồi bấm **Nhờ Gemini tả 12 món** (số món là số bạn đánh dấu). AI viết mô tả cho từng món,
-nhiều hơn 40 món thì chia thành từng đợt. Mô tả bạn đã gõ cho món nào thì AI giữ ý đó.
+nhiều hơn 40 món thì chia thành từng đợt. Mô tả bạn đã gõ cho món nào thì AI giữ ý đó. Chữ AI viết nằm ở cột `<mô tả>` của bảng, câu chung ở trên giữ nguyên.
 
-**Theo phong cách của game:** AI đọc quy tắc và xem ảnh mẫu của bộ phong cách mà board đang dùng, rồi chỉ thêm những hình khối, màu và chi tiết mà phong cách đó vẽ được. Viết xong,
+**Theo phong cách của game:** AI đọc quy tắc, xem ảnh mẫu của bộ phong cách mà board đang dùng và nhiều nhất 3 ảnh hợp món trong kho ảnh mẫu, rồi chỉ thêm những hình khối, màu và chi tiết mà phong cách đó vẽ được. Viết xong,
 hàng nút ghi câu đó theo bộ nào. Đổi sang bộ khác thì nhờ viết lại. Board chưa chọn phong cách, hoặc bộ phong cách còn trống, thì AI không biết game trông thế nào và hàng nút báo trước
 điều đó. Muốn câu viết sát hơn thì thêm ảnh mẫu, và ghi rõ trong quy tắc những gì phong cách không dùng, ví dụ “không vẽ lông, không vân gỗ”.
 
 **Tên món mới** lấy từ câu bạn gõ, không lấy từ câu AI viết. Câu AI viết nằm ở phần mô tả của món.
 
 **Vẽ lại một ảnh:** chọn ảnh, nhấn `R`, gõ điều muốn đổi rồi nhờ viết. AI được xem ảnh đang chọn và ảnh mẫu của bộ phong cách.
+
+**Món mới theo một ảnh:** chọn ảnh, nhấn `M`, gõ ý rồi nhờ viết. AI xem ảnh đang chọn để tả một món khác cùng bộ, không tả lại ảnh đó.
+
+**Board có khuôn chung:** AI xem khuôn và chỉ tả phần khác đi của món mới, không tả lại hình dáng của khuôn.
+
+## Nhờ AI xem kho ảnh mẫu
+
+Board tìm ảnh trong [kho ảnh mẫu](../README.md#kho-ảnh-mẫu) theo tên file, theo tên thư mục con và theo vài từ ghi cho từng ảnh. AI viết giúp những từ đó:
+
+1. Trong khung **Bộ phong cách**, bấm **Mở kho**, rồi bấm **Nhờ ChatGPT xem kho**. Đổi AI ở mũi tên bên cạnh. Dòng chữ cạnh nút ghi gì được gửi, tới hãng nào và mấy lượt.
+2. Mỗi lượt AI xem nhiều nhất 30 ảnh thu nhỏ. Làm tiếp việc khác được, bấm **Dừng** thì những từ đã ghi vẫn còn. Từ bạn tự gõ thì AI không đổi.
+3. Sau lượt đầu AI đề xuất quy tắc vẽ, kèm một hai câu tiếng Việt nói nó nghĩa là gì. Sửa nếu cần rồi bấm **Dùng quy tắc này**, hoặc **Bỏ qua**. Quy tắc đang có chỉ bị thay khi bạn bấm.
+
+Thêm ảnh về sau thì nút đổi thành **Nhờ ChatGPT xem 12 ảnh mới**, chỉ xem những ảnh chưa có từ nào. Claude trên máy này thì mỗi lượt phải bấm gửi một lần trong app Claude. Dùng khoá thì
+mỗi lượt là một lần hỏi, tính tiền riêng.
 
 ## Chọn AI nào
 
@@ -155,10 +170,12 @@ Tên nút có thể khác một chút khi các trang đó đổi giao diện. Kh
 | --- | --- |
 | Câu bạn gõ, tên board, tên và mô tả của những món liên quan | Skill và ghi nhớ bạn không đánh dấu |
 | Quy tắc và ảnh mẫu của bộ phong cách | Các món và ảnh khác trên board |
+| Nhiều nhất 3 ảnh trong kho ảnh mẫu, và khuôn chung khi tả món mới | Link và đường dẫn trên máy có trong lời của bạn |
+| Khi nhờ xem kho: ảnh thu nhỏ, tên file kèm thư mục con, và quy tắc đang có nếu nhờ đề xuất quy tắc | Tên của thư mục bạn đã thả vào kho |
 | Ảnh đang chọn, nhiều nhất 4 ảnh | Hội thoại, đăng nhập và cài đặt của các app AI. Asset Board cũng không đọc chúng |
 | Nội dung skill và ghi nhớ bạn đã đánh dấu | Khoá, trừ khi gửi cho chính hãng cấp nó. Mật khẩu Google và Claude thì Asset Board không bao giờ thấy |
 
-Chỉ AI bạn chọn nhận những thứ này, và chỉ khi bạn bấm nhờ viết hoặc vẽ với **Viết xong vẽ luôn** đang bật. Sau đó câu mô tả đi tới ChatGPT để vẽ như mọi lần.
+Chỉ AI bạn chọn nhận những thứ này, và chỉ khi bạn bấm nhờ viết, nhờ xem kho, hoặc vẽ với **Viết xong vẽ luôn** đang bật. Sau đó câu mô tả đi tới ChatGPT để vẽ như mọi lần.
 
 - **Google** (Gemini): với tài khoản cá nhân họ có thể dùng để cải thiện sản phẩm và có thể có người đọc. Muốn tắt thì mở app Antigravity, vào **Settings > Account**, tắt
   **Enable Telemetry**: lựa chọn này đi theo tài khoản Google. Những gì gửi qua khoá miễn phí cũng bị dùng như vậy, qua khoá trả tiền thì không.

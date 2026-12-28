@@ -51,6 +51,8 @@ const newCode = (): string => [LETTERS, DIGITS, LETTERS, DIGITS].map((signs) => 
 const MOST = 140_000;
 /** px of the longest side. The first size is taken in which all pictures fit. */
 const SIDES = [512, 384, 256];
+/** A sheet is one picture with thirty small ones and their numbers. Smaller than the last size nobody can read those. */
+const SHEET_SIDES = [768, 512, 384];
 const DOWNLOAD = 'https://claude.com/download';
 /** What stands in the app for the person to read and to send. The address only fills it in, see https://support.claude.com/en/articles/14729294. */
 const sentenceFor = (code: string): string => `Viết mô tả đang chờ trong Asset Board (yêu cầu ${code}) rồi gửi lại vào đó.`;
@@ -70,6 +72,7 @@ const SENTENCES = {
   shut: 'Chưa mở được app Claude. Bạn tự mở app đó rồi thử lại.',
   lost: 'Bản Asset Board này thiếu phần nối với Claude. Cài lại Asset Board rồi thử lại.',
   unsent: 'Claude chưa nhận được yêu cầu. Nhờ lại, rồi bấm gửi câu có sẵn trong app Claude.',
+  unseen: 'Bản chạy trong trình duyệt không thu nhỏ được ảnh nên Claude trên máy này chưa xem được kho. Chọn AI khác để xem.',
   unanswered: 'Claude đã đọc yêu cầu nhưng chưa gửi mô tả về. Xem app Claude, có thể nó đang hỏi bạn, rồi nhờ lại.',
 };
 const trouble = (kind: keyof typeof SENTENCES): Trouble => new Trouble(SENTENCES[kind], 'one', kind);
@@ -142,11 +145,11 @@ export function createDesk({ folder, home = homedir(), connector, openAddress, l
   }
 
   /** The pictures as they are, or smaller where somebody can make them so. Null when they do not fit. */
-  function fitting(pictures: Buffer[], room: number): View[] | null {
+  function fitting(pictures: Buffer[], room: number, sides = SIDES): View[] | null {
     const fits = (views: View[]) => views.reduce((sum, { data }) => sum + Math.ceil(data.length / 3) * 4, 0) <= room;
     const whole = pictures.map((data): View => ({ type: 'image/png', data }));
     if (fits(whole)) return whole;
-    for (const side of shrink ? SIDES : []) {
+    for (const side of shrink ? sides : []) {
       try {
         const small = pictures.map((data): View => ({ type: 'image/jpeg', data: shrink!(data, side) }));
         if (fits(small)) return small;
@@ -156,17 +159,20 @@ export function createDesk({ folder, home = homedir(), connector, openAddress, l
   }
 
   /** Lays a question down until its words are there. `done`: the answer, JSON by the schema. */
-  function lay({ system, text, blind = text, schema, pictures, wrong }: Question, board: string): { one: Asked; done: Promise<string>; clear(): void } {
+  function lay({ system, text, blind = text, schema, pictures, isSheet, wrong }: Question, board: string): { one: Asked; done: Promise<string>; clear(): void } {
     const { promise: done, resolve, reject: fail } = Promise.withResolvers<string>();
     const isList = 'items' in (schema as { properties: object }).properties;
-    const views = fitting(pictures, MOST - system.length - text.length);
+    const views = fitting(pictures, MOST - system.length - text.length, isSheet ? SHEET_SIDES : SIDES);
+    // Without the picture there is nothing to say about it, and the AI would make something up.
+    if (isSheet && !views) throw trouble('unseen');
     let code = newCode();
     while (waiting.has(code)) code = newCode();
     const since = new Date();
     const came = new Map<string, string>();
     const answer = () => (isList ? { items: [...came].map(([id, note]) => ({ id, note })) } : { text: came.get('') });
-    const about = `${isList ? 'notes for items of' : 'a description for'} the board ${JSON.stringify(board)}`;
-    const how = `When it is written, call send_description with request "${code}" and ${isList ? 'a text for each item under its id' : 'the text under the id "1"'}.`;
+    // What the style is called is not among what the window says is sent.
+    const about = isSheet ? 'words for the pictures of a style' : `${isList ? 'notes for items of' : 'a description for'} the board ${JSON.stringify(board)}`;
+    const how = `When it is written, call send_description with request "${code}" and ${isSheet ? 'a text under each of these ids, all of them in one call' : isList ? 'a text for each item under its id' : 'the text under the id "1"'}.`;
     const one: Asked = {
       code, about, since, pictures: views ?? [], isRead: false, isTyped: false, fail,
       text: [`Request ${code}: ${about}. ${ONLY}`, system, views ? text : blind, how].join('\n\n'),

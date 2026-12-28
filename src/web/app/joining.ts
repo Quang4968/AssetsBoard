@@ -2,11 +2,11 @@
  * Joins what the files hold now with what this page shows. It goes one step of this page after the other: what it sent without
  * getting an answer may be in the files by now, and is then no change by somebody else.
  */
-import { mergeBoard, mergeStyle, same } from '../../core/merge.ts';
-import type { Board, BoardFull, Id, Item, Layout, Request, Spot, StyleSet } from '../../shared/types.ts';
+import { mergeBoard, same } from '../../core/merge.ts';
+import type { Board, BoardFull, Id, Item, Layout, Request, Spot } from '../../shared/types.ts';
 import { keepBoard } from './same.ts';
 
-/** An item, a request, a style, the board itself or its layout. */
+/** An item, a request, a style, the library of one, the board itself or its layout. */
 export interface Thing { id: Id }
 
 /** The files of one kind as this page last read or wrote them. Objects are compared with ===: a changed item is another object. */
@@ -96,12 +96,18 @@ export function joinBoard(mine: BoardFull, { board, layout, items, requests }: F
   return { open, files };
 }
 
-export function joinStyles(mine: readonly StyleSet[], { files, sent }: Held<StyleSet>, theirs: readonly StyleSet[]): StyleSet[] {
+/**
+ * Styles, or their libraries. `isOfBoth`: two windows can make the same one. The id of a style is chance, so one that is there by now can only have begun as this page sent
+ * it. The library of a style is called like that, and what somebody else has put into it was never in what this page sent. `unread`: they are there, and stay as this page
+ * knows them until somebody can read them again.
+ */
+export function joinSets<T extends Thing>(mine: readonly T[], { files, sent }: Held<T>, theirs: readonly T[], merge: (base: T | null, mine: T, theirs: T) => T, isOfBoth = false, unread: readonly Id[] = []): T[] {
   const [shown, there] = [byId(mine), byId(theirs)];
-  const joined = theirs.map((style) => {
-    const known = [files.get(style.id), ...sent.get(style.id) ?? [], shown.get(style.id)].flatMap((one) => one ?? []);
-    return known.slice(1).reduce((next, to, n) => mergeStyle(known[n]!, to, next), style);
+  const joined = theirs.map((set) => {
+    const known = [files.get(set.id), ...sent.get(set.id) ?? [], shown.get(set.id)].flatMap((one) => one ?? []);
+    const steps = isOfBoth && !files.has(set.id) ? [null, ...known] : known;
+    return steps.slice(1).reduce<T>((next, to, n) => merge(steps[n]!, to!, next), set);
   });
   // One that only this page has is new, or something in it is not saved and its file cannot be read.
-  return [...joined, ...mine.filter((style) => !there.has(style.id) && files.get(style.id) !== style)];
+  return [...joined, ...mine.filter((set) => !there.has(set.id) && (files.get(set.id) !== set || unread.includes(set.id)))];
 }

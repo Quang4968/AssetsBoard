@@ -1,6 +1,6 @@
 /** The real store on a project in memory, with drawn pictures and an agent that answers: for looking at the screens alone. Not part of the product. */
 import { newLetters } from '../../src/core/ids.ts';
-import type { Id, Item, Keyed, Local, Painter, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
+import type { Id, Item, Keyed, Local, Painter, Request, ServerEvent, Shot, Store, Update, Variant } from '../../src/shared/types.ts';
 import { createStore } from '../../src/web/app/store.ts';
 import { insideOf } from '../../src/core/ids.ts';
 import type { Host } from '../../src/shared/types.ts';
@@ -16,7 +16,9 @@ const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', '
 
 export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null; keys?: string | null;
   /** Who is asked on this machine, and how the ones there are. */
-  here?: string; locals?: Partial<Record<Keyed, Local['state'] | null>> }
+  here?: string; locals?: Partial<Record<Keyed, Local['state'] | null>>;
+  /** What is known of a new version of the app. Null: it is no app that can replace itself. */
+  update?: Update['state'] | null }
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
@@ -81,7 +83,16 @@ async function redrawn(original: Blob, inside: Blob, width: number, height: numb
   });
 }
 
-export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null, keys = null, here = '', locals = {} }: FakeOptions = {}): Promise<Fake> {
+/** A newer version, and what the two above this one have brought. */
+const newer = (state: Update['state']): Update => ({
+  version: '0.5.0', system: 'mac', state, done: state === 'getting' ? 45 : null, trouble: null, isByHand: false, isMoving: false, isFresh: false,
+  next: state === 'none' || state === 'looking' ? null : { version: '0.6.0', size: 91_005_996, news: [
+    { version: '0.6.0', lines: ['Kéo một ảnh ra khỏi board là lưu được ngay thành file.', 'Tìm món theo màu.', 'Board có 2000 ảnh mở nhanh hơn hai lần.'] },
+    { version: '0.5.1', lines: ['Sửa lỗi ô mô tả mất chữ khi đổi cỡ cửa sổ.'] },
+  ] },
+});
+
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null, keys = null, here = '', locals = {}, update = null }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
   const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
     const [, , [w, h]] = THINGS[n % THINGS.length]!;
@@ -120,6 +131,8 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   if (reports) disk.reports = { machine: 'KQZTB', isOn: reports === 'asked' ? null : reports === 'on' };
   const back = new Date(Date.now() + 90 * 60_000).toISOString();
   if (state) disk.painter = painter({ state, back });
+
+  if (update) disk.update = newer(update);
 
   if (keys !== null) {
     const isIn = (names: string, id: string) => names.split(',').includes(id);

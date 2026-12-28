@@ -1,11 +1,11 @@
 /** A project in memory with its server, for the tests of the store and for looking at the screens alone. It checks what a page sends the way the real one does. */
 import { newBoard } from '../../src/core/board.ts';
-import { readBoard, readItem, readLayout, readRequest, readStyle } from '../../src/core/files.ts';
+import { readBoard, readItem, readLayout, readLibrary, readRequest, readStyle } from '../../src/core/files.ts';
 import { withPlaces } from '../../src/core/places.ts';
 import { between, byRank } from '../../src/core/rank.ts';
 import { byNumber } from '../../src/core/request.ts';
 import { FORMAT } from '../../src/shared/types.ts';
-import type { Artist, Board, BoardFull, Id, InboxFile, Item, Keyed, Layout, Local, LocalStep, Lore, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Terms, Variant, Wish, Writer, Written } from '../../src/shared/types.ts';
+import type { Artist, Board, BoardFull, Id, InboxFile, Item, Keyed, Layout, Library, Local, LocalStep, Look, Lore, Missing, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Terms, Update, UpdateStep, Variant, Wish, Writer, Written } from '../../src/shared/types.ts';
 import { ApiError, NeverMind, type Connection } from '../../src/web/app/api.ts';
 
 export const NOW = '2026-12-23T09:00:00.000Z';
@@ -35,6 +35,8 @@ interface Folder {
   pictures: Map<string, Blob>;
   inbox: Map<string, { data: Blob; modified: number; broken?: true }>;
   elsewhere: Id[];
+  /** What the server says of its files. It is not worked out from `pictures`: most tests have none. */
+  missing: Missing[];
 }
 /** `places`: only these are known; without it every picture has a place already. */
 interface Start { slug: string; name?: string; items?: Item[]; requests?: Request[]; board?: Partial<Board>; elsewhere?: Id[]; places?: Layout['places'] }
@@ -43,6 +45,17 @@ export interface World {
   boards: Map<string, Folder>;
   styles: Map<Id, StyleSet>;
   refs: Map<string, Blob>;
+  libraries: Map<Id, Library>;
+  /** By style: pictures of it that are not there. */
+  lost: Record<Id, string[]>;
+  /** What lies in `trash/`, by name. */
+  trash: Map<string, Blob>;
+  /** What an AI sees on the next sheet of a library. */
+  look: (files: string[], wantsRules: boolean) => Look;
+  /** What the program around the server knows of a newer version. Null: it does not bring itself up to date. */
+  update: Update | null;
+  /** Every step it was told to take. */
+  steps: UpdateStep[];
   exports: Map<string, string>;
   /** Single files that were saved, by their path. */
   singles: Map<string, string>;
@@ -95,10 +108,10 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
     const board: Board = { ...newBoard(name, null), id: `id-${slug}`, variants: 3, ...own };
     let last: string | null = null;
     const rows = items.map((one) => { last = one.rank || between(last, null); return { ...one, rank: last }; });
-    const full: BoardFull = { slug, board, items: rows, requests, layout: { format: FORMAT, id: board.id, places: places ?? {} }, problems: [], unreadable: [], elsewhere };
+    const full: BoardFull = { slug, board, items: rows, requests, layout: { format: FORMAT, id: board.id, places: places ?? {} }, problems: [], unreadable: [], elsewhere, missing: [] };
     return [slug, {
       board, items: new Map(rows.map((one) => [one.id, one])), requests: new Map(requests.map((one) => [one.id, { request: one, text: '' }])),
-      layout: places ? full.layout : withPlaces(full).layout, pictures: new Map(), inbox: new Map(), elsewhere,
+      layout: places ? full.layout : withPlaces(full).layout, pictures: new Map(), inbox: new Map(), elsewhere, missing: [],
     }];
   };
 
@@ -129,7 +142,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
 
     function full(slug: string): BoardFull {
       const place = `boards/${slug}`;
-      const { board, items, requests, layout, elsewhere } = at(slug);
+      const { board, items, requests, layout, elsewhere, missing } = at(slug);
       const reads = reading(place);
       if (!reads(place, board)) throw new ApiError(409, conflict(`Board “${board.name}”`));
       const problems: string[] = [];
@@ -143,7 +156,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
       const isRead = reads(`${place}/layout`, layout);
       if (!isRead) problems.push(conflict(`File ${place}/layout`));
       return structuredClone({
-        slug, board, items: readable('items', items).sort(byRank), requests: whole, problems, elsewhere,
+        slug, board, items: readable('items', items).sort(byRank), requests: whole, problems, elsewhere, missing,
         layout: isRead ? layout : { format: FORMAT, id: board.id, places: {} },
         unreadable: [...[...items.keys()].filter((id) => it.torn.has(`${place}/items/${id}`)), ...(isRead ? [] : [board.id])],
       });
@@ -172,8 +185,9 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
       project: () => call('project', false, () => {
         const reads = reading('styles');
         const usable = [...it.styles.values()].filter((one) => reads(`styles/${one.id}`, one));
+        const libraries = [...it.libraries.values()].filter((one) => reads(`styles/${one.id}/library`, one));
         return {
-          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, writes: it.writers !== null, usual: it.usual, reports: structuredClone(it.reports), styles: structuredClone(usable),
+          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, writes: it.writers !== null, usual: it.usual, reports: structuredClone(it.reports), styles: structuredClone(usable), libraries: structuredClone(libraries), unread: [...it.libraries.keys()].filter((id) => it.torn.has(`styles/${id}/library`)), lost: structuredClone(it.lost),
           boards: [...it.boards].map(([slug, { board, items }]) => ({ slug, name: board.name, items: items.size })),
         };
       }),
@@ -218,7 +232,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         return found.data;
       }),
       clearInbox: (slug, file) => call(`clearInbox ${file}`, true, () => { at(slug).inbox.delete(file); }),
-      putPicture: (slug, where, file, png) => call(`putPicture ${where} ${file}`, true, () => { at(slug).pictures.set(`${where}/${file}`, png); }),
+      putPicture: (slug, where, file, png) => call(`putPicture ${where} ${file}`, true, () => { const folder = at(slug); folder.pictures.set(`${where}/${file}`, png); if (where === 'images') folder.missing = folder.missing.filter((one) => one.file !== file); }),
       putExport: async (slug, file, png, from) => {
         const text = await png.text();
         const path = `asset-board/exports/${slug}/${file}`;
@@ -248,6 +262,13 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         put(`styles/${value.id}`, it.styles, value.id, readStyle(structuredClone(value)));
         news([...it.boards].filter(([, { board }]) => board.styleId === value.id).map(([slug]) => slug));
       }),
+      saveLibrary: (value) => call(`saveLibrary ${value.id}`, true, () => {
+        put(`styles/${value.id}/library`, it.libraries, value.id, readLibrary(structuredClone(value)));
+        news([...it.boards].filter(([, { board }]) => board.styleId === value.id).map(([slug]) => slug));
+      }),
+      lookAtLibrary: (_styleId, by, files, _sheet, wantsRules, _terms, signal) =>
+        Promise.race([new Promise<never>((_, fail) => { signal.addEventListener('abort', () => fail(new NeverMind())); }), call(`look ${by} ${files.length}`, false, () => { writing(); return it.look(files, wantsRules); })]),
+      stepUpdate: (step) => call(`update ${step}`, false, () => { it.steps.push(step); }),
       putRef: (styleId, file, png) => call(`putRef ${styleId}`, true, () => { it.refs.set(`${styleId}/${file}`, png); }),
       openFolder: (path) => call(`openFolder ${path}`, false, () => undefined),
       report: (rows) => call('report', false, () => { it.told.push(...structuredClone(rows)); }),
@@ -303,20 +324,27 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         return addresses.get(data)!;
       },
       refUrl: (styleId, file) => `/${styleId}/${file}`,
+      trashUrl(file) {
+        const data = it.trash.get(file);
+        if (!data) return 'blob:nodedata:gone';
+        if (!addresses.has(data)) addresses.set(data, URL.createObjectURL(data));
+        return addresses.get(data)!;
+      },
       events(listen, lost) {
         lines.set(listen, { page, news: new Set(), lost });
-        void Promise.resolve().then(() => { if (it.greets && lines.has(listen)) listen({ type: 'hello', writer: it.writer, painter: structuredClone(it.painter) ?? undefined }); });
+        void Promise.resolve().then(() => { if (it.greets && lines.has(listen)) listen({ type: 'hello', writer: it.writer, painter: structuredClone(it.painter) ?? undefined, update: structuredClone(it.update) ?? undefined }); });
         return () => { lines.delete(listen); };
       },
     };
   }
 
   const it: World = {
-    boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
+    boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), libraries: new Map(), lost: {}, trash: new Map(), update: null, steps: [], exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
     writer: true, painter: null, usual: 'chatgpt', reports: null, told: [], writers: null, lore: [], wishes: [],
     locals: { gemini: local(), claude: local() }, step: (_, step) => local({ state: step === 'get' ? 'getting' : step === 'signIn' ? 'signing' : 'ready' }),
     write: (wish, full) => (wish.kind === 'words' ? { kind: 'words', text: `${wish.words.trim()}, tròn và bóng`, lent: it.lore.filter(({ isOn }) => isOn).length }
       : { kind: 'notes', lent: 0, notes: full.items.filter(({ id }) => wish.items.includes(id)).map(({ id, name, note }) => ({ id, note: `${note || name.toLowerCase()}, tròn và bóng` })) }), greets: true, log: [], before: () => undefined, after: () => undefined, api,
+    look: (files, wantsRules) => ({ words: files.map((file) => ({ file, words: 'tròn, vàng' })), proposal: wantsRules ? { rules: 'Soft shapes, thin brown outline.', meaning: 'Hình tròn mềm, viền nâu mảnh.' } : null }),
     emit(event) { for (const listen of [...lines.keys()]) listen(event); },
     tell() { for (const [listen, { news }] of [...lines]) for (const slug of news) { news.delete(slug); listen({ type: 'changed', slug }); } },
     lose() { for (const { lost } of [...lines.values()]) lost?.(); },

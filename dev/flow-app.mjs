@@ -3,10 +3,11 @@
 //   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app, on Windows of Asset Board.exe> [--shots <folder>] [--keep] [--go-on]
 // Nobody sees it: its window stays hidden, it has a home folder and settings of its own, so no skill or note of a real person is
 // ever read, and whatever it would ask a person or put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, Gemini is
-// played here, its program is dev/fake-agy.mjs, and the sheet of whoever makes this app is dev/fake-drive.mjs.
-import { spawn } from 'node:child_process';
+// played here, its program is dev/fake-agy.mjs, the sheet of whoever makes this app is dev/fake-drive.mjs, and the place its new versions come from is
+// dev/fake-updates.mjs. On a Mac a copy of the app replaces itself in the end; the one in the Applications folder of this machine is never touched.
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,6 +15,7 @@ import { answer } from './fake-agent.mjs';
 import { connect as connectClaude } from './fake-claude.mjs';
 import { fakeDrive } from './fake-drive.mjs';
 import { fakeGoogle, programFor } from './fake-google.mjs';
+import { aboutOf, fakeUpdates, newKeys, signed } from './fake-updates.mjs';
 import { COMMAND } from './hands.mjs';
 import { connect, launch, SLOW } from './look.mjs';
 import { encodePng } from './png.mjs';
@@ -22,7 +24,7 @@ import { begin, check, files, LOCK, packed, same, table } from './walk.mjs';
 if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app or .exe> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
 
 /** ms, three times what all of it takes on a busy machine. An app that hangs answers nothing any more, and nobody would hear that it failed. */
-const LIMIT = 240_000 * SLOW;
+const LIMIT = 420_000 * SLOW;
 setTimeout(() => { console.error(`✗ app: not at its end after ${LIMIT / 1000} s`); process.exit(1); }, LIMIT).unref();
 
 const NAME = 'Asset Board';
@@ -45,6 +47,16 @@ behave({});
 const drive = await fakeDrive();
 /** What has come into the sheet so far, as "Việc: Món". */
 const told = () => drive.rows('Quyết định').map((row) => (row['Món'] ? `${row['Việc']}: ${row['Món']}` : row['Việc']));
+
+/** Where new versions come from. The one that runs is the newest, until the last steps. */
+const updates = await fakeUpdates();
+const signer = newKeys();
+const offer = (version, file, change) => { updates.latest = signed(aboutOf(version, file, change), signer.privateKey); };
+/** The app that is started, and what else it is told. */
+let program = packed;
+let more = [];
+const versionOf = (app) => JSON.parse(readFileSync(join(app, isWindows ? '../resources/app/package.json' : 'Contents/Resources/app/package.json'), 'utf8')).version;
+offer(versionOf(packed), Buffer.from('the one that runs'));
 
 const KEY = 'AIzaSy-key-of-the-app-0123456789xyz7';
 /** Where the program of Google lies that asks Gemini without a key. Its scenario is never written, so all goes well with it. */
@@ -110,20 +122,33 @@ function standIn({ app, BrowserWindow, dialog, Menu, net, session, shell }, path
 const notes = join(w.work, 'notes.txt');
 let known = 0;
 /** What the app asked and opened since the last time is just this. */
-async function noted(want, what) {
+async function noted(want, what, ms) {
   const all = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
-  await w.becomes(() => all().slice(known), want, what);
+  await w.becomes(() => all().slice(known), want, what, ms);
   known += want.length;
 }
 
+/** A walk that breaks on its way leaves no app behind, also not the one that macOS has opened for another. */
+const ours = new Set();
+process.once('exit', () => {
+  for (const child of ours) child.kill('SIGKILL');
+  const pid = opened();
+  if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ }
+});
+/** Who has the settings of this walk open right now: the lock tells it. Windows has no such lock. */
+function opened() { try { return Number(/-(\d+)$/.exec(readlinkSync(join(data, 'SingletonLock')))[1]); } catch { return null; } }
+/** Runs the program as nobody but this walk does. */
+function run(...others) {
+  const known = ['--quiet', ...codex.flatMap((one) => ['--codex', one]), `--reports=${drive.address}`, `--updates=${updates.address}`, `--updates-key=${signer.key}`, ...more, `--user-data-dir=${data}`];
+  return spawn(isWindows ? program : join(program, 'Contents/MacOS', NAME), [...known, ...others],
+    // A Mac looks for the home folder under one of the first two names, Node under the other. Windows calls it by the third.
+    { cwd: w.work, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home } });
+}
 /** Starts the app. `answers`: what the person says when it asks, one after the other: the words on a button, or a folder. */
 async function start(...answers) {
   // With `=`: Electron on Windows ends at once when a plain word stands behind an address, for that may be an attack.
-  const child = spawn(isWindows ? packed : join(packed, 'Contents/MacOS', NAME), ['--quiet', ...codex.flatMap((one) => ['--codex', one]), `--reports=${drive.address}`, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
-    // A Mac looks for the home folder under one of the first two names, Node under the other. Windows calls it by the third.
-    { cwd: w.work, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home } });
-  // A walk that breaks on its way leaves no app behind.
-  process.once('exit', () => child.kill('SIGKILL'));
+  const child = run('--remote-debugging-port=0', '--inspect-brk=0');
+  ours.add(child);
   const gone = new Promise((done) => { child.on('exit', (code, signal) => done(signal ?? code)); });
   let said = '';
   child.stderr.on('data', (text) => { said += text; });
@@ -186,8 +211,8 @@ async function open(...answers) {
   await page.until('document.readyState === "complete"');
 }
 /** What is in the log beside the ordinary lines: errors that nobody caught, for example. */
-const ORDINARY = /^\S+ (serving |lock: |stopping$|stopped$|claude: connector |gemini: (fetched$|\S+, fetched here, is ready |\S+ has ended |\d+ conversation\(s\) removed$)|Không thấy thư mục )/;
-const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !ORDINARY.test(line));
+const ORDINARY = /^\S+ (serving |lock: |updates: |stopping$|stopped$|claude: connector |gemini: (fetched$|\S+, fetched here, is ready |\S+ has ended |\d+ conversation\(s\) removed$)|Không thấy thư mục )/;
+const troubles = (log = join(data, 'asset-board.log')) => readFileSync(log, 'utf8').split('\n').filter((line) => line && !ORDINARY.test(line));
 const quit = ({ app }) => app.quit();
 const closeWindow = ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close();
 /** Quits or closes the window, and the app ends as it should. */
@@ -412,9 +437,14 @@ await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and n
 
   await page.eval('window.isOld = true');
   const lines = await app.lines();
-  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', `Hiện thư mục đang mở trong ${isWindows ? 'File Explorer' : 'Finder'}`, 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt', 'Dữ liệu gửi về nhóm làm app…'],
+  const LOOK = 'Kiểm tra bản mới…';
+  same(lines.map((path) => path.at(-1)), [...(isWindows ? [] : [LOOK]), 'Mở thư mục khác…', `Hiện thư mục đang mở trong ${isWindows ? 'File Explorer' : 'Finder'}`, 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt', 'Dữ liệu gửi về nhóm làm app…', ...(isWindows ? [LOOK] : [])],
     'the lines that can be used');
-  for (const path of lines) await app.pick(...path);
+  // First, for one of the others loads the page anew.
+  await app.pick(...lines.find((path) => path.at(-1) === LOOK));
+  await w.becomes(() => page.texts('dialog.update .title'), ['Bạn đang dùng bản mới nhất'], 'the window about new versions');
+  await page.key('Escape');
+  for (const path of lines) if (path.at(-1) !== LOOK) await app.pick(...path);
   await noted([['asks for a folder, first', own], ['opens', own], ['full screen', true]], 'what they ask and open');
   await reloaded();
   await shows(own, 'Đồ chơi', 4);
@@ -581,7 +611,201 @@ await w.step('what was decided has come into the sheet, and nothing of whose mac
   same(existsSync(join(data, 'reports/waiting')), false, 'what still waited to be sent');
   await end(quit);
 });
+
+// ---------------------------------------------------------------- a new version
+
+/** The app in a folder for apps, and beside it where the next one is made ready. */
+const installed = join(w.work, 'Applications', `${NAME}.app`);
+const beside = join(installed, '../.Asset Board.update');
+const begun = join(data, 'updates/begun.json');
+const above = (version, by = 1) => version.replace(/\d+$/, (last) => Number(last) + by);
+/** The number that macOS reads and the one that the program tells of itself. */
+const both = () => [execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(installed, 'Contents/Info.plist')], { encoding: 'utf8' }).trim(), versionOf(installed)];
+
+/** A version that is just this app with another number, as a dmg. `change` may do something to it before it is signed. */
+function make(version, change = () => {}) {
+  const [folder, file] = [join(w.work, `next ${version}`), `Asset-Board-${version}-mac.dmg`];
+  const app = join(folder, `${NAME}.app`);
+  const about = join(app, 'Contents/Resources/app/package.json');
+  const tool = (command, ...args) => execFileSync(command, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  tool('/usr/bin/ditto', packed, app);
+  tool('/usr/bin/plutil', '-replace', 'CFBundleShortVersionString', '-string', version, join(app, 'Contents/Info.plist'));
+  writeFileSync(about, JSON.stringify({ ...JSON.parse(readFileSync(about, 'utf8')), version }));
+  change(join(app, 'Contents/Resources/app'));
+  tool('/usr/bin/codesign', '--force', '--deep', '--sign', '-', app);
+  tool('/usr/bin/hdiutil', 'create', '-volname', NAME, '-srcfolder', folder, '-fs', 'HFS+', '-format', 'ULFO', join(w.work, file));
+  rmSync(folder, { recursive: true });
+  updates.files.set(file, join(w.work, file));
+  offer(version, join(w.work, file), { news: [{ version, lines: ['Tìm món theo màu.'] }, { version: versionOf(packed), lines: ['Đã có từ trước.'] }] });
+}
+const install = () => page.press('Cài và mở lại', 'dialog.update');
+/** Waits for the end of this one, and for the one after it to have the folder open. `want`: its number. */
+async function next(want, what) {
+  same(await app.ended(), 0, 'the code that the app ended with');
+  await w.close(page);
+  const log = () => (existsSync(join(data, 'asset-board.log')) ? readFileSync(join(data, 'asset-board.log'), 'utf8') : '');
+  await w.until(() => log().includes(`serving ${own} `) && !log().includes('stopped') && !existsSync(begun), `the app to run again${what}`, 60_000);
+  same(both(), [want, want], 'the version that lies there now');
+  same(troubles(), [], 'what is in its log beside the ordinary lines');
+  return log();
+}
+/** Asks the one without a line to end, the way setup.nsi does. */
+async function close() {
+  const asking = run('--close');
+  await new Promise((done) => { asking.on('exit', done); });
+  await w.until(() => opened() === null && !existsSync(join(own, 'asset-board', LOCK)), 'the end of the app that was asked to close', 20_000);
+}
+/** The board of the last time is open. Not all of its pictures need to be in sight. */
+async function isThere() {
+  await w.becomes(app.title, NAME, 'the title of the window');
+  await w.until(async () => await page.loaded() > 0 && (await page.texts('.bar')).join().includes('Đồ chơi'), 'the board');
+}
+const updateWindow = async () => (await page.texts('dialog.update')).join();
+
+if (!isWindows) {
+  await w.step('a new version: the app finds it by itself and says so on a button, and a download that breaks off is no harm', async () => {
+    execFileSync('/usr/bin/ditto', [packed, installed]);
+    program = installed;
+    make(above(versionOf(packed)));
+    await open();
+    await isThere();
+    same(await page.isShown('.update-button'), false, 'a button before anybody has looked');
+    // It leaves the first moments to the board.
+    await w.until(() => page.isShown('.update-button'), 'the button', 40_000);
+    same([await page.texts('.update-button'), await page.isShown('dialog')], [['Có bản mới'], false], 'what the person sees');
+    await page.tap('.update-button');
+    await page.shown('dialog.update');
+    const said = await updateWindow();
+    check(said.includes('Tìm món theo màu.') && !said.includes('Đã có từ trước.'), `the notes: ${said}`);
+    updates.trouble = 'cut';
+    const label = (await page.texts('dialog.update .main')).join();
+    check(/^Tải bản mới \(\d+ MB\)$/.test(label), `the button to fetch it: ${label}`);
+    await page.press(label, 'dialog.update');
+    await w.becomes(() => page.texts('dialog.update .bad-text'), ['Đang tải thì mất kết nối. Kiểm tra mạng rồi tải lại.'], 'why it did not work');
+    same(files(join(data, 'updates')), [], 'what is left of it');
+    updates.trouble = null;
+    await page.press('Tải lại', 'dialog.update');
+    await w.becomes(() => page.texts('.update-button'), ['Cài bản mới'], 'the button', 30_000);
+    await page.key('Escape');
+    await page.gone('dialog.update');
+    await noted([], 'what the app asked');
+  });
+
+  const CHANGED = ['asks', 'Còn thay đổi chưa lưu', 'Quay lại', 'Vẫn cài'];
+  await w.step('installing in the middle of an edit asks: "Quay lại" leaves everything as it was, and the way back is open', async () => {
+    await page.key('f');
+    const [one] = await page.inState('new');
+    await page.choose(one.id);
+    await page.key('e');
+    await page.shown('.edit-sheet');
+    await w.until(async () => (await page.texts('.edit')).join().includes('Màu trong ảnh'), 'the picture in the edit window');
+    await page.key('b');
+    const [{ x, y, w: width, h: height }] = await page.boxes('.edit-sheet');
+    await page.drag(x + width * 0.1, y + height / 2, x + width * 0.9, y + height / 2);
+    const isPainted = async () => await page.isShown('.edit-sheet') && !(await page.isOff('Lưu thành bản mới', '.edit'));
+    await w.until(isPainted, 'a stroke that can be saved');
+    await app.answer('Quay lại');
+    await app.pick(NAME, 'Kiểm tra bản mới…');
+    await install();
+    await noted([CHANGED], 'what the app asked', 60_000);
+    await w.until(async () => (await updateWindow()).includes('Cài và mở lại'), 'the button to come back');
+    same([await isPainted(), existsSync(beside), existsSync(begun), both()[0]], [true, false, false, versionOf(packed)], 'the stroke, what was made ready, the note and the app');
+  });
+
+  await w.step('installing: the app ends, the new version lies in its place, opens the same folder, and the old one is thrown away', async () => {
+    const count = w.variants(toys).length;
+    // The new one begins its log anew, so the last words of this one are kept.
+    const [log, last] = [join(data, 'asset-board.log'), join(w.work, 'last.log')];
+    await app.inside(({ app }, from, to) => { app.once('quit', () => process.getBuiltinModule('node:fs').copyFileSync(from, to)); }, log, last);
+    // Somebody who does not want to wait asks for another folder meanwhile. By the time it is its turn the app is about to end.
+    const elsewhere = join(w.work, 'Game khác');
+    mkdirSync(elsewhere);
+    await app.answer(elsewhere);
+    await app.answer('Vẫn cài');
+    await install();
+    await w.until(() => existsSync(beside), 'the new version to be made ready');
+    await app.pick('Tệp', 'Mở thư mục khác…');
+    await noted([['asks for a folder, first', own], CHANGED], 'what the app asked', 60_000);
+    app.leave();
+    await next(above(versionOf(packed)), ', as the new version');
+    same(troubles(last), [], 'what the old version has said in the end');
+    await w.until(() => !existsSync(beside), 'the old version to go', 20_000);
+    same(w.variants(toys).length, count, 'the pictures on the disk');
+    await close();
+    await open();
+    await isThere();
+    same(files(join(data, 'updates')), [], 'the installer that nobody needs any more');
+  });
+
+  await w.step('a new version that does not start: the old one comes back by itself and says what happened', async () => {
+    const version = versionOf(installed);
+    make(above(version), (app) => writeFileSync(join(app, 'main.mjs'), "import { app } from 'electron';\napp.exit();\n"));
+    await end(quit);
+    more = ['--updates-patience=8'];
+    await open();
+    await isThere();
+    await app.pick(NAME, 'Kiểm tra bản mới…');
+    await w.until(async () => /Tải bản mới \(/.test(await updateWindow()), 'the news');
+    await page.press((await page.texts('dialog.update .main')).join(), 'dialog.update');
+    await w.until(async () => (await updateWindow()).includes('Cài và mở lại'), 'the button to install it', 30_000);
+    const note = JSON.stringify({ version: above(version), from: version });
+    await install();
+    await w.until(() => existsSync(begun), 'the app to begin', 60_000);
+    same(readFileSync(begun, 'utf8'), note, 'the note about it');
+    app.leave();
+    const log = await next(version, ', as the old version');
+    check(log.includes(`updates: ${above(version)} was begun, and this is still ${version}`), 'nothing about it in the log');
+    await close();
+    // The one that came back has read the note. Once more, where somebody can look at its window.
+    writeFileSync(begun, note);
+    updates.trouble = 'busy';
+    await open();
+    await isThere();
+    const why = `Lần cài bản ${above(version)} vừa rồi chưa xong, bạn vẫn đang dùng bản ${version}. Board và ảnh không sao cả. Thử cài lại, hoặc tải bộ cài về cài đè lên.`;
+    same([await page.texts('.update-button'), await page.eval(`document.querySelector('.update-button').title`)], [['Chưa cập nhật được'], why], 'the button');
+    await page.tap('.update-button');
+    await w.until(async () => (await updateWindow()).includes(why), 'the window');
+    await page.press('Mở trang tải về', 'dialog.update');
+    const PAGE = ['opens in the browser', new URL(updates.address).host];
+    await noted([PAGE], 'what comes up');
+    await page.key('Escape');
+    // A page that is broken cannot say anything about the version that mends it: then the app itself does.
+    await page.eval(`document.querySelector('.help-button').remove()`);
+    await app.answer('Mở trang tải về');
+    await app.pick(NAME, 'Kiểm tra bản mới…');
+    await noted([['asks', `Asset Board ${version}`, 'Mở trang tải về', 'Đóng'], PAGE], 'what the app says by itself');
+    await end(quit);
+  });
+
+  await w.step('a new version that opens no board shows the way to another one, and the old one stays beside it', async () => {
+    const version = above(versionOf(installed), 2);
+    // Nobody stands in for the questions of an app that macOS has opened, so this one brings that along.
+    make(version, (app) => writeFileSync(join(app, 'board/server/server.js'), `import { dialog } from 'electron';
+      import { appendFileSync } from 'node:fs';
+      dialog.showMessageBox = async (...given) => { const { message, buttons } = given.at(-1); appendFileSync(${JSON.stringify(notes)}, JSON.stringify(['asks', message, ...buttons]) + '\\n'); return new Promise(() => {}); };
+      export const startServer = async () => undefined.here;`));
+    updates.trouble = null;
+    await open();
+    await isThere();
+    await app.pick(NAME, 'Kiểm tra bản mới…');
+    await w.until(async () => /Tải bản mới \(/.test(await updateWindow()), 'the news');
+    await page.press((await page.texts('dialog.update .main')).join(), 'dialog.update');
+    await w.until(async () => (await updateWindow()).includes('Cài và mở lại'), 'the button to install it', 30_000);
+    await install();
+    await w.until(() => existsSync(begun), 'the app to begin', 60_000);
+    app.leave();
+    same(await app.ended(), 0, 'the code that the app ended with');
+    await w.close(page);
+    await noted([['asks', 'Không mở được thư mục này', 'Chọn thư mục khác…', 'Mở trang tải về', 'Thoát']], 'what the new version asks', 60_000);
+    // Longer than a version has to run before the one of before is thrown away.
+    await new Promise((done) => { setTimeout(done, 12_000); });
+    same([versionOf(installed), existsSync(join(beside, 'old.app')), existsSync(begun)], [version, true, false], 'the version that lies there, the one of before, and the note');
+    process.kill(opened(), 'SIGKILL');
+  });
+}
+
 await drive.stop();
+await updates.stop();
 gemini.close();
 
 await w.end();

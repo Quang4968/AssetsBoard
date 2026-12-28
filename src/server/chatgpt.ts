@@ -14,9 +14,10 @@ export type Account = Omit<Painter, 'drawing' | 'waits'>;
 export interface Order extends About { prompt: string; files: string[]; who: string | null }
 /**
  * What an AI that writes is asked. The answer is JSON by the schema. The pictures are PNG files, in the order the words speak of them. `blind`: the text for when they
- * cannot go along after all. `wrong`: what has to be corrected in an answer, in English for an AI that is still there to do so. Null when nothing has.
+ * cannot go along after all. `wrong`: what has to be corrected in an answer, in English for an AI that is still there to do so. Null when nothing has. `isSheet`: the
+ * words are about nothing but the one picture, which has to be seen as large as it fits.
  */
-export interface Question { system: string; text: string; schema: object; pictures: Buffer[]; blind?: string; wrong?(answer: unknown): string | null }
+export interface Question { system: string; text: string; schema: object; pictures: Buffer[]; blind?: string; isSheet?: true; wrong?(answer: unknown): string | null }
 /** `taken`: it is safe elsewhere. Until then the file of Codex stays: it has cost the person something. */
 export interface Drawn { picture: Buffer; taken(): Promise<void> }
 

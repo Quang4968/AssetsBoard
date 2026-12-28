@@ -4,6 +4,9 @@
  */
 import type { Arrangement, BoardFull, Id, Item, Report, Request, Shot, StyleSet, Variant } from '../shared/types.ts';
 import { askedWith, pictureId, shotBehind } from './request.ts';
+import { isSample } from './library.ts';
+import { causeOf, lackingFor, missingOf } from './missing.ts';
+import { likeOf } from './status.ts';
 import { listed } from './text.ts';
 import { labelsOf, spoken } from './words.ts';
 
@@ -36,7 +39,7 @@ export function aboutPicture(full: BoardFull, item: Item, variant: Variant, { st
     ...(!byHand && { artist: artistOf(request) }), words: shot ? readable(full, askedWith(item, shot)) : undefined, count: 1, after: seconds(variant.createdAt, now),
     more: joined(
       `ảnh ${item.variants.indexOf(variant) + 1} trong ${item.variants.length}`, byHand && (variant.parent ? 'sửa bằng tay' : 'ảnh có sẵn'),
-      shot?.area && 'vẽ lại một vùng', shot?.from && !shot.area && 'vẽ lại từ ảnh khác', variant.check && 'board ngờ cắt sai', note,
+      shot?.area && 'vẽ lại một vùng', shot?.from && !shot.area && 'vẽ lại từ ảnh khác', variant.check && 'board ngờ cắt sai', missingOf(full, variant.file) && 'thiếu file ảnh', note,
     ),
   };
 }
@@ -47,11 +50,12 @@ export function aboutRequest(full: BoardFull, request: Request, { styles, note }
   const ids = new Set(shots.flatMap(({ items }) => items));
   const items = full.items.filter(({ id }) => ids.has(id));
   const words = first?.wish || full.board.template;
-  const kind = first?.area ? 'vẽ lại một vùng' : first?.from ? 'vẽ lại từ ảnh' : first?.wish ? 'món mới' : 'cả loạt';
+  const kind = first?.area ? 'vẽ lại một vùng' : first?.from ? 'vẽ lại từ ảnh' : first && likeOf(first).length ? 'món mới theo ảnh mẫu' : first?.wish ? 'món mới' : 'cả loạt';
+  const samples = first?.samples?.filter(isSample).length ?? 0;
   return {
     board: full.board.name, item: named(items), style: styleName(styles, request.styleId), artist: artistOf(request), words: readable(full, words),
     count: shots.reduce((sum, shot) => sum + shot.items.length, 0),
-    more: joined(kind, `${shots.length} lượt vẽ`, first && Object.keys(first.fill).length > 0 && 'có điền giá trị', note),
+    more: joined(kind, `${shots.length} lượt vẽ`, first && Object.keys(first.fill).length > 0 && 'có điền giá trị', first?.base && 'theo khuôn chung', samples > 0 && `kèm ${samples} ảnh từ kho`, note),
   };
 }
 
@@ -152,10 +156,34 @@ export function arrived(before: BoardFull | null, after: BoardFull | null, about
     if (!was || was === request || after.elsewhere.includes(request.id)) return [];
     return request.shots.flatMap((shot, n): Told[] => {
       if (was.shots[n]?.state !== 'waiting' || !(shot.state === 'done' || shot.state === 'failed')) return [];
-      const row = { ...aboutRequest(after, request, about, [shot]), once: `${after.board.id} ${shot.file} ${shot.state} ${request.createdAt}` };
-      if (shot.state === 'failed') return [{ kind: 'error', what: 'Vẽ ảnh', ...row, shown: shot.reason ?? undefined }];
+      const row = { ...aboutRequest(after, request, about, [shot]), once: `${after.board.id} ${shot.file} ${shot.state} ${request.createdAt} ${shot.tries ?? 0}` };
+      if (shot.state === 'failed') {
+        const lack = lackingFor(after, shot);
+        return [{ kind: 'error', what: 'Vẽ ảnh', ...row, shown: shot.reason ?? undefined, ...(lack.length && { cause: causeOf(lack) }) }];
+      }
       const came = cameAt(after, request, shot);
       return [{ kind: 'decision', what: 'Ảnh về', ...row, ...(came && { after: seconds(request.createdAt, came) }) }];
     });
   });
+}
+
+/** Pictures whose file went away while the board was open, or that lacked it when it was opened. One row, however many. */
+export function vanished(before: BoardFull | null, after: BoardFull | null, { now }: About): Told[] {
+  if (!after?.missing.length || before?.missing === after.missing) return [];
+  const isSame = before?.board.id === after.board.id;
+  const were = isSame ? new Set(before.items.flatMap(({ variants }) => variants.map(({ file }) => file))) : null;
+  const known = new Set(isSame ? before.missing.map(({ file }) => file) : []);
+  // One that came with its item a moment ago, and without its file, is on its way with Git.
+  const lost = after.missing.filter(({ file }) => !known.has(file) && (!were || were.has(file)));
+  if (!lost.length) return [];
+  const files = new Set(lost.map(({ file }) => file));
+  const those = after.items.flatMap((item) => item.variants.filter(({ file }) => files.has(file)).map((variant) => ({ item, variant })));
+  const what = isSame ? 'Mất file ảnh' : 'Thiếu file ảnh lúc mở board';
+  const first = those.map(({ variant }) => variant.createdAt).sort()[0];
+  return [{
+    kind: 'error', what, board: after.board.name, item: named([...new Set(those.map(({ item }) => item))]) || undefined, count: lost.length,
+    ...(isSame && first && { after: seconds(first, now) }), cause: causeOf(lost),
+    // When one goes is what we want to know. A board that lacks some says so once a day, and not with every start.
+    once: [after.board.id, what, ...files, now.slice(0, isSame ? 16 : 10)].join(' '),
+  }];
 }

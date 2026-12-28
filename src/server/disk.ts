@@ -41,6 +41,11 @@ export interface Disk {
   ignoreNew(): Promise<void>;
   /** What is in a folder; nothing when there is no such folder. Names that may not be used and links to elsewhere are left out. */
   list(...parts: string[]): Promise<Entry[]>;
+  /**
+   * Names in a folder and nothing else about them; none when there is no such folder. `list` asks where each file leads that a cloud drive keeps online, which takes long
+   * for a thousand pictures.
+   */
+  names(...parts: string[]): Promise<string[]>;
   /** The files in a folder whose name is `wanted`. Others are not even looked at. */
   marks(parts: string[], wanted: (name: string) => boolean): Promise<Map<string, Mark>>;
   /** Where a file really is; null when there is none. */
@@ -124,6 +129,10 @@ export function createDisk(project: string, wrote: (path: string, mark: Mark | n
 
   return {
     home, find, list,
+    async names(...parts) {
+      const path = await real(join(home, ...parts.map(checked)));
+      try { return path ? await patiently(() => readdir(path)) : []; } catch (error) { if (isMissing(error)) return []; throw error; }
+    },
     async open() {
       try { await mkdir(home); return; } catch (error) { if (process.platform === 'win32' && isMissing(error) && await exists(project)) throw shut(); if (codeOf(error) !== 'EEXIST') throw error; }
       if ((await stat(home)).isDirectory()) return;

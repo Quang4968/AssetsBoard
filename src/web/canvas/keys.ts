@@ -109,7 +109,7 @@ export function listenToKeys(desk: Desk): void {
   const plain: Record<string, Key> = {
     Escape: escape, Tab: tab, ArrowLeft: arrow(-1, 0), ArrowRight: arrow(1, 0), ArrowUp: arrow(0, -1), ArrowDown: arrow(0, 1),
     k: pictures(act.settle), x: turnDown, Delete: turnDown, Backspace: turnDown,
-    r: pictures(act.again), n: pictures(act.more), l: words,
+    r: pictures(act.again), m: pictures(act.newLike), n: pictures(act.more), l: words,
     e: single(act.edit, 'sửa được', 'E'), c: single(act.crop, 'cắt được', 'C'),
     v: atMost(2, act.compare, 'Mỗi lần chỉ so được hai ảnh. Chọn hai ảnh rồi nhấn V.'),
     a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(desk),

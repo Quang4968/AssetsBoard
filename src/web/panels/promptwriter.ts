@@ -3,7 +3,7 @@ import type { AppState } from '../../shared/types.ts';
 import { h, icon, iconButton, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
-import { styleOf } from '../app/state.ts';
+import { shelfOf, styleOf } from '../app/state.ts';
 import { writerOf } from '../app/way.ts';
 import { attempt } from './kit.ts';
 import { openLore } from './lore.ts';
@@ -12,7 +12,7 @@ import type { Writing } from './promptwriting.ts';
 
 export interface WriterRow {
   el: HTMLElement;
-  /** `items`: so many of a list are ticked, null when the text is about something else. `isEmpty`: nothing was typed. `sees`: the AI gets pictures of the board to see. */
+  /** `items`: so many of a list are ticked, null when the text is about something else. `isEmpty`: nothing was typed that an AI can go by. `sees`: the AI gets pictures of the board to see. */
   update(state: AppState, now: { items: number | null; isEmpty: boolean; sees: boolean }): void;
 }
 interface Ways { stop(): void; /** Sends the person's words without anything written. */ sendAsIs(): void }
@@ -64,16 +64,18 @@ export function writerRow(desk: Desk, writing: Writing, { stop, sendAsIs }: Ways
       const style = styleOf(state);
       const [job, draft, problem] = [writing.job(), writing.draft(), writing.problem()];
       // Beside the reason why nothing was written it would pass for that.
-      const lacks = problem || sees || (items === null ? isEmpty : !items) ? '' : lacksStyle(writerOf(state), style, state.open!.board.styleId !== null);
+      const lacks = problem || sees || (items === null ? isEmpty : !items) ? '' : lacksStyle(writerOf(state), style, state.open!.board.styleId !== null, shelfOf(state).library);
       both.hidden = job !== null;
       spin.hidden = halt.hidden = job === null;
       setText(label, items !== null ? `Nhờ ${by} tả${items ? ` ${items}` : ''} món` : draft ? `Nhờ ${by} viết bản khác` : `Nhờ ${by} viết rõ hơn`);
+      ask.title = items === null ? '' : 'Viết mô tả của từng món vào bảng, câu ở trên giữ nguyên';
       ask.disabled = !writer || (items === null ? isEmpty : !items);
       more.disabled = !writer;
       again.hidden = !job?.app;
       // There the person has something to do.
       says.classList.toggle('muted', !['away', 'sent'].includes(job?.app ?? ''));
       setText(says, job ? doing(job) : !draft ? lacks : draft.isOwn ? 'Đây là câu của bạn.' : wroteIn(draft, style, styles));
+      says.title = says.textContent;
       swap.hidden = !draft || job !== null;
       setText(swap, draft?.isOwn ? `Dùng câu của ${WHO[draft.by]}` : 'Lấy lại câu của tôi');
       wrong.hidden = !problem;

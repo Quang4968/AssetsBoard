@@ -46,6 +46,7 @@ const pictures: Pictures = {
     return { cuts, transparent: true, check: false };
   },
   normalise: cut, open: async () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }), cut, finish: cut, graft: cut, exportPicture: async (picture) => picture, overview: async () => (await cut()).png,
+  sample: async () => ({ png: (await cut()).png, mark: '0'.repeat(20) }), contact: async () => (await cut()).png,
 };
 
 /** Opens a window. It is closed after the test, before its server. */

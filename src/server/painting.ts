@@ -37,7 +37,7 @@ export interface Parts {
   read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }>;
   /** Names of the files in the inbox of a board. */
   inbox(slug: string): Promise<string[]>;
-  /** Where a file of the project really is. Null when there is none. Refuses what lies outside. */
+  /** Where a file of the project really is, once it could be opened. Null when there is none. Refuses what lies outside. */
   find(place: Place): Promise<string | null>;
   /** Puts a file into the inbox. False when the board is gone. */
   put(slug: string, file: string, data: string | Buffer): Promise<boolean>;
@@ -215,9 +215,15 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
   }
 
   async function real(place: Place): Promise<string> {
-    const path = await find(place).catch(() => null);
+    const what = `${place[0] === 'styles' ? 'ảnh mẫu' : 'ảnh gửi kèm'} “${place.at(-1)}”`;
+    let path: string | null;
+    // One that somebody holds is there: to look for it would lead nowhere.
+    try { path = await find(place); } catch (error) {
+      failed(error);
+      throw new Trouble(`Không mở được file ${what} nên chưa nhờ ChatGPT vẽ. ${whyNot(error)}`, 'one', 'blocked file');
+    }
     if (path) return path;
-    throw new Trouble(`Không thấy file ${place[0] === 'styles' ? 'ảnh mẫu' : 'ảnh gửi kèm'} “${place.at(-1)}” trong project nên chưa nhờ ChatGPT vẽ.`, 'one', 'no file');
+    throw new Trouble(`Không thấy file ${what} trong project nên chưa nhờ ChatGPT vẽ.`, 'one', 'no file');
   }
 
   /**

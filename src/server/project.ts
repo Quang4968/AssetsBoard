@@ -1,13 +1,13 @@
 /** One project: its files, who may write them, and the news about them. Knows nothing of HTTP. */
-import { stat } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import { basename, sep } from 'node:path';
 import { createQueue } from '../core/queue.ts';
-import type { BoardFull, Id, Project, StyleSet } from '../shared/types.ts';
+import type { BoardFull, Id, Project } from '../shared/types.ts';
 import { createBoards, type Boards } from './boards.ts';
 import { createChanges, thingOf, type Thing } from './changes.ts';
 import type { ChatGpt } from './chatgpt.ts';
 import { createDisk, type Disk } from './disk.ts';
-import { answerTo, codeOf, Refusal } from './errors.ts';
+import { answerTo, codeOf, isMissing, Refusal } from './errors.ts';
 import { createEvents, type Events } from './events.ts';
 import { createExports, type Exports } from './exports.ts';
 import { createInbox, type Inbox } from './inbox.ts';
@@ -16,6 +16,7 @@ import { createLock, type LockTimes } from './lock.ts';
 import { createPainting, type Painting } from './painting.ts';
 import { createSeen, type Versions } from './seen.ts';
 import { createStyles, type Styles } from './styles.ts';
+import { patiently } from './tasks.ts';
 import { createWatch } from './watch.ts';
 
 /** A page that asks for something. */
@@ -25,6 +26,8 @@ export interface Reader {
   /** Calls back once the whole answer has left for the page. Never, when there is none or the page is gone. */
   sent(then: () => void): void;
 }
+
+type Sets = Pick<Project, 'styles' | 'libraries' | 'unread' | 'lost'>;
 
 export interface OpenProject {
   disk: Disk;
@@ -39,8 +42,10 @@ export interface OpenProject {
   chatgpt: ChatGpt | null;
   summary(reader: Reader): Promise<Omit<Project, 'reports' | 'writes'>>;
   load(reader: Reader, slug: string): Promise<BoardFull>;
-  /** The same for the server itself, with the styles. */
-  read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }>;
+  /** The same for the server itself, with the styles, their libraries, and which of their pictures are not there. */
+  read(slug: string): Promise<{ full: BoardFull } & Sets>;
+  /** The same without a board. */
+  sets(): Promise<Sets>;
   /** Every change goes through here: one at a time, and only while this server has the lock. */
   change<T>(run: () => Promise<T>): Promise<T>;
   /** The same for a change of something pages show: the others hear of it. */
@@ -64,12 +69,12 @@ export function openProject(
   /** For work nobody waits for. */
   const failed = (error: unknown) => log(`background: ${codeOf(error) || (error instanceof Error && error.stack) || error} ${answerTo(error).sentence}`);
   const disk = createDisk(folder, (path, mark) => changes.wrote(path, mark));
-  const json = createJson(disk, seen, mend);
+  const json = createJson(disk, seen, mend, (path) => changes.held(path));
   const exports = createExports(disk, mend);
   const boards = createBoards(disk, json, exports);
   const styles = createStyles(disk, json, log);
   const things = async () => [...(await boards.slugs()).map((slug) => `boards/${slug}` as const), ...(await styles.ids()).map((id) => `styles/${id}` as const)];
-  const changes = createChanges({ disk, queue, events, things, using: boards.using, brought: readThrough, failed });
+  const changes = createChanges({ disk, queue, events, things, using: boards.using, brought: readThrough, lacking, failed });
   const inbox = createInbox(disk, async (slug, file) => {
     // The page that has the board open takes the picture in, which is a write: of two windows only the one with the lock may
     // hear of it. A window with another board open does not take the lock for it.
@@ -89,7 +94,12 @@ export function openProject(
     lock: () => { lock.check().catch(failed); },
   }, log);
   let stopped: Promise<void> | null = null;
-  function read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }> { return queue(async () => ({ full: await boards.load(slug, new Map()), styles: await styles.list(new Map()) })); }
+  function read(slug: string): ReturnType<OpenProject['read']> { return queue(async () => ({ full: await boards.load(slug, new Map()), ...await setsIn(new Map()) })); }
+  /** All that is below `styles/`. In one reading: what is not in it counts as gone for the page, see seen.ts. */
+  async function setsIn(versions: Versions): Promise<Sets> {
+    const [list, { libraries, unread }] = [await styles.list(versions), await styles.libraries(versions)];
+    return { styles: list, libraries, unread, lost: await styles.lost(list, libraries, boards.along()) };
+  }
   function paint(make: NonNullable<typeof chatgpt>): Painting {
     const tell = () => events.send({ type: 'painter', painter: it.painter() });
     own = make(() => { tell(); it.heard(); });
@@ -97,7 +107,13 @@ export function openProject(
       chatgpt: own, changed: tell, failed, log, why: (error) => answerTo(error).sentence,
       read,
       inbox: async (slug) => (await disk.list('boards', slug, 'inbox')).map(({ name }) => name),
-      find: async (place) => (await disk.find(place))?.path ?? null,
+      find: async (place) => {
+        const found = await disk.find(place);
+        if (!found) return null;
+        // Windows tells size and time of a file that somebody else holds. Only the opening fails.
+        try { await patiently(async () => { await (await open(found.path, 'r')).close(); }); } catch (error) { if (isMissing(error)) return null; throw error; }
+        return found.path;
+      },
       // Like the agent it needs no lock for that: whoever has it takes the picture in. In turn, or it would make the folder of a board anew that is being removed.
       put: (slug, file, data) => queue(async () => {
         try { await boards.mustExist(slug); } catch (error) {
@@ -132,7 +148,13 @@ export function openProject(
   /** Reading a file is enough to mend it. This reads what no page may be showing. */
   async function readThrough(thing: Thing): Promise<void> {
     const [area, id = ''] = thing.split('/');
-    try { await (area === 'boards' ? boards.load(id, new Map()) : styles.list(new Map())); } catch (error) { failed(error); }
+    try { await (area === 'boards' ? boards.load(id, new Map()) : setsIn(new Map())); } catch (error) { failed(error); }
+  }
+
+  /** Only boards are followed in this. */
+  async function lacking(thing: Thing): Promise<string[] | null> {
+    const [area, id = ''] = thing.split('/');
+    return area === 'boards' ? boards.lacking(id) : null;
   }
 
   /** Without a page there is nobody to tell; the first one that comes makes the server look. */
@@ -156,21 +178,25 @@ export function openProject(
     sent(arrived);
     return answer;
   }
-  const giveBoard = (reader: Reader, slug: string) => give(reader, `boards/${slug}/`, (versions) => boards.load(slug, versions));
+  async function giveBoard(reader: Reader, slug: string): Promise<BoardFull> {
+    const full = await give(reader, `boards/${slug}/`, (versions) => boards.load(slug, versions));
+    changes.gave(`boards/${slug}`, full.missing.map(({ file }) => file));
+    return full;
+  }
 
   watch.open();
   // Git may have been at work while no server ran. One after the other, so that nobody waits for all of them.
   void (async () => { for (const thing of await things()) if (!stopped) await queue(() => readThrough(thing)); })().catch(failed);
   return {
-    disk, boards, styles, inbox, exports, events, painting, chatgpt: own, change, read,
+    disk, boards, styles, inbox, exports, events, painting, chatgpt: own, change, read, sets: () => queue(() => setsIn(new Map())),
     writer: () => lock.check(),
     async summary(reader) {
       const [sets, list] = await queue(async () => {
         await changes.track('');
         for (const id of await styles.ids()) await changes.track(`styles/${id}`).catch(failed);
-        return [await give(reader, 'styles/', styles.list), await boards.summaries()] as const;
+        return [await give(reader, 'styles/', setsIn), await boards.summaries()] as const;
       });
-      return { root: folder.split(sep).join('/'), name: basename(folder) || folder, boards: list, styles: sets, writer: await lock.check(), ...about, paints: painting !== null };
+      return { root: folder.split(sep).join('/'), name: basename(folder) || folder, boards: list, ...sets, writer: await lock.check(), ...about, paints: painting !== null };
     },
     load: (reader, slug) => queue(async () => {
       await changes.track(`boards/${slug}`);

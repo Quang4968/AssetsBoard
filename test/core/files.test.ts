@@ -40,7 +40,7 @@ test('an item whose rank is missing or cannot be used comes last', () => {
 test('an unusable id or format is refused with a sentence', () => {
   for (const read of [readBoard, readItem, readStyle, readRequest, readLayout]) {
     for (const id of [undefined, '', 5, 'a b', 'a/b', '..', 'x'.repeat(41), 'nul']) refuses(read, { format: 1, id }, /id|số yêu cầu/);
-    refuses(read, { format: read === readRequest ? 4 : 2, id: 'a' }, /bản mới hơn.*Cập nhật/, true);
+    refuses(read, { format: read === readRequest ? 5 : 2, id: 'a' }, /bản mới hơn.*Cập nhật/, true);
   }
   for (const json of [null, undefined, 'x', [], 3, {}, { id: 'a' }, { format: '1', id: 'a' }, { format: 0, id: 'a' }]) refuses(readItem, json, /hỏng/);
   for (const id of ['R1', 'R001KQVM', 'R001kqvmz', 'R001-a', 'R001k7']) refuses(readRequest, { format: 1, id }, /số yêu cầu/);

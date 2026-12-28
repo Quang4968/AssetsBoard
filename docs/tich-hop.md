@@ -2,7 +2,8 @@
 
 Tài liệu cho đội iVisual. Module gồm một trang web tĩnh và một server Node nhỏ chạy trên máy người dùng, cùng khuôn với tab
 Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt`, `writers` hoặc `reports` (ba mục
-[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ), [Nhờ AI viết mô tả](#nhờ-ai-viết-mô-tả) và [Gửi quyết định và lỗi](#gửi-quyết-định-và-lỗi), mặc định đều tắt). Trang cần Chromium 120 trở lên, server
+[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ), [Nhờ AI viết mô tả](#nhờ-ai-viết-mô-tả) và [Gửi quyết định và lỗi](#gửi-quyết-định-và-lỗi), mặc định đều tắt). Tuỳ chọn `updates` chỉ dành cho app Asset Board đóng gói, thứ tự thay
+được chính nó: iVisual đừng truyền, trang sẽ không nói gì về bản mới. Trang cần Chromium 120 trở lên, server
 cần Node 22 trở lên.
 
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
@@ -13,8 +14,8 @@ iVisual. Trên Windows, cả server và canvas đã chạy thử trong app Asset
 
 ## Việc cần làm
 
-1. Chép cả thư mục `dist/` vào app, đặt tên là `asset-board/`. Gói gửi đi đã có sẵn `dist/`, chỉ khi sửa mã nguồn mới phải chạy
-   `npm run build` trước (Node 24 trở lên).
+1. Giải nén `Asset-Board-<số bản>-ivisual.zip` rồi chép cả thư mục `asset-board/` trong đó vào app. Gói nằm trong thư mục
+   `release/` của kho mã. Tự sửa mã nguồn thì chạy `npm run ivisual` để có gói mới (Node 24 trở lên).
 2. Khi mở tab, chạy server cho thư mục dự án và lấy địa chỉ.
 3. Hiện địa chỉ đó trong một khung (iframe) của webview.
 4. Nghe và trả lời tin nhắn của trang.
@@ -53,7 +54,7 @@ await board.stop();                              // khi xong
 ## Hoặc chạy thành tiến trình riêng
 
 ```bash
-node dist/server/main.js --project /duong/dan --frame-ancestors "vscode-webview: vscode-file:" --with-parent
+node asset-board/server/main.js --project /duong/dan --frame-ancestors "vscode-webview: vscode-file:" --with-parent
 ```
 
 Tiến trình in một dòng JSON `{"origin": "...", "address": "...", "token": "..."}` rồi chạy tiếp. Muốn dùng lại mã của lần chạy
@@ -120,12 +121,16 @@ phải sửa trang. Mỗi ảnh có `file`, `width`, `height`, `prompt` và các
 | --- | --- |
 | `from`, `also` | Id các ảnh mà ảnh mới được vẽ ra từ đó. Tên file của một id nằm trong `items/*.json` |
 | `area` | File trong `images/`: ảnh `from` có viền hồng quanh vùng cần vẽ lại, rộng hơn khi vùng chạm mép ảnh, hoặc `null` |
-| `named` | Id các ảnh được nhắc bằng `@` |
+| `named` | Id các ảnh được nhắc bằng `@`, rồi tới các ảnh mà món mới lấy làm mẫu |
+| `base` | Khuôn chung: tên file trong `refs/` của bộ phong cách, món mới được vẽ từ đó. Chỉ có khi board dùng khuôn chung |
+| `samples` | Đúng những ảnh của bộ phong cách phải gửi kèm, tên file trong `refs/`. Chỉ có khi có ảnh trong kho hoặc khuôn chung đi kèm |
+| `tries` | Đã xin lại mấy lần sau khi lỗi. Không có là 0. Không cần để vẽ |
 | `wish`, `fill` | Câu người dùng gõ (ảnh được nhắc viết là `@[id]`) và giá trị của những từ như `<màu>`. Đã nằm sẵn trong `prompt` |
+| `styleId` | Của cả yêu cầu: bộ phong cách của nó. File của `base` và `samples` nằm trong `asset-board/styles/<styleId>/refs/`. Đừng lấy bộ phong cách board đang dùng, vì người dùng có thể đã đổi |
 | `by` | Của cả yêu cầu, không phải của từng ảnh. Là `chatgpt` thì ChatGPT trên máy tạo ra yêu cầu đang vẽ: đừng vẽ. Không có thì vẽ |
 | `state` | Chỉ vẽ ảnh đang là `waiting`. Board ghi lại file này mỗi khi có ảnh về, có ảnh lỗi, người dùng bấm **Thử lại** hoặc bỏ yêu cầu |
 
-Gửi theo thứ tự `from`, `also`, `area`, `named`, rồi thêm ảnh mẫu của bộ phong cách cho tới khi đủ bốn. Prompt không có chữ
+Gửi theo thứ tự `base`, `from`, `also`, `area`, `named`, rồi tới `samples`. Không có `samples` thì thêm ảnh mẫu của bộ phong cách cho tới khi đủ bốn. Prompt không có chữ
 “reference image” kèm số thì ngược lại: ảnh mẫu trước, ảnh của board ở cuối.
 
 Chỉ vẽ yêu cầu có file `.md` cùng tên nằm cạnh. Không có file đó là yêu cầu tạo ở máy khác, về đây qua Git: ảnh sẽ về máy đó.
@@ -136,7 +141,7 @@ hiện lý do đó và nút **Thử lại**.
 ## Nhờ ChatGPT vẽ
 
 App Asset Board cho Mac và Windows không có iVisual nên nhờ app ChatGPT trên cùng máy vẽ, bằng tài khoản người dùng đăng nhập ở đó. Việc này tắt sẵn,
-chỉ bật khi gọi `startServer({ chatgpt: { openAddress } })`; `node dist/server/main.js` không có tuỳ chọn này. Khi bật, server làm thêm những
+chỉ bật khi gọi `startServer({ chatgpt: { openAddress } })`; `node asset-board/server/main.js` không có tuỳ chọn này. Khi bật, server làm thêm những
 việc sau:
 
 - Chạy chương trình `codex` nằm trong app ChatGPT và nói chuyện với nó qua stdin, stdout. Chương trình đó gọi OpenAI; server thì không.
@@ -155,8 +160,8 @@ Mở cùng một thư mục ở app Asset Board và ở iVisual thì yêu cầu 
 
 ## Nhờ AI viết mô tả
 
-App Asset Board cho Mac, Windows và `mo-board.mjs` cho người dùng nhờ ChatGPT, Gemini hoặc Claude viết câu mô tả từ ý ngắn, xem [nho-ai-viet.md](nho-ai-viet.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer`
-với `writers`; `node dist/server/main.js` không có tuỳ chọn này. Tắt thì trang không hiện gì về nó (`Project.writes` là `false`) và các lời gọi trả về 404.
+App Asset Board cho Mac, Windows và `mo-board.mjs` cho người dùng nhờ ChatGPT, Gemini hoặc Claude viết câu mô tả từ ý ngắn, xem [nho-ai-viet.md](nho-ai-viet.md). Nhờ AI xem kho ảnh mẫu cũng đi đường này. Việc này tắt sẵn, chỉ bật khi gọi `startServer`
+với `writers`; `node asset-board/server/main.js` không có tuỳ chọn này. Tắt thì trang không hiện gì về nó (`Project.writes` là `false`) và các lời gọi trả về 404.
 
 ```js
 await startServer({
@@ -203,7 +208,7 @@ Claude trên máy này không cần khoá. Người dùng tự gửi câu hỏi 
 
 App Asset Board cho Mac, Windows và `mo-board.mjs` gửi được những gì người dùng quyết định và lỗi họ gặp về một bảng tính Google, xem
 [gui-ve-drive.md](gui-ve-drive.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer({ reports: { folder } })` và bản build có địa chỉ nhận trong
-`package.json`, hoặc truyền thẳng `reports: { address, folder }`. `node dist/server/main.js` không có tuỳ chọn này.
+`package.json`, hoặc truyền thẳng `reports: { address, folder }`. `node asset-board/server/main.js` không có tuỳ chọn này.
 
 - `folder` là thư mục riêng của app, ngoài dự án: ở đó có câu trả lời của người dùng và những dòng đang chờ gửi.
 - Trang hỏi mỗi lần được mở, ở từng tab, cho tới khi người dùng trả lời. Chưa đồng ý thì không ghi và không gửi gì.
@@ -217,6 +222,7 @@ Board tự ghi `asset-board/.gitignore` cho những chỗ không đưa vào Git,
 ```text
 asset-board/
   styles/<bộ>/style.json, refs/        bộ phong cách và ảnh mẫu, dùng chung mọi board
+  styles/<bộ>/library.json             kho ảnh mẫu và khuôn chung của từng board, ảnh nằm trong refs/. Ảnh bỏ khỏi kho vẫn còn trong refs/
   boards/<board>/<board>.assetboard    tên board, câu mô tả, cách xuất, cách tự xếp canvas
   boards/<board>/items/<món>.json      mỗi món một file, đỡ xung đột khi hai người cùng làm
   boards/<board>/layout.json           chỗ của từng ảnh và ô chờ trên canvas, mất file thì board tìm chỗ lại từ đầu
@@ -227,7 +233,7 @@ asset-board/
   exports/<board>/                     ảnh đã xuất (tờ tổng không đưa vào Git)
   exports/<board>/.xuat.txt            danh sách ảnh board đã ghi, để biết ảnh nào được sửa tay
   png/<board>/                         ảnh lẻ người dùng tự lưu ra (không đưa vào Git)
-  trash/                               thứ đã bỏ (không đưa vào Git)
+  trash/                               thứ đã bỏ, và ảnh AI đã trả về, để khôi phục ảnh thiếu file (không đưa vào Git)
 ```
 
 Đăng ký đuôi `.assetboard` để bấm vào file là mở đúng tab: tên thư mục chứa file là `board` khi gọi `address`.
@@ -242,9 +248,11 @@ asset-board/
 
 ## Khi cập nhật module
 
-Chạy `npm test` và `npm run flow` trong thư mục module, mở `npm run dev` để xem bằng mắt, rồi `npm run build` lại trước khi chép.
+Khi thay trong app thì xoá thư mục `asset-board/` cũ của module rồi mới chép thư mục trong gói mới vào, đừng chép đè. Thư mục `asset-board/` trong dự án của người dùng là board và ảnh của họ, đừng đụng tới.
+
+Ai sửa mã nguồn thì làm trong kho mã, không phải trong gói: chạy `npm test` và `npm run flow`, mở `npm run dev` để xem bằng mắt, rồi `npm run ivisual` để có gói mới.
 Tin nhắn hoặc file trên đĩa đổi kiểu thì số `CONTRACT`, `FORMAT` hoặc `REQUEST_FORMAT` (riêng cho file yêu cầu) trong
-`src/shared/types.ts` tăng; bản cũ gặp file mới sẽ không ghi đè.
+`src/shared/types.ts` tăng; bản cũ gặp file mới sẽ không ghi đè. Yêu cầu có `base` mang số 4, module trước 0.5.0 không đọc được nó.
 
 Tab còn mở trong lúc cập nhật không phải đóng: server mới chạy lại với `token` cũ thì trang nhận ra là bản khác, lưu xong rồi tự nạp
 lại. Còn chữ chưa gửi, khung cắt, một cửa sổ đang mở hoặc ảnh sửa dở chưa lưu thì trang chờ người dùng làm xong đã.

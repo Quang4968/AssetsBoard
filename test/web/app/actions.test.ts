@@ -139,7 +139,7 @@ test('chosen pictures lead to the box: to change them, for more of their items, 
   const items = [item('i1', { name: 'Gấu', note: 'nâu', variants: own }), item('i2', { variants: [variant('v2')] })];
   const { act, asked, store } = await deskOn(board(items, requests));
   act.again(['v1', 'v2']);
-  assert.deepEqual([asked.splice(0), store.get().view.chosen], [[['open'], ['reveal', ['v1', 'v2']]], ['v1', 'v2']]);
+  assert.deepEqual([asked.splice(0), store.get().view.chosen], [[['open', undefined, { isNew: false }], ['reveal', ['v1', 'v2']]], ['v1', 'v2']]);
   act.more(['v1', 'R001-s01-1-mxzwjhc0', 'v2']);
   assert.deepEqual(asked.splice(0), [['many', ['i1', 'i2']]]);
   act.words('v1');

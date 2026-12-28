@@ -68,6 +68,8 @@ VIAddVersionKey /LANG=${LANG_VIETNAMESE} "ProductName" "${NAME}"
 VIAddVersionKey /LANG=${LANG_VIETNAMESE} "FileDescription" "${NAME}"
 VIAddVersionKey /LANG=${LANG_VIETNAMESE} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_VIETNAMESE} "FileVersion" "${VERSION}"
+; What it is made of, see mark.mjs. release.mjs looks at it.
+VIAddVersionKey /LANG=${LANG_VIETNAMESE} "Comments" "${MARK}"
 VIAddVersionKey /LANG=${LANG_VIETNAMESE} "CompanyName" "${MAKER}"
 VIAddVersionKey /LANG=${LANG_VIETNAMESE} "LegalCopyright" "${MAKER}"
 

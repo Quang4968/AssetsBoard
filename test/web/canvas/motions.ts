@@ -36,9 +36,9 @@ export const beside = (id: Id, [x, y]: Spot, frames = 15) => js<number>(`await (
 export const count = (at: string) => js<number>(`document.querySelectorAll('${at}').length`);
 export interface Rect { x: number; y: number; width: number; height: number; right: number; bottom: number }
 export const rects = (...all: string[]) => js<Rect[]>(`[${all.map((at) => `${rectOf(at)}.toJSON()`).join()}]`);
-/** Waits until the canvas lies still: it glides to where it is sent. */
+/** Waits until the canvas lies still: it glides to where it is sent. A busy machine may not have drawn a single frame of that yet. */
 export const rest = () => js(`{ const lies = () => desk.canvas.spotAt({ clientX: 0, clientY: 0 }).join();
-  for (let was = ''; was !== lies();) { was = lies(); await new Promise((done) => { setTimeout(done, 60); }); } }`);
+  for (let was = ''; was !== lies();) { was = lies(); await new Promise((done) => { requestAnimationFrame(() => setTimeout(done, 60)); }); } }`);
 /** Shows these pictures at this zoom. */
 export const look = async (ids: Id[], zoom: number) => { await js(`desk.canvas.look(${JSON.stringify(ids)}, ${zoom})`); await rest(); };
 /** A point of the window where the ground shows, with some room to the right and below. */

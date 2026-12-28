@@ -44,7 +44,9 @@ export function createWatch(home: string, on: Listeners, log: (line: string) => 
     if ((area !== 'boards' && area !== 'styles') || !isSafeName(id!)) return;
     // A folder that came, went or moved speaks for all that is in it.
     const whole = !folder || (area === 'boards' && ['items', 'requests'].includes(folder) && !file);
-    if (whole || thingOf(parts.join('/'))) on.files(`${area}/${id}`);
+    // A picture that came or went. While it is written it has a hidden name.
+    const isPicture = area === 'boards' && folder === 'images' && !file?.startsWith('.');
+    if (whole || isPicture || thingOf(parts.join('/'))) on.files(`${area}/${id}`);
     if (area === 'boards' && (!folder || (folder === 'inbox' && !file?.startsWith('.') && !file?.endsWith('.tmp')))) on.inbox(id);
   }
 

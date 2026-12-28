@@ -1,6 +1,7 @@
 /** One frame on the canvas: a picture, or the place where one will come. */
 import { isDoubtful } from '../../core/board.ts';
 import { planExport } from '../../core/export.ts';
+import { lostText } from '../../core/missing.ts';
 import type { Tile } from '../../core/places.ts';
 import { askedWith, shotBehind, wordsOf } from '../../core/request.ts';
 import { labelsOf, spoken } from '../../core/words.ts';
@@ -46,6 +47,8 @@ export function makeTile(desk: Desk, id: Id): TileView {
   let body: { state: TileState; words: HTMLElement; again: HTMLButtonElement | null; els: HTMLElement[] } | null = null;
   let name: HTMLElement | null = null;
   let foot: HTMLElement | null = null;
+  /** What stands over a picture that cannot be seen whole. */
+  let gone: { el: HTMLElement; words: HTMLElement; again: HTMLButtonElement | null } | null = null;
   const marks = new Map<string, HTMLElement>();
   let at: readonly [number, number] = [NaN, NaN];
   let shifted = '';
@@ -64,6 +67,9 @@ export function makeTile(desk: Desk, id: Id): TileView {
   /** Words of a request, with the pictures they name as `@` calls them now. */
   const readable = (text: string) => (text.includes('@[') ? spoken(text, labelsOf(store.get().open!)) : text);
 
+  /** The button is gone in a moment. While somebody writes in the box the keyboard stays there: here K and X would decide about the picture. */
+  const goOn = () => { if (!desk.prompt.isOpen()) desk.canvas.focus(); };
+
   /** What stands in the frame while there is no picture. */
   const fillEmpty = ({ item, coming }: Tile, open: number) => {
     const { shot, failed, elsewhere, request } = coming!;
@@ -71,7 +77,7 @@ export function makeTile(desk: Desk, id: Id): TileView {
     if (body?.state !== state) {
       for (const one of body?.els ?? []) one.remove();
       const words = h('span', { class: 'tile-words' });
-      const again = failed ? h('button', { type: 'button', class: 'btn small', tabindex: -1, onclick: () => { desk.canvas.focus(); void desk.act.askAgain([request.id]); } }) : null;
+      const again = failed ? h('button', { type: 'button', class: 'btn small', tabindex: -1, onclick: () => { goOn(); void desk.act.askAgain([request.id]); } }) : null;
       body = { state, words, again, els: failed ? [words, again!] : [h('i', { class: 'tile-spin' }), words] };
       el.append(...body.els);
     }
@@ -90,12 +96,32 @@ export function makeTile(desk: Desk, id: Id): TileView {
     const { slug } = store.get().open!;
     picture = makePicture((detail) => store.api.pictureUrl(slug, detail, variant!.file), (what) => {
       lack = what;
-      el.classList.toggle('missing', lack === 'both');
-      mark('tile-gone', lack === 'both', missingText(variant!.file), 'Thiếu ảnh');
+      fillGone();
       say();
     });
     el.prepend(picture.el);
-    if (wanted) picture.load(wanted);
+    look();
+  };
+
+  /** The whole file of a picture that lacks it is not asked for, and so not again and again: the server says when it is there. */
+  const look = () => { if (wanted) picture?.load(shown?.lost ? 'thumbs' : wanted); };
+
+  /** The small picture shows through. A thousand frames that lack nothing have no element for it. */
+  const fillGone = () => {
+    const [lost, isBare] = [shown?.lost ?? null, lack === 'both'];
+    el.classList.toggle('missing', lost !== null || isBare);
+    el.classList.toggle('bare', isBare);
+    if (!lost && !isBare) { gone?.el.remove(); gone = null; return; }
+    const canBeBack = lost !== null && lost.original !== null;
+    if (gone && Boolean(gone.again) !== canBeBack) { gone.el.remove(); gone = null; }
+    if (!gone) {
+      const words = h('span');
+      const again = canBeBack ? h('button', { type: 'button', class: 'btn small', tabindex: -1, onclick: () => { goOn(); void desk.act.restore([id]); } }, 'Khôi phục ảnh') : null;
+      gone = { el: h('div', { class: 'tile-gone' }, words, again), words, again };
+      el.append(gone.el);
+    }
+    setText(gone.words, lost ? 'Thiếu file ảnh' : 'Chưa mở được ảnh');
+    if (gone.again) gone.again.disabled = !store.get().project?.writer;
   };
 
   /** It was asked for because of an outlined part, and all of it is new. */
@@ -108,7 +134,8 @@ export function makeTile(desk: Desk, id: Id): TileView {
     if (variant!.state !== 'picked') return size;
     const { lines, problems } = planExport({ ...store.get().open!, items: [item] });
     const file = lines.find(({ variantId }) => variantId === id)?.file;
-    return problems.length || !file ? `${size} · chưa đặt được tên file` : `${size} · xuất thành ${file}`;
+    // One that lacks its own file has its name all the same.
+    return problems.some(({ pictureId }) => !pictureId) || !file ? `${size} · chưa đặt được tên file` : `${size} · xuất thành ${file}`;
   };
 
   /** Everything in words. What only shows under the pointer or on a chosen picture is made when it is needed. */
@@ -132,12 +159,12 @@ export function makeTile(desk: Desk, id: Id): TileView {
       setText(foot, about(tile));
     }
     const words = { new: '', picked: 'đã chốt', rejected: 'đã bỏ', waiting: 'đang chờ ảnh', failed: 'không tạo được ảnh' }[state];
-    const label = [called, `bản ${version}`, words, variant && isDoubtful(item, variant) && (isWhole(tile) ? 'AI vẽ lại cả ảnh' : 'cắt chưa chắc'), lack === 'both' && 'thiếu file ảnh'].filter(Boolean).join(', ');
+    const label = [called, `bản ${version}`, words, variant && isDoubtful(item, variant) && (isWhole(tile) ? 'AI vẽ lại cả ảnh' : 'cắt chưa chắc'), (shown.lost || lack === 'both') && 'thiếu file ảnh'].filter(Boolean).join(', ');
     if (el.ariaLabel !== label) el.ariaLabel = label;
     if (!isHovered) return;
     const asked = variant ? readable(wordsOf(store.get().open!, id)) : coming!.failed ?? '';
     const whole = [called, item.code.trim(), version > 1 && `bản ${version}`].filter(Boolean).join(' ');
-    el.title = [whole, lack ? missingText(variant!.file) : asked].filter(Boolean).join('\n');
+    el.title = [whole, shown.lost ? lostText(shown.lost) : lack ? missingText(variant!.file) : asked].filter(Boolean).join('\n');
   };
 
   return {
@@ -149,9 +176,16 @@ export function makeTile(desk: Desk, id: Id): TileView {
       if (shown?.of !== of) el.ariaSetSize = String(of);
       if (shown?.tile.w !== tile.w || shown.tile.h !== tile.h) { el.style.width = `${tile.w}px`; el.style.height = `${tile.h}px`; }
       if (state !== before) { if (before) el.classList.remove(before); el.classList.add(state); }
+      const wasLost = shown?.lost;
       // The list changes its own entries in place.
       shown = { ...next };
-      if (tile.variant) fillPicture(tile); else fillEmpty(tile, open);
+      if (tile.variant) { fillPicture(tile); fillGone(); } else fillEmpty(tile, open);
+      if (Boolean(wasLost) !== Boolean(next.lost)) {
+        // Seen from afar the whole file is not opened again, and nobody else would say that it can be.
+        if (wasLost && lack === 'whole') lack = null;
+        look();
+        if (wasLost) picture?.retry();
+      }
       mark('tile-tick', state === 'picked', 'Đã chốt', '');
       mark('tile-doubt', tile.variant !== null && isDoubtful(tile.item, tile.variant), isWhole(tile) ? WHOLE : CHECK, '!');
       say();
@@ -169,7 +203,7 @@ export function makeTile(desk: Desk, id: Id): TileView {
       if (on) say();
     },
     hover(on) { isHovered = on; el.classList.toggle('hovered', on); if (on) say(); },
-    load(detail) { wanted = detail; picture?.load(detail); },
+    load(detail) { wanted = detail; look(); },
     rest() { wanted = null; picture?.rest(); },
   };
 }

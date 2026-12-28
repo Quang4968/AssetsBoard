@@ -105,7 +105,7 @@ act('the ring is as large as the brush at every zoom, and a tiny one is a cross'
   /** The cursor of the browser, and whether the ring is to be seen. */
   const sight = () => js<[string, boolean]>(`[document.querySelector('.edit-table').style.cursor, !document.querySelector('.edit-ring').hidden]`);
   for (const key of ['', '=', '=']) {
-    if (key) await page.key(key, COMMAND);
+    if (key) { await page.key(key, COMMAND); await drawn(); }
     await hand('Over', [150, 220]);
     await drawn();
     const [[width, x, y], at] = [await ring(), await spot([150, 220])];

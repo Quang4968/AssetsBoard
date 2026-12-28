@@ -112,7 +112,7 @@ suite('files', { concurrency: true }, () => {
     const sent: Record<string, unknown> = {
       'boards/do-choi': { ...board, format: 2 },
       'boards/do-choi/items': [item('Gấu', { format: 2 })],
-      'boards/do-choi/requests/R001': { request: request('R001', ['a'], { format: 4 }), text: '' },
+      'boards/do-choi/requests/R001': { request: request('R001', ['a'], { format: 5 }), text: '' },
       'boards/do-choi/layout': { ...layout(board, {}), format: 2 },
       'styles/mem': { ...newStyle('mem', 'Mềm'), format: 2 },
     };

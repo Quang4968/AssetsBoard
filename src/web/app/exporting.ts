@@ -3,14 +3,14 @@ import { originOf, planExport } from '../../core/export.ts';
 import { newId, oneName } from '../../core/ids.ts';
 import { HOME } from '../../shared/types.ts';
 import type { Api, BoardFull, ExportLine, ExportPlan, ExportResult, OverviewEntry, Pictures, Store } from '../../shared/types.ts';
-import { readPicture } from './api.ts';
+import type { Restoring } from './restoring.ts';
 import { NO_BOARD, refusal, sentence, type State } from './state.ts';
 
 const AT_ONCE = 3;
 
 export type Exporting = Pick<Store, 'planExport' | 'runExport' | 'dropOldExports'>;
 
-export function createExporting({ state, api, pictures }: { state: State; api: Api; pictures: Pictures }): Exporting {
+export function createExporting({ state, api, pictures, read }: { state: State; api: Api; pictures: Pictures; read: Restoring['read'] }): Exporting {
   /** The board of the last export: its old files are the ones the person was shown, also when another board is open by now. */
   let last = '';
   /** Files that somebody had changed, by board, that went to the trash and of which nobody was told yet: an export can break off behind them. */
@@ -41,7 +41,7 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
     async function put(line: ExportLine, at: number): Promise<void> {
       const { variant, label } = subject(items, lines, line);
       try {
-        const png = await readPicture(api.pictureUrl(slug, 'images', variant.file));
+        const png = await read(slug, variant, 'xuất');
         const picture = await pictures.exportPicture(png, { size: line.size, square, margin });
         const { changed, kept, moved } = await api.putExport(slug, line.file, picture, originOf(line, board.export));
         if (kept) byHand.add(line.file); else if (changed) written++;

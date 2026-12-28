@@ -51,7 +51,7 @@ act('the box shows which part is meant, asks what shall be there, and forgets th
   assert.ok(Math.abs(await besideLine()) <= 1, `the way out stands ${await besideLine()} px beside the line`);
   assert.equal(await js(`store.planRequest({ kind: 'again', pictures: ['v0x0'], wish: 'a', together: false }).problem`), null);
   await press('Bỏ vùng khoanh, vẽ lại cả ảnh');
-  assert.match((await words('.prompt-from'))[0]!, /^và vẽ lại từ: Khoanh vùng/);
+  assert.match((await words('.prompt-from'))[0]!, /^và vẽ lại từ: Bản mới Món mới Khoanh vùng/);
   assert.deepEqual(await js(`${visible('.prompt-area')}.length`), 0);
   assert.ok(Math.abs(await besideLine()) <= 1, 'the same without a part');
 });

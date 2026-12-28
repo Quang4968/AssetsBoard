@@ -40,11 +40,11 @@
 .file-size > .icon { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
 .file-size:not(.warn-text) > .icon { display: none; }
 .export-card .card-foot { gap: 0; }
-:is(.export-card, .linking) progress { display: block; width: 100%; height: 5px; border: 0; border-radius: 3px; background: var(--second);
+:is(.export-card, .linking, .update) progress { display: block; width: 100%; height: 5px; border: 0; border-radius: 3px; background: var(--second);
   overflow: hidden; appearance: none; }
 .export-card progress { margin-bottom: 9px; }
-:is(.export-card, .linking) progress::-webkit-progress-bar { background: transparent; }
-:is(.export-card, .linking) progress::-webkit-progress-value { background: var(--main); }
+:is(.export-card, .linking, .update) progress::-webkit-progress-bar { background: transparent; }
+:is(.export-card, .linking, .update) progress::-webkit-progress-value { background: var(--main); }
 .export-card [aria-disabled='true'] { opacity: .7; cursor: default; }
 /* On a low window it scrolls by itself, the button stays. */
 .came { display: grid; gap: 8px; max-height: 32vh; margin-bottom: 10px; overflow: auto; }
@@ -104,6 +104,11 @@
 /* Long ones scroll on a low window, without a bar in the middle of the canvas. The room around them is for their shadows. */
 .notice-list { overflow: auto; scrollbar-width: none; width: calc(100% + 60px); margin: 0 -30px -40px; padding: 0 30px 40px; }
 .notice-list > * { flex: none; }
+/* In a low window they would lie on the very text that somebody types: the last one shows, on two lines, and the one before it is back when that is closed. */
+@media (max-height: 480px) {
+  .panels:has(.prompt[data-open]) .notice:not(:last-child) { display: none; }
+  .panels:has(.prompt[data-open]) .notice-text:not(:has(*)) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+}
 .strip, .notice { display: flex; align-items: center; gap: 12px; max-width: 100%; padding: 9px 13px; border: 1px solid var(--line); border-radius: 9px;
   background: var(--card); box-shadow: var(--shadow); overflow-wrap: anywhere; pointer-events: auto; }
 .strip { align-items: flex-start; gap: 9px; }
@@ -140,6 +145,14 @@
 .reports-what { display: grid; gap: 8px; margin: 0; }
 .reports-what dt { font-weight: 600; }
 .reports-what dd { margin: 2px 0 0; }
+.update-lines, .update-got { display: grid; gap: 8px; }
+.update-got { gap: 6px; font-variant-numeric: tabular-nums; }
+.update-news h3 { margin-bottom: 6px; font-size: inherit; font-weight: 600; }
+/* The notes of several versions scroll by themselves: the buttons stay below them. */
+.update-list { max-height: min(280px, 38vh); padding: 10px 12px; border-radius: var(--r-m); background: var(--well); overflow: auto; overflow-wrap: anywhere; }
+.update-list ul { display: grid; gap: 5px; padding-left: 16px; list-style: disc; }
+.update-list h4 { margin: 0 0 4px; font-size: inherit; font-weight: 600; }
+.update-list ul + h4 { margin-top: 12px; }
 .ask { width: 380px; }
 .ask form { display: grid; gap: 14px; padding: 18px; }
 .ask-buttons, .paste-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }

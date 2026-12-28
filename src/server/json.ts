@@ -2,10 +2,10 @@
  * The JSON files of a project. A file that cannot be read keeps its place: it is reported, never replaced. One in which Git left
  * the versions of two people is read as both of them joined.
  */
-import { FormatError, readBoard, readItem, readLayout, readRequest, readStyle, writeJson } from '../core/files.ts';
-import { joinBoard, joinItem, joinLayout, joinRequest, joinStyle } from '../core/merge.ts';
+import { FormatError, readBoard, readItem, readLayout, readLibrary, readRequest, readStyle, writeJson } from '../core/files.ts';
+import { joinBoard, joinItem, joinLayout, joinLibrary, joinRequest, joinStyle } from '../core/merge.ts';
 import { shortName } from '../core/request.ts';
-import type { Board, Item, Layout, Request, StyleSet } from '../shared/types.ts';
+import type { Board, Item, Layout, Library, Request, StyleSet } from '../shared/types.ts';
 import { HOME } from '../shared/types.ts';
 import type { Disk } from './disk.ts';
 import { Refusal } from './errors.ts';
@@ -14,7 +14,7 @@ import { versionOf, type Seen } from './seen.ts';
 /** Also the most a page may send at once. */
 export const JSON_LIMIT = 5 * 1024 * 1024;
 
-type Stored = Board | Item | Layout | Request | StyleSet;
+type Stored = Board | Item | Layout | Library | Request | StyleSet;
 
 export interface Kind<T> {
   word: string;
@@ -29,6 +29,7 @@ export const ITEM: Kind<Item> = { word: 'Món', read: readItem, join: joinItem, 
 export const LAYOUT: Kind<Layout> = { word: 'Chỗ đặt ảnh', read: readLayout, join: joinLayout };
 export const REQUEST: Kind<Request> = { word: 'Yêu cầu', read: readRequest, join: joinRequest, named: true };
 export const STYLE: Kind<StyleSet> = { word: 'Bộ phong cách', read: readStyle, join: joinStyle };
+export const LIBRARY: Kind<Library> = { word: 'Kho ảnh mẫu', read: readLibrary, join: joinLibrary };
 
 /** A file is there but cannot be used. The sentence names the thing and its file. */
 class Unreadable extends Refusal { constructor(message: string) { super(409, message); this.name = 'Unreadable'; } }
@@ -60,9 +61,10 @@ export interface Json {
 /** Writes a file anew in which Git left a conflict, if this server may write. When it cannot, the file stays as it is. */
 export type Mend = (parts: string[], text: string) => Promise<void>;
 
-export function createJson(disk: Disk, seen: Seen, mend: Mend): Json {
+/** `held`: hears of a file that is there and cannot be opened for now. It may be free again without any other change. */
+export function createJson(disk: Disk, seen: Seen, mend: Mend, held: (path: string) => void): Json {
   async function read<T extends Stored>(parts: string[], kind: Kind<T>): Promise<{ value: T; version: string } | null> {
-    const data = await disk.read(parts, JSON_LIMIT);
+    const data = await disk.read(parts, JSON_LIMIT).catch((error: unknown) => { if (!(error instanceof Refusal)) held(parts.join('/')); throw error; });
     if (!data) return null;
     const path = [HOME, ...parts].join('/');
     const text = data.toString('utf8').replace(/^\uFEFF/, '');
@@ -70,7 +72,8 @@ export function createJson(disk: Disk, seen: Seen, mend: Mend): Json {
     let value: T;
     try { value = sides ? joined(sides, kind) : kind.read(parse(text)); } catch (error) {
       if (!(error instanceof FormatError)) throw error;
-      const name = /"name": *"([^"\\\n]+)"/.exec(text)?.[1] ?? shortName(parts.at(-1)!.replace(/\.\w+$/, ''));
+      // A library has no name of its own: the first one in it is that of some picture. It is known by the folder of its style.
+      const name = kind.word === LIBRARY.word ? parts.at(-2)! : /"name": *"([^"\\\n]+)"/.exec(text)?.[1] ?? shortName(parts.at(-1)!.replace(/\.\w+$/, ''));
       throw new Unreadable(`${kind.word} “${name}” chưa mở được (${path}). ${error.message}`);
     }
     if (kind.named && parts.at(-1) !== `${value.id}.json`) {

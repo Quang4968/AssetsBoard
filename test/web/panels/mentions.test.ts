@@ -187,7 +187,7 @@ act('the sentence of the board keeps the picture itself, and words that wait for
   assert.deepEqual([await sentence(), await marked()], ['<ten> nhu @[v8x0] ', ['<ten>', '@Xe gỗ 1']]);
   await page.key('Escape');
   await renamedElsewhere('i8', 'Xe cứu hoả');
-  assert.deepEqual(await words('.prompt-line'), ['<ten> nhu @Xe cứu hoả 1']);
+  assert.deepEqual(await words('.prompt-line'), ['Cả loạt: <ten> nhu @Xe cứu hoả 1']);
   await js(`desk.prompt.open('')`);
   await type('to nhu @xe');
   await page.key('Enter');

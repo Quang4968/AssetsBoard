@@ -38,8 +38,17 @@
 .tile.missing { background: var(--tile); }
 .tile.chosen { z-index: 1; box-shadow: 0 0 0 calc(2px * var(--inv)) var(--focus); }
 .tile-words { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
-.tile-gone { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
-.tile.missing > img { visibility: hidden; }
+/* Its file is not there: the small one stays and shows through. Without that one either there are only the words. */
+.tile-gone { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: 8px; padding: 0 4px; color: var(--text);
+  font-size: min(12px * var(--inv), 28px); line-height: 1.4; text-align: center; }
+/* On a ground of their own, whatever is behind them. In a narrow frame the button has two lines rather than lying over the next one. It is drawn larger from afar, and
+   takes no more room for that by itself. */
+.tile-gone > span { padding: 0 .4em; border-radius: .4em; background: color-mix(in srgb, var(--tile) 78%, transparent); }
+.tile-gone .btn { max-width: calc(100% / min(var(--inv), 1.6)); margin-block: calc(13px * (min(var(--inv), 1.6) - 1)); padding-inline: 7px; background: linear-gradient(var(--second), var(--second)), var(--tile); line-height: 1.3; white-space: normal; }
+.tile-gone .btn:hover:not(:disabled) { background: linear-gradient(var(--second-hover), var(--second-hover)), var(--tile); }
+.tile.missing > img { opacity: .35; }
+.tile.bare > img { visibility: hidden; }
+.tile.bare .tile-gone { color: var(--muted); }
 .tile-spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--text); border-radius: 50%; animation: tile-spin 1s linear infinite; }
 @keyframes tile-spin { to { transform: rotate(1turn); } }
 .tile .btn { transform: scale(min(var(--inv), 1.6)); }

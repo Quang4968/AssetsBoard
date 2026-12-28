@@ -53,8 +53,8 @@ const ROOM = 400;
 const LONGEST = 3000;
 /** The same thing that goes wrong again and again is told so often, until the program starts anew. A picture that could not be drawn is another one each time. */
 const [OFTEN, PICTURES] = [3, 20];
-/** Names by chance and numbers make another text of the very same trouble. */
-const alike = (text = ''): string => text.replace(/[0-9a-f]{6,}|\d+/gi, '#');
+/** Names of pictures, names by chance and numbers make another text of the very same trouble. A cloud drive may take away a thousand files one by one. */
+const alike = (text = ''): string => text.replace(/[\w-]+\.png|[0-9a-f]{6,}|\d+/gi, '#');
 const WORDS = ['what', 'board', 'item', 'code', 'style', 'artist', 'words', 'more', 'shown', 'cause', 'doing'] as const;
 const NUMBERS = ['count', 'after'] as const;
 const SYSTEMS: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };

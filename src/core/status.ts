@@ -1,6 +1,7 @@
 /** How far the items of a board are: what is settled, what is still to come, and which of them a list shows. */
 import type { BoardFull, Filter, Id, Item, Request, Shot, Variant } from '../shared/types.ts';
 import { fold } from './text.ts';
+import { namedIn } from './words.ts';
 
 /** Settled variants in the order of their slot. */
 export function picks(item: Item): Variant[] {
@@ -23,6 +24,12 @@ export function pictureOf({ items }: Pick<BoardFull, 'items'>, id: Id): { item: 
 export const sourcesOf = ({ from, also }: Pick<Shot, 'from' | 'also'>): Id[] => (from === null ? [] : [from, ...also]);
 /** Those, and behind them the ones that only its words name. */
 export const sentWith = (shot: Pick<Shot, 'from' | 'also' | 'named'>): Id[] => [...sourcesOf(shot), ...shot.named];
+/** The pictures a new item was to be like: they went along, and its words do not name them. The words of a call never change, so this holds for good. */
+export const likeOf = ({ from, wish, named }: Pick<Shot, 'from' | 'wish' | 'named'>): Id[] => {
+  if (from !== null || !wish) return [];
+  const said = namedIn(wish);
+  return named.filter((id) => !said.includes(id));
+};
 
 /**
  * Whether one of its items still needs the picture: one on the board without all the settled pictures it needs, and that got no picture
@@ -32,8 +39,10 @@ export const sentWith = (shot: Pick<Shot, 'from' | 'also' | 'named'>): Id[] => [
 export function isNeeded({ items, unreadable }: Pick<BoardFull, 'items' | 'unreadable'>, request: Request, shot: Shot): boolean {
   const { from, extra } = shot;
   const cameSince = ({ requestId, createdAt }: Variant) => requestId === request.id || createdAt > request.createdAt;
+  // An example that has left the board holds nothing back: it goes on without that one, see resume.
+  const like = likeOf(shot);
   // While some file cannot be read, a picture may be in there.
-  const canStart = unreadable.length > 0 || sentWith(shot).every((id) => pictureOf({ items }, id));
+  const canStart = unreadable.length > 0 || sentWith(shot).every((id) => like.includes(id) || pictureOf({ items }, id));
   return shot.items.some((id) => {
     const item = items.find((one) => one.id === id);
     // While its file cannot be read, the item has not left the board.

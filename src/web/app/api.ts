@@ -1,6 +1,6 @@
 /** The page's only way to the server. */
 import { newId } from '../../core/ids.ts';
-import type { Api, BoardFull, InboxFile, Local, Lore, Painter, Project, ServerEvent, Writer, Written } from '../../shared/types.ts';
+import type { Api, BoardFull, InboxFile, Local, Look, Lore, Painter, Project, ServerEvent, Writer, Written } from '../../shared/types.ts';
 
 /** Something was refused, by the server or before it was asked. `message` is a sentence for the person. status 0: the server did not answer. */
 export class ApiError extends Error {
@@ -59,6 +59,12 @@ const read = <T>(body: Promise<T>): Promise<T> => body.catch((error: unknown) =>
 
 /** The bytes of a picture, by the address an <img> would use. */
 export async function readPicture(address: string): Promise<Blob> { return read((await ask(address)).blob()); }
+
+/** As text in JSON, without the head that names its type. */
+const inText = (picture: Blob): Promise<string> => new Promise((done, fail) => {
+  const reader = Object.assign(new FileReader(), { onload: () => done(String(reader.result).replace(/^[^,]*,/, '')), onerror: () => fail(reader.error) });
+  reader.readAsDataURL(picture);
+});
 
 const path = (parts: readonly string[]) => parts.map(encodeURIComponent).join('/');
 
@@ -133,6 +139,9 @@ export function createApi(token: string): Connection {
     savePng: async (slug, file, png) => read((await call('PUT', ['boards', slug, 'png', file], png)).json()),
     saveStyle: (style) => send('PUT', ['styles', style.id], style),
     putRef: (styleId, file, png) => send('PUT', ['styles', styleId, 'refs', file], png),
+    saveLibrary: (library) => send('PUT', ['styles', library.id, 'library'], library),
+    lookAtLibrary: async (styleId, by, files, sheet, wantsRules, terms, signal) =>
+      read<Look>((await call('POST', ['styles', styleId, 'look'], { by, files, sheet: await inText(sheet), wantsRules, terms }, '', signal)).json()),
     openFolder: (path) => send('POST', ['open'], { path }),
     painter: () => get<Painter>('painter'),
     signIn: async () => read((await call('POST', ['painter', 'signin'])).json()),
@@ -152,8 +161,10 @@ export function createApi(token: string): Connection {
     lend: (ids) => send('PUT', ['lore', 'on'], { ids }),
     bringLore: async (name, data) => { await call('POST', ['lore'], new Blob([data], { type: 'application/octet-stream' }), `?name=${encodeURIComponent(name)}`); },
     dropLore: (id) => send('DELETE', ['lore', id]),
+    stepUpdate: (step) => send('POST', ['update'], { step }),
     pictureUrl: (slug, folder, file) => picture('boards', slug, folder, file),
     refUrl: (styleId, file) => picture('styles', styleId, 'refs', file),
+    trashUrl: (file) => picture('trash', file),
     events,
   };
 }

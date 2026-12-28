@@ -1,0 +1,114 @@
+/* The library of a style: its window, see panels/library.ts, its part of the style card, see panels/libraryfield.ts, and its button in the box, see panels/promptlibrary.ts. */
+.library { width: min(1040px, calc(100vw - 32px)); height: min(760px, calc(100vh - 32px)); max-height: none; overflow: hidden; }
+.library[open] { display: grid; grid-template-rows: repeat(4, auto) minmax(0, 1fr) auto; }
+.library .card-head { padding: 14px 12px 6px 18px; }
+.library .title { font-size: 15px; }
+.library-head { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.library-intro { padding: 0 18px 10px; }
+.library-tools { display: flex; gap: 6px; padding: 0 18px 10px; }
+.library-tools .field { flex: 1; min-width: 0; }
+.library-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 18px 11px; }
+.library-ai > p { flex: 1 1 260px; min-width: 0; }
+.library-wrong { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.library-wrong > p { flex: 0 1 auto; overflow-wrap: anywhere; }
+.library-body { display: flex; grid-row: 5; min-height: 0; border-block: 1px solid var(--line); }
+.library-foot { grid-row: 6; display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 11px 18px; }
+.library-foot > .btn { margin-left: auto; }
+.library-busy, .library-told > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* The bar to scroll it lies over what is at its side on a Mac. */
+.library-told { display: grid; gap: 5px; min-width: 0; max-height: 22vh; padding-right: 14px; overflow: auto; overflow-wrap: anywhere; }
+.library-told button { flex: none; }
+/* Its own menu, above everything in it. */
+.library-menus { position: absolute; inset: 0; pointer-events: none; }
+.library-menus > .menu { pointer-events: auto; }
+
+.library-scroll { flex: 1; min-width: 0; padding: 12px 18px 18px; overflow: auto; overscroll-behavior: contain; }
+.library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; }
+.library-tile { display: grid; gap: 4px; min-width: 0; padding: 5px 5px 6px; border: 0; border-radius: var(--r-m); background: none; text-align: center; }
+.library-tile:hover { background: var(--hover); }
+.library-tile[aria-selected='true'] { background: var(--on); color: var(--on-text); }
+.library-tile[aria-selected='true'] .library-picture { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.library-tile:focus-visible { outline-offset: -1px; }
+.library-tile:disabled { opacity: .5; cursor: default; }
+.library-picture { position: relative; display: block; aspect-ratio: 1; padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--tile); }
+.library-picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Not the broken picture of the browser: the badge says it. */
+.library-tile.lost img { visibility: hidden; }
+.library-badges { position: absolute; right: 4px; bottom: 4px; left: 4px; display: flex; flex-wrap: wrap; gap: 3px; }
+.library-badge { padding: 0 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--text); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.library-badge.bad { border-color: var(--bad); color: var(--bad); }
+.library-none { display: grid; gap: 8px; justify-items: center; max-width: 440px; margin: 9vh auto 0; text-align: center; }
+.library-none .library-does { justify-content: center; margin-top: 6px; }
+.library-nothing { padding: 8px 2px; }
+
+.library-side { flex: none; width: 264px; padding: 16px; border-left: 1px solid var(--line); overflow: auto; overscroll-behavior: contain; }
+.library-chosen { display: grid; gap: 12px; }
+.library-look { height: 208px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--tile); }
+.library-look img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.library-title { font-weight: 600; overflow-wrap: anywhere; }
+.library-side textarea { field-sizing: content; min-height: 74px; max-height: 190px; }
+.library-does { display: flex; flex-wrap: wrap; gap: 6px; }
+.library-side .library-does { display: grid; }
+.library-side .btn[aria-pressed='true'] { background: var(--on); color: var(--on-text); }
+
+/* What an AI proposes, above the pictures */
+.library-offer { display: grid; gap: 8px; margin-bottom: 14px; padding: 12px 14px 14px; border: 1px solid var(--focus); border-radius: var(--r-m); background: var(--field); }
+.library-offer h3 { font-weight: 600; }
+.library-offer textarea { min-height: 72px; max-height: 200px; field-sizing: content; line-height: 19px; }
+.library.dropping { outline: 2px dashed var(--focus); outline-offset: -5px; }
+/* Only to choose one picture */
+.library.choosing { width: min(720px, calc(100vw - 32px)); height: min(600px, calc(100vh - 32px)); }
+
+/* One below the other, where there is the height for it */
+@media (max-width: 760px) and (min-height: 521px) {
+  .library-body { flex-direction: column; }
+  .library-tools { flex-wrap: wrap; }
+  .library-tools .field { flex-basis: 100%; }
+  .library-side { width: auto; max-height: 46%; padding: 10px 18px; border-top: 1px solid var(--line); border-left: 0; }
+  .library-side.empty { display: none; }
+  .library-chosen { grid-template-columns: 84px minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .library-look { grid-row: span 2; height: 84px; padding: 6px; }
+  .library-look[hidden] ~ * { grid-column: 1 / -1; }
+  .library-side textarea { min-height: 50px; }
+  .library-side .library-does { grid-column: 1 / -1; display: flex; }
+}
+@media (max-width: 760px) { .library-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } }
+/* In a low one the pictures need the room of what is said about them, but never of what is sent to an AI. */
+@media (max-height: 520px) {
+  .library .card-head { padding-block: 8px 4px; }
+  .library-intro, .library-look, .library-foot:not(:has(> div:not([hidden]))) { display: none; }
+  .library-tools, .library-ai { padding-bottom: 8px; }
+  .library-foot { min-height: 0; padding-block: 7px; }
+  .library-none { margin-top: 0; }
+  .library-side { width: 210px; padding: 12px; }
+  .library-side textarea { min-height: 54px; }
+}
+
+/* In the style card */
+.library-block p { overflow-wrap: anywhere; }
+.library-empty { display: grid; gap: 8px; }
+.library-some { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.library-few { display: flex; gap: 4px; min-width: 0; }
+.library-few img { width: 34px; height: 34px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--tile); object-fit: contain; }
+.library-says { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.library-says > .btn { flex: none; }
+.library-based { display: flex; gap: 10px; }
+.library-base { flex: none; }
+.library-about { display: grid; flex: 1; gap: 8px; align-content: start; min-width: 0; }
+
+/* In the box */
+.prompt-library { display: flex; flex: none; align-items: center; gap: 6px; height: 40px; padding: 0 9px 0 6px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); }
+.prompt-library:is(:hover, [aria-expanded='true']) { border-color: var(--edge); }
+.prompt-library img { display: block; width: 26px; height: 26px; object-fit: contain; }
+.prompt-samples { display: flex; gap: 1px; }
+/* The base stands apart: it is no example. */
+.prompt-base img { width: 28px; height: 28px; padding: 2px; border: 1px solid var(--focus); border-radius: 6px; background: var(--tile); }
+.prompt-more { color: var(--muted); }
+.prompt-library-label { padding-left: 4px; color: var(--muted); }
+.prompt-library-count { display: none; padding-left: 4px; }
+.panels[data-room='small'] .prompt-library > :is(.prompt-samples, .prompt-base, .prompt-more) { display: none; }
+.panels[data-room='small'] .prompt-library-count { display: inline; }
+@media (max-height: 480px) {
+  .prompt-library > :is(.prompt-samples, .prompt-base, .prompt-more) { display: none; }
+  .prompt-library-count { display: inline; }
+}

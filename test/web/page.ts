@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 export const root = join(import.meta.dirname, '../..');
-const dist = mkdtempSync(join(tmpdir(), 'asset-board-page-'));
+/** Where the page comes from. What lies in there has an address below that of the page. */
+export const dist = mkdtempSync(join(tmpdir(), 'asset-board-page-'));
 execFileSync(process.execPath, [join(root, 'build.mjs'), '--dev', '--out', dist]);
 const server = spawn(process.execPath, [join(root, 'dev/serve.mjs'), '0'], { env: { ...process.env, DIST: dist }, stdio: ['ignore', 'pipe', 'inherit'] });
 const address = String((await once(server.stdout, 'data'))[0]).trim();

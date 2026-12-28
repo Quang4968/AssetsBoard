@@ -86,7 +86,7 @@ test('a request from before there were names, values and outlines goes on', () =
     for (const shot of file.shots) for (const field of ['named', 'fill', 'area']) delete shot[field];
     const old = readRequest(file);
     assert.deepEqual(old, made);
-    assert.deepEqual(resume(inState(old, 'failed'), full, style()), made);
+    assert.deepEqual(resume(inState(old, 'failed'), full, style()), { ...made, shots: made.shots.map((one) => ({ ...one, tries: 1 })) });
     assert.equal(requestText(full, old, style(), '/p'), requestText(full, made, style(), '/p'));
   }
 });

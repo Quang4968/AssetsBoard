@@ -26,7 +26,7 @@ export function board(items: Item[], patch: Partial<Board> = {}, requests: Reque
   let last: string | null = null;
   const rows = items.map((one) => { last = one.rank || between(last, null); return { ...one, rank: last }; });
   const layout: Layout = { format: FORMAT, id: own.id, places };
-  return { slug: 'do-choi', board: own, items: rows, requests, layout, problems: [], unreadable: [], elsewhere: [] };
+  return { slug: 'do-choi', board: own, items: rows, requests, layout, problems: [], unreadable: [], elsewhere: [], missing: [] };
 }
 
 export function shot(file: string, items: Id[], state: ShotState, patch: Partial<Shot> = {}): Shot {

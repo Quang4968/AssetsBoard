@@ -168,7 +168,7 @@ act('words for a new item outlast a look at a picture, and never show up on anot
   await goTo('phong-ngu');
   await press('Tạo cả loạt');
   await page.key('Escape');
-  assert.deepEqual(await words(...LINE), [OWN]);
+  assert.deepEqual(await words(...LINE), [`Cả loạt: ${OWN}`]);
   await goTo('do-choi');
   assert.deepEqual(await words(...LINE), ['to hơn']);
 });

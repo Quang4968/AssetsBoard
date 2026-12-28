@@ -84,6 +84,11 @@ export function keyed<T>(parent: Element, values: readonly T[], key: (value: T) 
 
 /** Sets text only when it differs, so a caret or a selection elsewhere stays put. */
 export function setText(el: Element, text: string): void { if (el.textContent !== text) el.textContent = text; }
+/** Shows a picture of a style. The list of them can be there before their files, e.g. with a pull in Git, and what a browser did not find once it does not ask for again by itself. */
+export function showRef(img: HTMLImageElement, src: string, isLost: boolean): void {
+  if (img.getAttribute('src') !== src || (img.dataset.lost && !isLost)) img.src = src;
+  if (isLost) img.dataset.lost = 'true'; else delete img.dataset.lost;
+}
 /** Sets an input's value unless the person is typing in it. */
 export function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void { if (el.value !== value && document.activeElement !== el) el.value = value; }
 

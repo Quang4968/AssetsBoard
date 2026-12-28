@@ -12,7 +12,8 @@ const [DAY, PLAIN] = [((2026 - 1980) << 9) | (1 << 5) | 1, (0o100644 << 16) >>> 
 
 export const pack = () => zip(FILES.map((name) => ({ name, data: readFileSync(join(import.meta.dirname, name)) })));
 
-function zip(files) {
+/** `files`: name and data of each, in this order. The names are plain letters. */
+export function zip(files) {
   const [bodies, list] = [[], []];
   let at = 0;
   for (const { name, data } of files) {

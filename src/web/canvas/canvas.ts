@@ -102,11 +102,14 @@ export function mountCanvas(desk: Desk): void {
   const isBusy = () => surface.isHeld() || isCarrying() || isWindowOpen() || el.querySelector('.tile-field') !== null;
   const order = createOrder(desk, { ground, tiles, show, fit, isHeld: isBusy });
 
+  /** Not while a picture is carried: the place it is taken to would slide away under the hand. */
+  const glide = (to: Parameters<typeof show>[0]) => { if (!isCarrying()) show(to); };
+
   const view: CanvasView = {
     // As when a board is opened: until the person moves the view, all of it stays in sight beside a card that opens.
     fit,
-    look: (pictures, most = 1) => show(() => { const box = boxOf(pictures); return box && fitted(box, ground.free(), most); }),
-    reveal: (pictures) => show(() => { const box = boxOf(pictures); return box && revealed(ground.aim(), box, ground.free(), NEWS); }),
+    look: (pictures, most = 1) => glide(() => { const box = boxOf(pictures); return box && fitted(box, ground.free(), most); }),
+    reveal: (pictures) => glide(() => { const box = boxOf(pictures); return box && revealed(ground.aim(), box, ground.free(), NEWS); }),
     zoomTo: (scale) => show(() => zoomed(ground.aim(), scale, middle())),
     zoomBy: (steps) => view.zoomTo(nextStep(ground.aim().scale, steps)),
     scale: () => ground.aim().scale,

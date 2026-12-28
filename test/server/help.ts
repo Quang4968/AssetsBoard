@@ -16,6 +16,8 @@ import { FORMAT } from '../../src/shared/types.ts';
 export const NOW = '2026-12-23T09:00:00.000Z';
 /** A server that does not answer fails a test instead of stopping the whole run. */
 const PATIENCE = 10_000;
+/** ms. A busy machine takes seconds only to start a program, and a test that goes well does not wait any longer for it. */
+const LONG = 30_000;
 
 const cleanups = new WeakMap<TestContext, (() => unknown)[]>();
 /** Runs after the test, the last one first: servers stop before their folder goes. */
@@ -119,7 +121,7 @@ export async function listen(t: TestContext, server: RunningServer, id = 'page-1
     }
   })().catch(() => { /* the test is over */ });
   let read = 0;
-  async function next<E extends ServerEvent['type']>(type: E, ms = 6000): Promise<Extract<ServerEvent, { type: E }>> {
+  async function next<E extends ServerEvent['type']>(type: E, ms = LONG): Promise<Extract<ServerEvent, { type: E }>> {
     let late = false;
     const timer = setTimeout(() => { late = true; wake(); }, ms);
     try {
@@ -177,7 +179,7 @@ export function tree(folder: string): string[] {
 
 export const sleep = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 /** Tries again until it holds. */
-export async function until<T>(what: () => T | Promise<T>, ms = 6000): Promise<NonNullable<T>> {
+export async function until<T>(what: () => T | Promise<T>, ms = LONG): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; ;) {
     const value = await what();
     if (value) return value;

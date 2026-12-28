@@ -2,11 +2,11 @@
  * What the files hold, as far as this page knows: as it last read or wrote them. The rest follows from comparing that with what
  * is shown: what the files do not hold yet, and what somebody else changed in them meanwhile.
  */
-import { mergeBoard, same } from '../../core/merge.ts';
+import { mergeBoard, mergeLibrary, mergeStyle, same } from '../../core/merge.ts';
 import { tilesOf } from '../../core/places.ts';
 import { requestText } from '../../core/request.ts';
-import type { Api, BoardFull, Id, Project, Request, StyleSet } from '../../shared/types.ts';
-import { byId, filesOf, hold, joinBoard, joinStyles, knownNow, type Files, type Held, type Thing } from './joining.ts';
+import type { Api, BoardFull, Id, Library, Project, Request, StyleSet } from '../../shared/types.ts';
+import { byId, filesOf, hold, joinBoard, joinSets, knownNow, type Files, type Held, type Thing } from './joining.ts';
 import { keepProject } from './same.ts';
 import { styleWith, type State } from './state.ts';
 
@@ -15,8 +15,8 @@ export interface Write { things: Thing[]; send(some: Thing[]): Promise<void> }
 
 export interface Disk {
   /**
-   * What the files do not hold yet. In this order a board is whole wherever it stops: a style comes before the board that names
-   * it, an item before the request that calls its picture finished.
+   * What the files do not hold yet. In this order a board is whole wherever it stops: a style comes before its library and the
+   * board that names it, an item before the request that calls its picture finished.
    */
   work(): Write[];
   /** Something is in no file yet, here or on a board that was left. */
@@ -58,6 +58,7 @@ function write<T extends Thing>({ files, sent }: Held<T>, things: T[], call: (so
 
 export function createDisk(state: State, api: Api): Disk {
   let styles = hold<StyleSet>();
+  let libraries = hold<Library>();
   let files: Files | undefined;
   const left = new Map<string, { open: BoardFull; files: Files }>();
 
@@ -83,7 +84,10 @@ export function createDisk(state: State, api: Api): Disk {
 
   function work(): Write[] {
     const { open, project } = state.get();
-    const sets = differing(project?.styles, styles).map((style) => write(styles, [style], () => api.saveStyle(style)));
+    const sets = [
+      ...differing(project?.styles, styles).map((style) => write(styles, [style], () => api.saveStyle(style))),
+      ...differing(project?.libraries, libraries).map((library) => write(libraries, [library], () => api.saveLibrary(library))),
+    ];
     return open && files ? [...sets, ...workOn(open, files)] : sets;
   }
 
@@ -102,8 +106,12 @@ export function createDisk(state: State, api: Api): Disk {
     },
     join(project, theirs) {
       const { project: shown, open } = state.get();
-      const next = keepProject(shown, { ...project, styles: joinStyles(shown?.styles ?? [], styles, project.styles) });
+      const next = keepProject(shown, {
+        ...project, styles: joinSets(shown?.styles ?? [], styles, project.styles, mergeStyle),
+        libraries: joinSets(shown?.libraries ?? [], libraries, project.libraries, mergeLibrary, true, project.unread),
+      });
       styles = knownNow(next.styles, project.styles, styles);
+      libraries = knownNow(next.libraries, project.libraries, libraries);
       state.set({ project: next });
       for (const slug of left.keys()) if (!project.boards.some((board) => board.slug === slug)) left.delete(slug);
       if (!open || !files || theirs?.slug !== open.slug) return;

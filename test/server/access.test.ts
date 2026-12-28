@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { createKeys } from '../../src/server/keys.ts';
 import { startServer } from '../../src/server/server.ts';
+import type { Update } from '../../src/shared/types.ts';
 import { NO_LINKS, pageOf, png, raw, serve, tempFolder } from './help.ts';
 
 const CSP = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
@@ -224,6 +225,23 @@ suite('access', { concurrency: true }, () => {
     const right = ['asset-board/exports/do-choi', 'asset-board'];
     for (const path of right) await page.ok('POST', '/api/open', { path });
     assert.deepEqual(opened, right.map((path) => join(realpathSync.native(server.project), path)));
+  });
+
+  test('a step towards a new version of the app needs the key of the page, is one of four words, and is not there for whoever cannot replace itself', async (t) => {
+    const steps: string[] = [];
+    const update: Update = { version: '0.5.0', system: 'mac', state: 'none', next: null, done: null, trouble: null, isByHand: false, isMoving: false, isFresh: false };
+    const server = await serve(t, undefined, { updates: { state: () => update, step: (step) => { steps.push(step); }, listen: () => () => {} } });
+    const readKey = createKeys(server.token).readKey;
+    const status = async (step: unknown, of = pageOf(server)) => (await of.call('POST', '/api/update', { step })).status;
+    for (const headers of [{}, { authorization: `Bearer ${readKey}` }, { authorization: 'Bearer x' }] as Record<string, string>[]) assert.equal((await raw(server.origin, 'POST', '/api/update', headers)).status, 401);
+    for (const step of ['', 'Install', '/tmp/x.dmg', ['install'], null, undefined, 5]) assert.equal(await status(step), 400, String(step));
+    assert.equal(steps.length, 0);
+    // Another program has the project open: this window only shows, and the program can be replaced all the same.
+    const second = await serve(t, server.project, { updates: { state: () => update, step: (step) => { steps.push(`second ${step}`); }, listen: () => () => {} } });
+    for (const step of ['look', 'get', 'install', 'page']) assert.equal(await status(step), 200);
+    assert.equal(await status('look', pageOf(second)), 200);
+    assert.deepEqual(steps, ['look', 'get', 'install', 'page', 'second look']);
+    assert.equal(await status('look', pageOf(await serve(t))), 404);
   });
 
   test('a folder that lives elsewhere is opened there, unless it is a program', { skip: NO_LINKS }, async (t) => {

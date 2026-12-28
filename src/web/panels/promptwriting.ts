@@ -1,9 +1,9 @@
 /** Has an AI write the words of the box, or what the items of a list look like. One thing at a time, until it is there, it fails, or the person stops it. */
 import { isSetUp, MOST_ITEMS } from '../../core/writing.ts';
-import type { Id, Keyed, Terms, Wish, Writer, Written } from '../../shared/types.ts';
+import type { AppState, Id, Keyed, Terms, Wish, Writer, Written } from '../../shared/types.ts';
 import { ApiError, isUnlinked, NeverMind } from '../app/api.ts';
 import type { Desk } from '../app/desk.ts';
-import { sentence, styleOf } from '../app/state.ts';
+import { sentence, shelfOf, styleOf } from '../app/state.ts';
 import { tellOf } from '../app/telling.ts';
 import { writerOf } from '../app/way.ts';
 import { connect } from './connect.ts';
@@ -59,6 +59,14 @@ export interface Box {
 
 /** More than half of it is left. */
 const isStill = (made: string, now: string): boolean => { const left = new Set(now.split(/\s+/)); const all = made.split(/\s+/); return all.filter((one) => left.has(one)).length > all.length / 2; };
+/** Undefined while nobody knows: then it is asked all the same, and the server says what is missing. */
+export const wayOf = ({ writers }: AppState, id: By): Writer['way'] | undefined => writers?.find((one) => one.id === id)?.way;
+/** On which terms this AI writes, null where there are none. It is connected first when nobody has done that yet. Fails with NeverMind when the person thinks better of it. */
+export async function termsFor(desk: Desk, id: By): Promise<Terms | null> {
+  const answer = id === 'chatgpt' ? await connect(desk, 'write') : wayOf(desk.store.get(), id) !== null || await linkTo(desk, id);
+  if (!answer || answer === 'chat') throw new NeverMind();
+  return answer === true ? null : answer;
+}
 /** ms. Keys, skills and notes hardly ever change. */
 const FRESH = 60_000;
 
@@ -74,28 +82,20 @@ export function createWriting(desk: Desk, box: Box): Writing {
   const written = new Map<string, Draft>();
 
   const by = () => writerOf(store.get());
-  /** Undefined while nobody knows: then it is asked all the same, and the server says what is missing. */
-  const wayOf = (id: By) => store.get().writers?.find((one) => one.id === id)?.way;
   const withoutNote = (ids: Id[]) => { const known = new Set(ids); return store.get().open!.items.filter(({ id, note }) => known.has(id) && !note.trim()).map(({ id }) => id); };
 
   /** The ticked items that nobody has described. */
   const lacking = () => { const wish = box.wish(); return wish.kind === 'notes' ? withoutNote(wish.items) : []; };
 
-  async function termsFor(id: By): Promise<Terms | null> {
-    const answer = id === 'chatgpt' ? await connect(desk, 'write') : wayOf(id) !== null || await linkTo(desk, id);
-    if (!answer || answer === 'chat') throw new NeverMind();
-    return answer === true ? null : answer;
-  }
-
   async function ask(mine: Job, wish: Wish, terms: Terms | null): Promise<Written> {
-    const isInApp = mine.by === 'claude' && wayOf('claude') === 'here';
+    const isInApp = mine.by === 'claude' && wayOf(store.get(), 'claude') === 'here';
     const rest = isInApp ? followInApp(store, (now) => { mine.app = now; box.changed(); }) : null;
     try { return await store.write(mine.by, wish, terms, mine.stop.signal); } finally { rest?.(); mine.app = null; }
   }
 
   async function write(mine: Job): Promise<void> {
     const { signal } = mine.stop;
-    const terms = await termsFor(mine.by);
+    const terms = await termsFor(desk, mine.by);
     signal.throwIfAborted();
     mine.isAsked = true;
     const wish = box.wish();
@@ -104,7 +104,7 @@ export function createWriting(desk: Desk, box: Box): Writing {
     // Asked once more it begins with what the person has said, and not with what became of it.
     const own = draft?.own ?? wish.words;
     const style = styleOf(store.get());
-    const styleId = isSetUp(style) ? style!.id : null;
+    const styleId = isSetUp(style, shelfOf(store.get()).library) ? style!.id : null;
     const came = await ask(mine, { ...wish, words: own }, terms);
     signal.throwIfAborted();
     if (came.kind !== 'words') return;
@@ -141,7 +141,7 @@ export function createWriting(desk: Desk, box: Box): Writing {
       if (still.length) {
         store.editNotes(still);
         // Another window writes by now, and they have heard that.
-        if (store.get().project!.writer) store.notify('done', `${WHO[mine.by]} đã tả ${still.length} món.`, store.get().open === open ? {} : { undoes: true });
+        if (store.get().project!.writer) store.notify('done', `${WHO[mine.by]} đã viết mô tả của ${still.length} món vào bảng.`, store.get().open === open ? {} : { undoes: true });
       }
     }
   }

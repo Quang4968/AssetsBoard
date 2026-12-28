@@ -138,6 +138,12 @@ export function filled(text: string, fill: Record<string, string>): string {
 export const fits = (text: string, fill: Record<string, string>): boolean =>
   String(ownMarks(text).map(alike).sort()) === String(Object.keys(fill).map(alike).sort());
 
+/** These marks as plain words: with nothing to stand for, "<male>" is only "male". */
+export function unwrapped(text: string, marks: readonly string[]): string {
+  const known = marks.map(alike);
+  return text.replace(MARK, (whole, mark: string) => (isOwn(mark) && known.includes(alike(mark.trim())) ? mark.trim() : whole));
+}
+
 const DASHED = new RegExp(`(?:\\s+[-–—]\\s+)?${MARK.source}`, MARK.flags);
 /** For where nobody knows the pictures that a stored text names, like another board: each by the name of its item. */
 export function unnamed(text: string, { items }: Pick<BoardFull, 'items'>): string {

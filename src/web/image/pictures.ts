@@ -35,6 +35,6 @@ export function createPictures(): Pictures {
 
   return {
     takeIn: ask('takeIn'), normalise: ask('normalise'), open: ask('open'), cut: ask('cut'), finish: ask('finish'), graft: ask('graft'),
-    exportPicture: ask('exportPicture'), overview: ask('overview'),
+    exportPicture: ask('exportPicture'), overview: ask('overview'), sample: ask('sample'), contact: ask('contact'),
   };
 }

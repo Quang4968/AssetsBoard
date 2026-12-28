@@ -10,10 +10,10 @@ const corner = (at: string) => js<[number, number]>(`(({ x, y }) => [x + 20, y +
 act('folded it says what can be done: a new item, or something about the pictures that are chosen', async () => {
   assert.deepEqual(await words(LINE), ['Gõ mô tả, @ để nhắc ảnh, <tên> để tạo nhiều món']);
   await choose('v0x0');
-  assert.deepEqual(await words(LINE), ['Muốn đổi gì ở ảnh này? Nhấn R']);
+  assert.deepEqual(await words(LINE), ['Muốn đổi gì ở ảnh này? Nhấn R. Món mới cùng kiểu: M']);
   const waiting = await js<string[]>(`[...document.querySelectorAll('.tile.waiting')].map((tile) => tile.dataset.id)`);
   await choose('v0x0', 'v1x0', 'v2x0', 'v3x0', 'v4x0', 'v5x0', 'v6x0', waiting[0]!);
-  assert.deepEqual(await words(LINE), ['+3 Muốn đổi gì ở các ảnh này? Nhấn R'], 'one that is still to come does not count');
+  assert.deepEqual(await words(LINE), ['+3 Muốn đổi gì ở các ảnh này? Nhấn R. Món mới cùng kiểu: M'], 'one that is still to come does not count');
   assert.equal(await js(`document.querySelectorAll('${LINE} img').length`), 4);
   assert.equal(await isOpen(), false);
 });

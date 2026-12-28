@@ -15,7 +15,7 @@ const FRESH = 60_000;
 /** What the account is wanted for, and what a person reads about that. */
 type Work = 'draw' | 'write';
 const WORDS: Record<Work, { does: string; Does: string; free: string; each: string; byEach: string; sent: string }> = {
-  draw: { does: 'vẽ', Does: 'Vẽ', free: 'chưa vẽ ảnh', each: 'mỗi ảnh', byEach: 'theo ảnh', sent: 'Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại và ảnh nhắc bằng @' },
+  draw: { does: 'vẽ', Does: 'Vẽ', free: 'chưa vẽ ảnh', each: 'mỗi ảnh', byEach: 'theo ảnh', sent: 'Tên món, mô tả, quy tắc và ảnh mẫu của bộ phong cách, ảnh cần vẽ lại, ảnh nhắc bằng @, vài ảnh trong kho kèm tên file và khuôn chung' },
   write: { does: 'viết', Does: 'Viết', free: 'chưa viết', each: 'mỗi lần viết', byEach: 'theo lần', sent: SENT },
 };
 const TRAINS = ' Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó trong cài đặt của ChatGPT.';

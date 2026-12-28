@@ -2,12 +2,12 @@
 import { h, icon, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import { fewPictures, type Found } from './promptpictures.ts';
-import { invitation } from './promptwords.ts';
+import { invitation, LOT } from './promptwords.ts';
 
 export interface PromptLine {
   el: HTMLElement;
-  /** `found`: the pictures the words are about. */
-  update(text: string, found: Found[]): void;
+  /** `found`: the pictures the words are about. `isBatch`: they are the sentence of many items. */
+  update(text: string, found: Found[], isBatch: boolean): void;
 }
 
 export function promptLine({ store }: Desk, open: () => void, many: () => void): PromptLine {
@@ -19,11 +19,13 @@ export function promptLine({ store }: Desk, open: () => void, many: () => void):
     icon('table'), h('span', null, 'Tạo cả loạt'));
   return {
     el: h('div', { class: 'prompt-shut' }, line, lots),
-    update(text, found) {
-      const typed = text.trim();
+    update(text, found, isBatch) {
+      const typed = `${isBatch ? LOT : ''}${text.trim()}`;
       pictures.update(found);
-      setText(words, typed || invitation(found.length));
-      line.title = typed;
+      const says = typed || invitation(found.length);
+      setText(words, says);
+      // Beside several pictures its end is cut off.
+      line.title = says;
       line.classList.toggle('typed', Boolean(typed));
     },
   };

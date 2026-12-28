@@ -1,4 +1,5 @@
 /** The store of the product: puts the parts together. What each of them does stands in its own file. */
+import { createQueue } from '../../core/queue.ts';
 import type { Artist, Backdrop, Host, Pictures, Store, ViewState, Writer } from '../../shared/types.ts';
 import type { Connection } from './api.ts';
 import { createBoards } from './boards.ts';
@@ -8,9 +9,11 @@ import { createDisk } from './disk.ts';
 import { createEdits } from './edits.ts';
 import { createExporting } from './exporting.ts';
 import { createIntake } from './intake.ts';
+import { createLibrary } from './library.ts';
 import { createPainting } from './painting.ts';
 import { recall, remember } from './prefs.ts';
 import { createRequests } from './requests.ts';
+import { createRestoring } from './restoring.ts';
 import { createSaving } from './saving.ts';
 import { createState, refusal, type Tastes } from './state.ts';
 import { followTheme } from './theme.ts';
@@ -45,9 +48,12 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
   const painting = createPainting({ state, api });
   const boards = createBoards({ state, disk, saving, edits, intake, painting, api, host });
   const requests = createRequests({ state, disk, saving, edits, intake, painting, now });
-  const byHand = createByHand({ state, saving, edits, api, pictures, now });
-  const versions = createVersions({ state, saving, edits, api, pictures, now });
-  const exporting = createExporting({ state, api, pictures });
+  const added = createQueue();
+  const library = createLibrary({ state, saving, edits, api, pictures, inTurn: added });
+  const byHand = createByHand({ state, saving, edits, api, pictures, now, inTurn: added, library });
+  const restoring = createRestoring({ state, saving, edits, api, pictures });
+  const versions = createVersions({ state, saving, edits, api, pictures, now, read: restoring.read });
+  const exporting = createExporting({ state, api, pictures, read: restoring.read });
   const chat = createChat(state, host, api);
   const writing = createWriting({ state, saving, edits, api });
 
@@ -79,6 +85,9 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
 
     dropPictures: told(byHand.dropPictures),
     createStyle: told(byHand.createStyle), editStyle: byHand.editStyle, addRefs: told(byHand.addRefs), removeRef: told(byHand.removeRef),
+    addSamples: told(library.addSamples), removeSamples: library.removeSamples, describeSample: library.describeSample, alwaysAlong: library.alwaysAlong,
+    useBase: library.useBase, bringBase: told(library.bringBase), lookAtLibrary: told(library.lookAtLibrary), takeRules: library.takeRules,
+    restorePictures: told(restoring.restorePictures),
 
     planExport: exporting.planExport, runExport: told(exporting.runExport), dropOldExports: told(exporting.dropOldExports),
 
@@ -91,6 +100,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
       const { project } = state.get();
       if (project?.reports) state.set({ project: { ...project, reports: { ...project.reports, isOn } } });
     }),
+    stepUpdate: told(api.stepUpdate),
     sendToChat: chat.sendToChat, reveal: chat.reveal,
   };
 }

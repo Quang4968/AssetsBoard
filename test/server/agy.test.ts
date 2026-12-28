@@ -45,7 +45,8 @@ function gemini(t: TestContext, scenario: object = {}, { times, ...more }: Parti
 const UNLINKED = 424;
 const why = (asking: Promise<unknown>) => asking.then((said) => assert.fail(`it said ${JSON.stringify(said)}`), (error: Trouble) => { assert.ok(error instanceof Trouble, String(error)); return error; });
 
-suite('what is asked, and what is read in the answer', { concurrency: true }, () => {
+// Each test starts programs. All at once they only take the machine from each other.
+suite('what is asked, and what is read in the answer', { concurrency: 6 }, () => {
   const { schema } = question();
 
   test('an answer is found whatever stands around it', () => {
@@ -106,7 +107,7 @@ suite('what is asked, and what is read in the answer', { concurrency: true }, ()
   });
 });
 
-suite('one question', { concurrency: true }, () => {
+suite('one question', { concurrency: 6 }, () => {
   test('it goes to an agent without tools, in a folder with nothing of the person, and under our own name', async (t) => {
     const { ask, calls, folder, log } = gemini(t);
     const picture = png();
@@ -271,7 +272,7 @@ suite('one question', { concurrency: true }, () => {
   });
 });
 
-suite('how it is', { concurrency: true }, () => {
+suite('how it is', { concurrency: 6 }, () => {
   test('nothing starts by itself, several looks are one, and later ones start nothing anew', async (t) => {
     const { look, pids, calls, ask, log } = gemini(t);
     assert.deepEqual(pids(), []);
@@ -526,7 +527,7 @@ suite('how it is', { concurrency: true }, () => {
   });
 });
 
-suite('where it is, and getting it', { concurrency: true }, () => {
+suite('where it is, and getting it', { concurrency: 6 }, () => {
   /** A machine without it, and the web. */
   function shop(t: TestContext, google: Partial<Google> = {}) {
     const { path, set } = codex(t);

@@ -1,11 +1,12 @@
 /** Reading and writing the JSON files of a project. Used by the server for every file it reads and every body it accepts. */
-import { FORMAT, MAX_REFS, REQUEST_FORMAT } from '../shared/types.ts';
-import type { Board, ExportPreset, Id, Item, Layout, Request, Shot, Spot, StyleSet, Variant } from '../shared/types.ts';
-import { DEFAULT_EXPORT, DEFAULT_TEMPLATE, DEFAULT_VARIANTS, LIMITS } from './defaults.ts';
+import { FORMAT, MAX_PICTURES, MAX_REFS, REQUEST_FORMAT } from '../shared/types.ts';
+import type { Board, ExportPreset, Id, Item, Layout, Library, Request, Sample, Shot, Spot, StyleSet, Variant } from '../shared/types.ts';
+import { DEFAULT_EXPORT, DEFAULT_TEMPLATE, DEFAULT_VARIANTS, LETTERS, LIMITS } from './defaults.ts';
 import { isSafeName } from './ids.ts';
 import { layoutOf } from './layout.ts';
 import { isRank, LAST_RANK } from './rank.ts';
 import { settleSlots } from './slots.ts';
+import { oneLine } from './text.ts';
 
 /** The file cannot be used. `newer`: it was written by a newer version, so it must not be overwritten. */
 export class FormatError extends Error {
@@ -123,11 +124,12 @@ function readVariant(json: unknown): Variant {
 }
 
 /**
- * Most requests can still be read by an older version. Not one that ChatGPT was asked for (3), nor one with named pictures, filled marks or an outlined part
- * (2): it would write them without that.
+ * Most requests can still be read by an older version. Not one that is drawn from a base (4), whose prompt speaks of a picture that this version would not send, nor one
+ * that ChatGPT was asked for (3), nor one with named pictures, filled marks or an outlined part (2): it would write them without that. Shot.samples and Shot.tries may
+ * get lost: without them it is drawn with the pictures that always go along, and counted anew.
  */
 export const formatOf = (shots: Shot[], by?: Request['by']): number =>
-  (by ? REQUEST_FORMAT : shots.some(({ named, fill, area }) => named.length || Object.keys(fill).length || area) ? 2 : FORMAT);
+  (shots.some(({ base }) => base !== undefined) ? 4 : by ? 3 : shots.some(({ named, fill, area }) => named.length || Object.keys(fill).length || area) ? 2 : FORMAT);
 
 export function readRequest(json: unknown): Request {
   const raw = unpack(json, REQUEST_FORMAT);
@@ -153,6 +155,10 @@ function readShot(json: unknown): Shot {
   const columns = whole(raw.columns, COUNT, 0);
   const rows = whole(raw.rows, COUNT, 0);
   const fits = columns * rows >= items.length;
+  // What an older version does not know is left out where it says nothing: such a request is written as it always was.
+  const samples = Array.isArray(raw.samples) ? once(raw.samples.filter(isPicture), (name) => name.toLowerCase()).slice(0, MAX_PICTURES) : null;
+  const base = isPicture(raw.base) ? raw.base : null;
+  const tries = whole(raw.tries, COUNT, 0);
   return {
     file,
     items,
@@ -168,8 +174,11 @@ function readShot(json: unknown): Shot {
     fill: words(raw.fill),
     area: isPicture(raw.area) ? raw.area : null,
     extra: flag(raw.extra, false),
+    ...((samples || base) && { samples: samples ?? [] }),
+    ...(base && { base }),
     state: oneOf(raw.state, ['waiting', 'done', 'failed', 'cancelled'], 'waiting'),
     reason: typeof raw.reason === 'string' ? raw.reason : null,
+    ...(tries && { tries }),
   };
 }
 
@@ -192,12 +201,39 @@ export function readStyle(json: unknown): StyleSet {
   };
 }
 
+/** A picture that cannot be used is left out, and not the whole file. There may be more than MOST_LIBRARY after a merge: nobody loses one by reading. */
+export function readLibrary(json: unknown): Library {
+  const raw = unpack(json);
+  const line = (value: unknown, most: number) => [...oneLine(text(value), ' ')].slice(0, most).join('');
+  const pictures = list(raw.pictures).flatMap((one): Sample[] => {
+    const { file, name, words, isBase } = isObject(one) ? one : {};
+    return isPicture(file) ? [{ file, name: line(name, LETTERS.name), words: line(words, LETTERS.words), ...(isBase === true && { isBase: true }) }] : [];
+  });
+  const base = Object.entries(isObject(raw.base) ? raw.base : {}).filter((one): one is [Id, string] => isId(one[0]) && isPicture(one[1]));
+  // Git joins two people of whom one took a picture off and the other one chose it as a base. The choice stands, and with a row everybody can see it and take it back.
+  for (const [, file] of base) if (!pictures.some((one) => one.file === file)) pictures.push({ file, name: '', words: '', isBase: true });
+  return {
+    format: FORMAT,
+    id: must(raw.id, isId, 'id của bộ phong cách'),
+    base: Object.fromEntries(base.sort(([a], [b]) => (a < b ? -1 : 1))),
+    pictures: once(pictures, ({ file }) => file.toLowerCase()).sort((a, b) => (a.file < b.file ? -1 : 1)),
+  };
+}
+
 /**
  * The same text for the same value on every machine: keys in the order of shared/types.ts, 2 spaces, LF, newline at the end.
  * The empty line between two fields lets Git join the work of two people who changed neighbours. So it is between two places of a
- * layout, each on a line of its own.
+ * layout and between two pictures of a library, each on a line of its own. The brackets of a library have their own lines even when nothing is in them: otherwise Git
+ * leaves only one side of a conflict with both.
  */
-export function writeJson(value: Board | Item | Layout | Request | StyleSet): string {
+export function writeJson(value: Board | Item | Layout | Library | Request | StyleSet): string {
+  if ('pictures' in value) {
+    const { format, id, base, pictures } = readLibrary(value);
+    const block = (lines: string[], open: string, close: string) => `${open}\n${lines.length ? `${lines.map((one) => `    ${one}`).join(',\n\n')}\n` : ''}  ${close}`;
+    const bases = Object.entries(base).map(([board, file]) => `${JSON.stringify(board)}: ${JSON.stringify(file)}`);
+    const rows = pictures.map((one) => `{ ${Object.entries(one).map(([name, what]) => `"${name}": ${JSON.stringify(what)}`).join(', ')} }`);
+    return `{\n  "format": ${format},\n\n  "id": ${JSON.stringify(id)},\n\n  "base": ${block(bases, '{', '}')},\n\n  "pictures": ${block(rows, '[', ']')}\n}\n`;
+  }
   if ('places' in value) {
     const { format, id, places, isMixed } = readLayout(value);
     const lines = Object.entries(places).map(([picture, [x, y]]) => `    ${JSON.stringify(picture)}: [${x}, ${y}]`);

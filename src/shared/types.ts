@@ -5,8 +5,8 @@
 
 /** Version of the files on disk. A newer number is refused, never rewritten. */
 export const FORMAT = 1;
-/** The highest one of a request, see formatOf in core/files.ts: a version from before there were named pictures, or ChatGPT, would write it without them. */
-export const REQUEST_FORMAT = 3;
+/** The highest one of a request, see formatOf in core/files.ts: a version from before there were named pictures (2), ChatGPT (3) or a base (4) would write it without them. */
+export const REQUEST_FORMAT = 4;
 /** Version of the contract between the module and the app that hosts it. */
 export const CONTRACT = 1;
 
@@ -17,6 +17,8 @@ export const BOARD_EXT = '.assetboard';
 export const MAX_PICTURES = 4;
 /** Reference pictures of one style. One of the four stays free for the picture a new version starts from. */
 export const MAX_REFS = 3;
+/** Pictures in the library of one style. */
+export const MOST_LIBRARY = 300;
 /** Items drawn on one sheet. */
 export const SHEET_ITEMS = 6;
 /** Minutes one picture takes, on a sharing machine as with ChatGPT (measured 41 to 61 s). */
@@ -37,6 +39,30 @@ export interface StyleSet {
   rules: string;
   /** File names inside `refs/`, at most MAX_REFS. A file that is taken off this list stays on the disk: a request may still name it. */
   refs: string[];
+}
+
+/**
+ * `asset-board/styles/<id>/library.json`: a whole set of pictures in this style, of which a few go along with each new one. A file of its own: 0.4.0 drops what it does
+ * not know from style.json.
+ */
+export interface Library {
+  format: number;
+  /** The id of its style. */
+  id: Id;
+  /** By the id of a board: the picture that everything new on it is drawn from. File names in `refs/` of the style. */
+  base: Record<Id, string>;
+  /** By file name. */
+  pictures: Sample[];
+}
+export interface Sample {
+  /** In `refs/` of the style, called after its pixels. A file that leaves the list stays on the disk: a request may still name it. */
+  file: string;
+  /** Where it came from: its folders and its name, without the ending. */
+  name: string;
+  /** What it shows, in a few words, by an AI or the person. Empty until somebody has looked. */
+  words: string;
+  /** It is or was a base. It is not picked as an example. */
+  isBase?: true;
 }
 
 /** item: item by item, in each every picture with its new versions right behind it. origin: new versions to the right of what they come from. tidy: straightened where they lie. */
@@ -176,7 +202,10 @@ export interface Shot {
   from: Id | null;
   /** More variants whose pictures are sent along, behind the one of `from`: one new picture is made out of all of them. */
   also: Id[];
-  /** Variants that its words name with `@`. Their pictures are sent along as well, behind those of `from` and `also`. */
+  /**
+   * Variants that its words name with `@`, and behind them those that a new item shall be like, see Ask.like: likeOf in core/status.ts tells them apart. Their pictures
+   * are sent along as well, behind those of `from` and `also`.
+   */
   named: Id[];
   /** What the person typed for this very picture, a named picture as `@[id]`. Empty when it was asked for in the words of the board's template. */
   wish: string;
@@ -186,9 +215,18 @@ export interface Shot {
   area: string | null;
   /** An item on it had all the settled pictures it needs when this one was asked for: the person wants to see another all the same. */
   extra: boolean;
+  /**
+   * The pictures of the style that go along, behind those of the board: file names in its `refs/`. Without it as many of StyleSet.refs as find room. A version that
+   * does not know it draws with those, which does no harm.
+   */
+  samples?: string[];
+  /** The picture of the style that this one is drawn from, the first of all that go along. Then `samples` is there too. */
+  base?: string;
   state: ShotState;
   /** Why it failed, in the tool's own words. */
   reason: string | null;
+  /** So often it was asked for again after it had failed. Not there for 0. Tells two tries that end the same way apart, see Report.once. */
+  tries?: number;
 }
 
 // ---------------------------------------------------------------- HTTP, page to server
@@ -208,6 +246,17 @@ export interface BoardFull {
   unreadable: Id[];
   /** Requests made on another machine: their text is not here, and their pictures come to that machine. */
   elsewhere: Id[];
+  /** Sorted by file. Also outlined parts that an open request of this machine sends along. In no file: the server looks each time. */
+  missing: Missing[];
+}
+
+/** A file in `images/` that the board names and that is not there. It may still be on its way, e.g. with a pull in Git. */
+export interface Missing {
+  file: string;
+  /** The small one, in `thumbs/`, is there. */
+  hasSmall: boolean;
+  /** What the image tool had drawn, as it is called in `asset-board/trash/` of this machine: the picture can be cut out of it once more. Null when it is not there. */
+  original: string | null;
 }
 
 /** GET /api/project */
@@ -217,6 +266,12 @@ export interface Project {
   name: string;
   boards: BoardSummary[];
   styles: StyleSet[];
+  /** Of those styles that have one. */
+  libraries: Library[];
+  /** Styles whose library is there and cannot be read for now, e.g. because of a conflict in Git: whether a board has a base stands in there. */
+  unread: Id[];
+  /** By style: pictures that it, its library or a request that is still open names and whose file is not there. */
+  lost: Record<Id, string[]>;
   /** false: another window writes this project, everything here is read only. */
   writer: boolean;
   /** Key that only reads: used in the address of pictures and events. */
@@ -357,14 +412,46 @@ export interface Local {
  * connector to the Claude app, which asks the person whether they want it. open: brings the Claude app up once more, with the sentence for what is being asked.
  */
 export type LocalStep = 'get' | 'signIn' | 'join' | 'open';
-/** words: better words in place of those that were typed, about these pictures or about something new. `area`: see Ask. notes: what each of these items looks like. */
-export type Wish = { kind: 'words'; words: string; pictures: Id[]; together: boolean; area?: string | null } | { kind: 'notes'; items: Id[] };
+/**
+ * words: better words in place of those that were typed, about these pictures or about something new. `area`: see Ask. `isNew`: the pictures are examples for something new.
+ * notes: what each of these items looks like.
+ */
+export type Wish = { kind: 'words'; words: string; pictures: Id[]; together: boolean; area?: string | null; isNew?: true } | { kind: 'notes'; items: Id[] };
 /** What came of it. `lent`: how many skills and notes went along. */
 export type Written = { lent: number } & ({ kind: 'words'; text: string } | { kind: 'notes'; notes: { id: Id; note: string }[] });
 /** unknown: OpenAI does not say how much is left of the plan. Once it does, and nothing is left, whoever agreed to this is asked anew. */
 export type Pays = 'plan' | 'unknown' | 'credits' | 'api';
 /** What a person agrees to: whose account draws, and what a picture costs there. */
 export interface Terms { who: string; pays: Pays }
+
+/** The rules an AI proposes for a style after it has seen its library: in English for the image tool, and the same in a sentence or two for the person. */
+export interface Proposal { rules: string; meaning: string }
+/** What an AI saw on one sheet of a library. `proposal`: null when it was not asked for, or wrote nothing that can be used. */
+export interface Look { words: { file: string; words: string }[]; proposal: Proposal | null }
+
+/** A newer version of this app, as far as the program around the server knows. Only the packed app has it, see ServerOptions.updates. */
+export interface Update {
+  /** The number of the program that runs. */
+  version: string;
+  system: 'mac' | 'windows';
+  /** none: nothing newer is known. there: it can be fetched. getting: it is on its way, `done` percent of it. ready: it lies here, checked. installing: the app is about to close. */
+  state: 'none' | 'looking' | 'there' | 'getting' | 'ready' | 'installing';
+  /** The newer one. `news`: what each version above this one has brought, the newest first. */
+  next: { version: string; size: number; news: { version: string; lines: string[] }[] } | null;
+  done: number | null;
+  /** Why the last step came to nothing, as a sentence. */
+  trouble: string | null;
+  /** That is about an install which was begun and did not come to its end: this is still the old version. */
+  isUndone?: true;
+  /** This copy cannot be replaced by itself, and `trouble` says why. */
+  isByHand: boolean;
+  /** The new one will lie in the Applications folder and not where this one is. */
+  isMoving: boolean;
+  /** This is the first start of this version after an update from in here. */
+  isFresh: boolean;
+}
+/** look: asks whether there is one. get: fetches it. install: closes the app and opens the new one. page: opens the page with the files in the browser. */
+export type UpdateStep = 'look' | 'get' | 'install' | 'page';
 
 export interface InboxFile {
   file: string;
@@ -376,15 +463,16 @@ export interface InboxFile {
 
 /** Lines of GET /api/events (server-sent events, one JSON object per message). */
 export type ServerEvent =
-  /** `program`: the build whose pages the server hands out. A page that hears of another one is out of date. `painter`: where Project.paints is true. */
-  | { type: 'hello'; writer: boolean; program?: string; painter?: Painter }
+  /** `program`: the build whose pages the server hands out. A page that hears of another one is out of date. `painter`: where Project.paints is true. `update`: only in the packed app. */
+  | { type: 'hello'; writer: boolean; program?: string; painter?: Painter; update?: Update }
   /** A finished picture or a status text arrived in a board's inbox. */
   | { type: 'inbox'; slug: string; file: InboxFile }
   /** Files changed outside the page (Git, another window), or the style the board uses: load the board and the project again. An empty slug: only the project. */
   | { type: 'changed'; slug: string }
   | { type: 'writer'; writer: boolean }
   /** Something about ChatGPT, or about what it draws, is another now. */
-  | { type: 'painter'; painter: Painter };
+  | { type: 'painter'; painter: Painter }
+  | { type: 'update'; update: Update };
 
 /**
  * The page's only way to the server. Every call throws ApiError when the server says no.
@@ -410,6 +498,8 @@ export type ServerEvent =
  * PUT    /api/boards/:slug/png/:file         PNG bytes                 -> {file: string, path: string}, under another name when that one is taken
  * PUT    /api/styles/:id                     StyleSet
  * PUT    /api/styles/:id/refs/:file          PNG bytes
+ * PUT    /api/styles/:id/library             Library
+ * POST   /api/styles/:id/look                {by, files, sheet, wantsRules, terms}  -> Look  (`sheet`: a PNG in base64; only where Project.writes is true)
  * POST   /api/open                           {path}                    (opens a folder, only where Project.opens is true)
  * GET    /api/painter                                                  -> Painter, asked anew  (this and the next three only where Project.paints is true)
  * POST   /api/painter/signin                                           -> Painter  (opens the page to sign in, in the person's browser)
@@ -428,6 +518,7 @@ export type ServerEvent =
  * PUT    /api/lore/on                        {ids}
  * POST   /api/lore?name=                     bytes of a text or a zip  -> {id}
  * DELETE /api/lore/:id                                                 (only what the person brought)
+ * POST   /api/update                         {step}                    (only in the packed app; answers at once, the event `update` tells what comes of it)
  * GET    /img/<path under asset-board/>?k=<read key>                   -> picture, for <img>
  *
  * Every /api call carries `Authorization: Bearer <token>` and `X-Page: <page id>`; a write is announced as `changed`
@@ -464,6 +555,9 @@ export interface Api {
   savePng(slug: string, file: string, png: Blob): Promise<{ file: string; path: string }>;
   saveStyle(style: StyleSet): Promise<void>;
   putRef(styleId: Id, file: string, png: Blob): Promise<void>;
+  saveLibrary(library: Library): Promise<void>;
+  /** `sheet`: these pictures on one, each with its number from 1 on, in this order. Fails like `write`. */
+  lookAtLibrary(styleId: Id, by: Writer['id'], files: string[], sheet: Blob, wantsRules: boolean, terms: Terms | null, signal: AbortSignal): Promise<Look>;
   /** The path is relative to the project folder, like in the message `reveal`. */
   openFolder(path: string): Promise<void>;
   painter(): Promise<Painter>;
@@ -494,9 +588,12 @@ export interface Api {
   /** `name`: of the file. It is lent from then on. */
   bringLore(name: string, data: Blob): Promise<void>;
   dropLore(id: Id): Promise<void>;
+  stepUpdate(step: UpdateStep): Promise<void>;
   /** Address for an <img>. */
   pictureUrl(slug: string, folder: 'images' | 'thumbs', file: string): string;
   refUrl(styleId: Id, file: string): string;
+  /** Of a picture in `asset-board/trash/`. */
+  trashUrl(file: string): string;
   events(listen: (event: ServerEvent) => void): () => void;
 }
 
@@ -542,6 +639,10 @@ export interface Pictures {
   exportPicture(png: Blob, options: { size: number | null; square: boolean; margin: number }): Promise<Blob>;
   /** One PNG with every item in the right relative size and its name below. */
   overview(entries: OverviewEntry[], title: string): Promise<Blob>;
+  /** A picture for a library: like normalise, with letters that stand for just these pixels. Null when it is too small to show anything. */
+  sample(picture: Blob, longest: number): Promise<{ png: Blob; mark: string } | null>;
+  /** Pictures on one sheet, each with its number from 1 on. */
+  contact(pictures: Blob[]): Promise<Blob>;
 }
 
 // ---------------------------------------------------------------- host
@@ -631,11 +732,13 @@ export interface Notice {
   staysPut?: Arrangement;
   /** The notice has a button that opens this folder, where the page can do that. */
   folder?: string;
+  /** The files of these pictures are missing. The notice has a button that restores those that can be, and goes when none of them is missing any more. */
+  restores?: Id[];
   /** It names a file of the person's own that is no part of the project: whoever makes this app does not hear of it. */
   isPrivate?: true;
 }
 
-export type NoticeMore = Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'putsBack' | 'staysPut' | 'folder' | 'isPrivate'>;
+export type NoticeMore = Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'putsBack' | 'staysPut' | 'folder' | 'restores' | 'isPrivate'>;
 
 export interface AppState {
   /** False until the project is loaded. */
@@ -661,6 +764,8 @@ export interface AppState {
   locals: Partial<Record<Keyed, Local>>;
   /** Requests that ChatGPT was asked for and does not draw any more, e.g. because Asset Board was closed meanwhile. */
   left: Id[];
+  /** Null where this app does not bring itself up to date, and until the server has told. */
+  update: Update | null;
   /** What the module is doing in the background, e.g. taking in pictures. */
   working: string | null;
   notices: Notice[];
@@ -678,8 +783,8 @@ export interface ExportLine {
   /** Longest side the picture will really have: less than `size` when it was drawn smaller. In a square: the side it fills together with its margin. */
   longest: number;
 }
-/** What stands in the way of an export. `itemId`: the item to go to, null when it is not about one. */
-export interface ExportProblem { text: string; itemId: Id | null }
+/** What stands in the way of an export. `itemId`: the item to go to, null when it is not about one. `pictureId`: the picture to go to, in place of the form of its item. */
+export interface ExportProblem { text: string; itemId: Id | null; pictureId?: Id }
 export interface ExportPlan {
   lines: ExportLine[];
   /** Nothing is written while there is one. */
@@ -706,6 +811,8 @@ export interface AskMore {
   values?: Record<string, string[]>;
   /** So many versions, in place of the number the board has. */
   versions?: number;
+  /** What the person said about the pictures of the library: these go along, those do not. `isOff`: none of them. */
+  samples?: { pinned: string[]; out: string[]; isOff?: true };
 }
 /** What the person asks for in the box at the bottom. In its words a picture stands as `@[id]`, see core/words.ts. */
 export type Ask = AskMore & (
@@ -716,13 +823,18 @@ export type Ask = AskMore & (
    * the first. `area`: of the one picture only the outlined part, see Shot.area.
    */
   | { kind: 'again'; pictures: Id[]; wish: string; together: boolean; area?: string | null }
-  /** An item that is not on the board yet. `idea`: what the person typed before an AI made `text` of it. The item is called after that. */
-  | { kind: 'new'; text: string; idea?: string });
+  /**
+   * An item that is not on the board yet. `idea`: what the person typed before an AI made `text` of it. The item is called after that. `like`: pictures of the board
+   * that go along as examples: it shall look as if it belonged to them, and be none of them.
+   */
+  | { kind: 'new'; text: string; idea?: string; like?: Id[] });
 /** `line`: the sentence for the chat. */
 export interface Asked { line: string; request: Id }
 
-/** What a request would do, shown before it is made. */
-export interface RequestPlan { items: Id[]; shots: number; pictures: number; minutes: number; problem: string | null }
+/** A picture of the library that goes along. `why`: the words it was found by; null: the person pinned it; empty: it is only typical. */
+export interface Picked { file: string; why: string[] | null }
+/** What a request would do, shown before it is made. `samples`: each once, over all it draws. `base`: the file of the picture it draws from. Both are left out where there is nothing. */
+export interface RequestPlan { items: Id[]; shots: number; pictures: number; minutes: number; problem: string | null; samples?: Picked[]; base?: string }
 
 export interface Store {
   /** Loads the project; again after a failure. */
@@ -767,7 +879,10 @@ export interface Store {
    * long as that takes an undo is meant for this request, and no other board takes the place of this one. When it fails nothing is made.
    */
   makeRequest(ask: Ask, ready?: () => Promise<void>): Promise<Asked>;
-  /** Asks again for the pictures of these requests that failed or never came, in the words the items have now. What no item needs any more is given up. One line for all of them. */
+  /**
+   * Asks again for the pictures of these requests that failed or never came, in the words the items have now. What no item needs any more is given up. One line for all of
+   * them. Empty when the person gave up on all of it meanwhile.
+   */
   resumeRequests(ids: Id[], ready?: () => Promise<void>): Promise<string>;
   /** Give up on the pictures of a request that have not come. */
   stopRequest(id: Id): void;
@@ -826,6 +941,8 @@ export interface Store {
   savePngs(ids: Id[]): Promise<{ folder: string; files: string[] }>;
   /** The same for a picture that is on no board, beside those of this board, which may be gone itself. */
   saveFile(slug: string, name: string, picture: Pixels): Promise<{ folder: string; files: string[] }>;
+  /** Cuts these pictures anew out of what the image tool had drawn, and whatever else is missing of the same sheets. The number of pictures that are back. */
+  restorePictures(ids: Id[]): Promise<number>;
   /** Something is being made that is not on the board yet. As long as that is so the browser asks before the page goes, and the host is told that there is something to save. */
   setUnsaved(isUnsaved: boolean): void;
 
@@ -834,6 +951,22 @@ export interface Store {
   editStyle(id: Id, patch: Partial<Pick<StyleSet, 'name' | 'rules'>>): void;
   addRefs(id: Id, files: File[]): Promise<void>;
   removeRef(id: Id, file: string): Promise<void>;
+
+  // library of a style
+  /** `name`: see Sample. What is there already is passed over. It can be stopped, and what came until then stays. */
+  addSamples(id: Id, files: { file: File; name: string }[], signal?: AbortSignal): Promise<void>;
+  removeSamples(id: Id, files: string[]): void;
+  describeSample(id: Id, file: string, words: string): void;
+  /** One that is in the library always goes along from now on, see StyleSet.refs. */
+  alwaysAlong(id: Id, file: string): void;
+  /** Everything new on the open board is drawn from this picture of its style's library. Null: from none. */
+  useBase(file: string | null): void;
+  /** The same with a picture that is not in the library yet. */
+  bringBase(file: File, name: string): Promise<void>;
+  /** Has an AI look at these pictures, at most one sheet of them. The words are kept at once. Resolves to the rules it proposes, when it was asked for them. */
+  lookAtLibrary(id: Id, by: Writer['id'], files: string[], wantsRules: boolean, terms: Terms | null, signal: AbortSignal): Promise<Proposal | null>;
+  /** Rules in place of those that are there, as a step that can be taken back. */
+  takeRules(id: Id, rules: string): void;
 
   // export
   planExport(): ExportPlan;
@@ -847,6 +980,8 @@ export interface Store {
   dismiss(id: number): void;
   /** Whether whoever makes this app is told what is decided in it and what goes wrong. */
   agree(isOn: boolean): Promise<void>;
+  /** Only where AppState.update is there. `update` tells what comes of it. */
+  stepUpdate(step: UpdateStep): Promise<void>;
   /** Send text to the chat when the host can, otherwise copy it. Resolves to what happened. */
   sendToChat(text: string): Promise<'sent' | 'copied'>;
   /** Opens a folder of the project. Only where `can.reveal` or `project.opens` is true. */

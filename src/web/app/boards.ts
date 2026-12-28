@@ -135,6 +135,13 @@ export function createBoards({ state, disk, saving, edits, intake, painting, api
     await takeIn();
   }
 
+  /** Once, also when the page is loaded anew. */
+  function welcome(version: string): void {
+    if (recall('updated') === version) return;
+    remember('updated', version);
+    state.notify('done', `Đã lên Asset Board ${version}.`);
+  }
+
   function hear(event: ServerEvent): void {
     const { project, open } = state.get();
     if (event.type === 'hello') {
@@ -143,6 +150,8 @@ export function createBoards({ state, disk, saving, edits, intake, painting, api
       program ??= event.program;
       if (event.program !== program) host.renew();
       if (event.painter) painting.hear(event.painter);
+      state.set({ update: event.update ?? null });
+      if (event.update?.isFresh) welcome(event.update.version);
     }
     if ((event.type === 'hello' || event.type === 'writer') && project) state.set({ project: { ...project, writer: event.writer } });
     switch (event.type) {
@@ -151,6 +160,7 @@ export function createBoards({ state, disk, saving, edits, intake, painting, api
       // Until now another window was writing.
       case 'writer': if (event.writer) saving.reread(true); break;
       case 'painter': painting.hear(event.painter); break;
+      case 'update': state.set({ update: event.update }); break;
       // Greeted again: for a while nothing was heard, and with it whatever was said meanwhile.
       case 'hello': if (greeted) saving.reread(true); else { greeted = true; void takeIn(); }
     }

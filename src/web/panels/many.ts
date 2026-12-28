@@ -14,7 +14,8 @@ export interface ManyTable {
   show(): void;
   ticked(): Id[];
   isEmpty(): boolean;
-  update(open: BoardFull, writer: boolean): void;
+  /** `writes`: AIs may write here, and what they write of an item goes into this table. */
+  update(open: BoardFull, now: { writer: boolean; writes: boolean }): void;
 }
 
 /** Which items are listed: those without a picture, those that still need one settled on, or all. */
@@ -47,7 +48,7 @@ export function manyTable({ store, menus }: Desk, changed: () => void): ManyTabl
   let lists: Record<Listing, Item[]> = { none: [], open: [], all: [] };
   /** What is drawn now; null when a tick or the list changed since. */
   let drawn: BoardFull | null = null;
-  let writes = false;
+  let mayTick = false;
 
   const ticks = (on: boolean) => { usual = on; byHand.clear(); };
   const again = () => { drawn = null; changed(); };
@@ -62,7 +63,8 @@ export function manyTable({ store, menus }: Desk, changed: () => void): ManyTabl
   const all = h('input', { type: 'checkbox', title: 'Chọn hết', 'aria-label': 'Chọn hết', onchange: () => { ticks(all.checked); again(); } });
   const head = (text: string) => h('th', { scope: 'col' }, text);
   const body = h('tbody');
-  const heads = h('thead', null, h('tr', null, h('th', { scope: 'col' }, all), ['Mã', '<tên>', '<mô tả>', 'Cỡ'].map(head)));
+  const note = head('');
+  const heads = h('thead', null, h('tr', null, h('th', { scope: 'col' }, all), head('Mã'), head('<tên>'), note, head('Cỡ')));
   const table = h('table', { 'aria-label': 'Món sẽ có ảnh' }, heads, body);
   const empty = h('p', { class: 'muted many-empty' });
   const list = h('div', { class: 'many-list' }, table, empty);
@@ -74,13 +76,17 @@ export function manyTable({ store, menus }: Desk, changed: () => void): ManyTabl
     // The whole line is as good as its small box.
     const press = ({ target }: Event) => { if (target !== box) box.click(); };
     const el = h('tr', { dataset: { id }, onclick: press }, h('td', null, box), Object.values(cells), size);
+    let isDrawn = false;
     return {
       el,
       update(item) {
         box.checked = isOn(id);
-        box.disabled = !writes;
+        box.disabled = !mayTick;
         box.setAttribute('aria-label', `Tạo ảnh cho ${called(drawn!, item)}`);
         el.classList.toggle('off', !box.checked);
+        // Somebody wrote it just now, most of the time an AI: it is shown where the words went.
+        if (isDrawn && item.note && cells.note.textContent !== item.note) cells.note.animate([{ background: 'var(--token)' }, {}], 2500);
+        isDrawn = true;
         for (const name of ['code', 'name', 'note'] as const) { setText(cells[name], item[name]); cells[name].title = item[name]; }
         setText(size, String(item.size ?? 'gốc'));
       },
@@ -103,10 +109,12 @@ export function manyTable({ store, menus }: Desk, changed: () => void): ManyTabl
       const isBelow = first && first.offsetTop + first.offsetHeight > list.clientHeight;
       list.scrollTop = isBelow ? first.offsetTop - heads.offsetHeight : 0;
     },
-    update(open, writer) {
-      if (drawn && writer === writes && open.items === drawn.items && open.requests === drawn.requests) return;
+    update(open, { writer, writes }) {
+      setText(note, writes ? '<mô tả>, AI viết vào cột này' : '<mô tả>');
+      note.title = writes ? 'Nhờ AI tả thì chữ nằm ở cột này, câu ở trên giữ nguyên' : '';
+      if (drawn && writer === mayTick && open.items === drawn.items && open.requests === drawn.requests) return;
       drawn = open;
-      writes = writer;
+      mayTick = writer;
       lists = listings(open);
       const items = lists[kind];
       const on = ticked().length;

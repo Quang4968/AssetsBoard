@@ -1,5 +1,6 @@
 /** The menus of the canvas: of pictures, of the ground beside them, and the ways to put pictures in order. */
 import { isDone } from '../../core/board.ts';
+import { lacking } from '../../core/missing.ts';
 import { coming, pictureOf } from '../../core/request.ts';
 import { askable, tally } from '../../core/tally.ts';
 import type { Arrangement, Backdrop, Id, VariantState } from '../../shared/types.ts';
@@ -30,19 +31,27 @@ export function pictureMenu(desk: Desk, at: Point, ids: Id[]): void {
   const family = n ? [] : act.family(pictures[0]!).filter((id) => visible.has(id));
   const tidy: MenuLine[] = [{ text: 'Xếp gọn', icon: 'grid', key: 'A', off, act: () => desk.canvas.arrange('tidy') }, '-'];
   const kin: MenuLine = { text: `Chọn cả nhóm nối nhau (${family.length})`, icon: 'flow', act: () => store.setView({ chosen: family }) };
+  const lost = lacking(open, pictures);
+  const back = lost.filter(({ missing }) => missing.original).length;
+  const restore: MenuLine = {
+    text: `Khôi phục ảnh${back > 1 ? ` (${back})` : ''}`, icon: 'restore', off: off || !back, ...(!back && { note: 'không khôi phục được' }), act: () => void act.restore(pictures),
+  };
   menus.open(at, [
     ...(ids.length > 1 ? tidy : []),
+    ...(lost.length ? [restore, '-' as const] : []),
     { text: `${are('picked') ? 'Bỏ chốt' : 'Chốt'}${n}`, icon: 'check', key: 'K', off, act: () => act.settle(pictures) },
     { text: `${are('rejected') ? 'Lấy lại' : 'Bỏ ảnh'}${n}`, icon: 'reject', key: 'X', off, act: () => act.turnDown(pictures) },
     '-',
     { text: `Vẽ lại từ ảnh này${n}`, icon: 'refresh', key: 'R', off, act: () => act.again(pictures) },
     { text: `Tạo thêm bản mới${n}`, icon: 'plus', key: 'N', off, act: () => act.more(pictures) },
+    { text: `Vẽ món mới theo ảnh này${n}`, icon: 'spark', key: 'M', off, act: () => act.newLike(pictures) },
     { text: 'Lấy lại câu mô tả', icon: 'copy', key: 'L', off: Boolean(n), act: () => act.words(pictures[0]!) },
     { text: pictures.length === 2 ? 'So hai ảnh này' : 'So với ảnh gốc', icon: 'compare', key: 'V', off: !isComparable, act: () => act.compare(pictures) },
     '-',
     { text: 'Sửa ảnh', icon: 'brush', key: 'E', off: off || Boolean(n), act: () => act.edit(pictures[0]!) },
     { text: 'Cắt khung', icon: 'crop', key: 'C', off: off || Boolean(n), act: () => act.crop(pictures[0]!) },
     { text: `Dùng làm ảnh mẫu${n}`, icon: 'pencil', off, act: () => void act.asModel(pictures) },
+    { text: 'Dùng làm khuôn chung', icon: 'image', off: off || Boolean(n), act: () => void act.asBase(pictures[0]!) },
     { text: `Chuyển sang món khác${n}`, icon: 'move', off, act: () => act.give(pictures) },
     ...(family.length > 1 ? [kin] : []),
     { text: 'Sửa món', icon: 'table', off: there.some((one) => one.item !== item), act: () => store.setView({ left: 'items', item: item.id }) },

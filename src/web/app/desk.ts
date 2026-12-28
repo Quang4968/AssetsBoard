@@ -55,9 +55,9 @@ export interface PromptView {
   isInUse(): boolean;
   /**
    * Opens it with the keyboard in the text. `text` takes the place of what stands there; pictures it names stand in it as `@[id]`. `how` it is about the chosen
-   * pictures: one new picture out of all of them, or only a part of the only one, see Ask.area.
+   * pictures: one new picture out of all of them, only a part of the only one, see Ask.area, or something new that shall be like them. What is not said stays as it is.
    */
-  open(text?: string, how?: { together: boolean; area: string | null }): void;
+  open(text?: string, how?: { together?: boolean; area?: string | null; isNew?: boolean }): void;
   /** Opens it for the one chosen picture, of which only the outlined part shall be drawn anew. `file`: see Ask.area. */
   openFor(area: { picture: Id; file: string }): void;
   fold(): void;
@@ -73,12 +73,18 @@ export interface Actions {
   turnDown(pictures: Id[]): void;
   /** Chooses these pictures and opens the box, to say what shall be different. */
   again(pictures: Id[]): void;
+  /** Chooses these pictures and opens the box for a new item that shall be like them. */
+  newLike(pictures: Id[]): void;
   /** Opens the table with the items of these pictures, for more versions. */
   more(pictures: Id[]): void;
   /** Puts the words this picture was asked for with into the box. */
   words(picture: Id): void;
   /** Makes these pictures reference pictures of the board's style. */
   asModel(pictures: Id[]): Promise<void>;
+  /** Everything new on this board is drawn from this picture from now on. */
+  asBase(picture: Id): Promise<void>;
+  /** Brings back the files of these pictures that are missing, where that can be done, and says what came of it. */
+  restore(pictures: Id[]): Promise<void>;
   /** Opens the window where this picture is touched up by hand. `ready`: with the lasso in hand, to outline the part that shall be drawn anew. */
   edit(picture: Id, ready?: 'area'): void;
   /** Cuts a part out of this picture, right on the canvas. */

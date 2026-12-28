@@ -96,7 +96,7 @@ act('another picture and back, or Escape: the words that were sent are gone, als
     if (leave === 'Escape') await page.key('Escape'); else await choose(leave);
     if (isSlow) { await letGo(); await copied(1); await js('delete window.release'); }
     await choose('v1x0');
-    assert.deepEqual([await text(), await words(LINE)], ['', ['Muốn đổi gì ở ảnh này? Nhấn R']], `${leave} ${isSlow}`);
+    assert.deepEqual([await text(), await words(LINE)], ['', ['Muốn đổi gì ở ảnh này? Nhấn R. Món mới cùng kiểu: M']], `${leave} ${isSlow}`);
   }
 });
 

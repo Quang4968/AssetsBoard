@@ -228,3 +228,14 @@ test('the page hears whether it may tell, and what it tells goes the whole way',
   assert.equal(there.rows('Quyết định')[0]!['Món'], '~ …/a.png');
   if (count > 1) assert.match(`${there.rows('Lỗi')[1]!['Ở đâu']} ${there.rows('Lỗi')[1]!['Nguyên nhân']}`, /^Máy chủ, PUT boards\/do-choi Error: EACCES/);
 });
+
+test('a drive that takes away hundreds of pictures one by one does not fill the sheet', async (t) => {
+  const there = await drive(t);
+  const it = reports(t, there.address);
+  it.tell(Array.from({ length: 300 }, (_, n): Report => {
+    const name = String.fromCharCode(103 + (n % 20), 103 + (n % 17), 103 + (n % 13), 120, 121, 122);
+    return { kind: 'error', at: AT, what: 'Mất file ảnh', item: `Món ${n}`, count: 1, cause: `thiếu ${name}-xyz.png (ảnh nhỏ: còn, ảnh gốc: không)`, once: `b1 ${n}` };
+  }));
+  await until(() => there.rows('Lỗi').length > 0 && !it.waits().length, 'the rows');
+  assert.equal(there.rows('Lỗi').length, 20);
+});

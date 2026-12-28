@@ -315,6 +315,8 @@ act('while something is in the hand nothing moves under it', async () => {
   await stays('a picture is carried', async () => { at = await middle(picture('v7x0')); await mouse('Pressed', at); await mouse('Moved', by(at, 30, 20)); await mouse('Moved', by(at, 60, 40)); }, async () => {
     await mouse('Moved', by(at, 80, 50));
     await mouse('Released', by(at, 80, 50));
+    // What was asked for meanwhile would have begun to glide by then.
+    await rest();
     await isUnder('v7x0', by(at, 80, 50), 'it lies where the hand let go of it');
   });
   await stays('an area is spanned', async () => { at = await ground(); await mouse('Pressed', at); await mouse('Moved', by(at, 20, 20)); }, () => mouse('Released', by(at, 20, 20)));

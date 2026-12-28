@@ -17,6 +17,8 @@ export interface Picture {
   el: HTMLImageElement;
   /** The small file comes first in any case. */
   load(detail: Detail): void;
+  /** The file may be there now: it is tried at once, and not when the pause is over. */
+  retry(): void;
   /** Nobody can see it now: nothing is tried again, and a whole picture gives its memory back. */
   rest(): void;
 }
@@ -65,6 +67,7 @@ export function makePicture(url: (detail: Detail) => string, lacks: (what: Lack)
   return {
     el,
     load(detail) { if (detail !== wanted) { wanted = detail; void bring(); } },
+    retry() { clearTimeout(timer); pause = AGAIN; void bring(); },
     rest() {
       wanted = null;
       clearTimeout(timer);

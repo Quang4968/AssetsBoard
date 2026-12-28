@@ -56,11 +56,17 @@ function draw({ prompt, referenced_image_paths: refs = [] }, turn) {
 
 const wayFor = (prompt) => { const { draw: way = 'well' } = read(); return typeof way === 'string' ? way : way[Object.keys(way).find((word) => prompt.includes(word))] ?? 'well'; };
 
-/** What it writes: the words of the person with some of its own, or a note for each item. */
+/** What it writes: the words of the person with some of its own, a note for each item, or words for each picture on a sheet. */
 function written(text) {
   if (read().write === 'odd') return 'Sure! Here is what I would do.';
   const [, list] = /The items:\n(\[[^]*\])\s*$/.exec(text) ?? [];
   if (list) return JSON.stringify({ items: JSON.parse(list).map(({ id, name, note }) => ({ id, note: `${note || name.toLowerCase()}, tròn và bóng` })) });
+  const [, names] = /The names of the files:\n([^]*)$/.exec(text) ?? [];
+  if (names) {
+    const about = [...names.matchAll(/^(\d+)\. (".*")$/gm)].map(([, id, name]) => ({ id, note: `${JSON.parse(name).replace(/[/_\d]+/g, ' ').trim()}, tròn, vàng` }));
+    const rules = [{ id: 'rules', note: 'Soft rounded shapes, thin brown outline, warm light from the upper left.' }, { id: 'meaning', note: 'Hình tròn mềm, viền nâu mảnh, sáng từ trên trái.' }];
+    return JSON.stringify({ items: [...about, ...(text.includes('with the ids "rules"') ? rules : [])] });
+  }
   const [, words = ''] = /The words of the artist:\n([^]*)$/.exec(text) ?? [];
   return JSON.stringify({ text: `${words.trim()}, tròn và bóng` });
 }

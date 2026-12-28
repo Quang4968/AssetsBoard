@@ -2,9 +2,10 @@
  * Listens to what a person does on the page and what goes wrong there, and hands it to the server, which sends it on when the person has agreed, see
  * server/reports.ts. It stands around the store: no part of the store knows of it.
  */
-import { aboutPicture, aboutRequest, arrived, boardChanged, decided, editedItem, type About, type Told } from '../../core/decisions.ts';
+import { aboutPicture, aboutRequest, arrived, boardChanged, decided, editedItem, vanished, type About, type Told } from '../../core/decisions.ts';
+import { causeOf, lacking } from '../../core/missing.ts';
 import { pictureOf } from '../../core/request.ts';
-import type { AppState, Id, Painter, Report, Store, Writer } from '../../shared/types.ts';
+import type { AppState, Id, Painter, Report, Store, UpdateStep, Writer } from '../../shared/types.ts';
 import { WHO } from '../panels/promptwords.ts';
 import { NeverMind } from './api.ts';
 
@@ -18,6 +19,8 @@ const PAINTER: Partial<Record<Painter['state'], string>> = {
   missing: 'chưa có app ChatGPT', old: 'app ChatGPT không dùng được', out: 'chưa đăng nhập', signing: 'đang đăng nhập', offline: 'không có mạng', free: 'gói miễn phí',
   spent: 'hết lượt', capped: 'công ty hết hạn mức', ready: 'nối được',
 };
+/** What a step towards a new version of the app is called. The first and the last are only told when they fail. */
+const UPDATES: Record<UpdateStep, string> = { look: 'Kiểm tra bản mới', get: 'Tải bản mới', install: 'Cài bản mới', page: 'Mở trang tải về' };
 
 /** What is decided on the page alone, where no call of the store could tell of it. */
 const alone = new Set<(what: string) => void>();
@@ -139,19 +142,36 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
     return open()?.items.flatMap(({ variants }) => variants.filter(({ id, requestId, parent }) => requestId === null && parent === null && !known.has(id))).length ?? 0;
   };
   const refs = (id: Id, state?: AppState): number => styleIn(id, state)?.refs.length ?? 0;
+  const samples = (id: Id, { project }: AppState = store.get()): number => project?.libraries.find((one) => one.id === id)?.pictures.length ?? 0;
+  /** So many pictures more, or fewer, are in the library of this style than before. */
+  const library = (what: string, id: Id, count: number): Told[] => (count > 0 ? [did(what, { style: styleIn(id)?.name, count })] : []);
+  const ADDED = 'Thêm vào kho ảnh mẫu';
+  /** Which file it is nobody is told. */
+  const based = (before: AppState): Told[] => {
+    const now = store.get();
+    const [is, was] = [now, before].map(({ project, open: board }) => project?.libraries.find((one) => one.id === board?.board.styleId)?.base[board?.board.id ?? '']);
+    return is === was ? [] : [did(is ? 'Chọn khuôn chung' : 'Tắt khuôn chung', { style: styleIn(now.open?.board.styleId ?? '')?.name })];
+  };
   /** Whoever writes, with the way they are asked where there are two. */
   const writerIn = ({ writers }: AppState, id: Writer['id']): string => {
     const way = id === 'chatgpt' ? null : writers?.find((one) => one.id === id)?.way;
     return `${WHO[id]}${way === 'here' ? ' trên máy' : way === 'key' ? ', khoá' : ''}`;
   };
 
+  /** What is known of the files a notice is about, the way an error carries what was behind it. */
+  const lackOf = (ids: Id[]): { cause: string } | undefined => {
+    const full = open();
+    const those = full ? lacking(full, ids).map(({ missing }) => missing) : [];
+    return those.length ? { cause: causeOf(those) } : undefined;
+  };
+
   store.subscribe((state) => {
     const before = seen;
     seen = state;
     // Another window that writes tells what it does itself.
-    if (state.project?.writer) say(arrived(before.open, state.open, about()));
-    for (const { id, kind, text, isPrivate } of state.notices) {
-      if (kind === 'error' && !isPrivate && !before.notices.some((one) => one.id === id) && !OF_PICTURES.test(text)) wrong('Thông báo', text);
+    if (state.project?.writer) say([...vanished(before.open, state.open, about()), ...arrived(before.open, state.open, about())]);
+    for (const { id, kind, text, isPrivate, restores } of state.notices) {
+      if (kind === 'error' && !isPrivate && !before.notices.some((one) => one.id === id) && !OF_PICTURES.test(text)) wrong('Thông báo', text, restores && lackOf(restores));
     }
     const now = state.painter && PAINTER[state.painter.state];
     if (now && now !== painter) { painter = now; say([did('Nối với ChatGPT', { board: undefined, once: `ChatGPT ${now} ${new Date().toISOString().slice(0, 16)}`, more: now })]); }
@@ -195,6 +215,7 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
 
     makeRequest: work('Nhờ vẽ', store.makeRequest, ({ request: id }) => request('Nhờ vẽ', [id])),
     resumeRequests: work('Nhờ vẽ lại ảnh chưa ra', store.resumeRequests, (_line, _before, ids) => request('Nhờ vẽ lại ảnh chưa ra', ids)),
+    restorePictures: work('Khôi phục ảnh', store.restorePictures, (count) => (count ? [did('Khôi phục ảnh', { count })] : [])),
     paint: work('Giao cho ChatGPT', store.paint), signIn: work('Đăng nhập ChatGPT', store.signIn, () => [did('Đăng nhập ChatGPT', { board: undefined })]),
     getApp: work('Tải app ChatGPT', store.getApp, () => [did('Tải app ChatGPT', { board: undefined })]),
 
@@ -207,14 +228,28 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
     }),
 
     createStyle: work('Tạo phong cách', store.createStyle, (_done, _before, name) => [did('Tạo phong cách', { style: name })]),
-    addRefs: work('Thêm ảnh mẫu', store.addRefs, (_done, before, id) => { const count = refs(id) - refs(id, before); return count > 0 ? [did('Thêm ảnh mẫu', { style: styleIn(id)?.name, count })] : []; }),
+    addRefs: work('Thêm ảnh mẫu', store.addRefs, (_done, before, id) => { const count = refs(id) - refs(id, before); return [...(count > 0 ? [did('Thêm ảnh mẫu', { style: styleIn(id)?.name, count })] : []), ...library(ADDED, id, samples(id) - samples(id, before))]; }),
     removeRef: work('Bỏ ảnh mẫu', store.removeRef, (_done, before, id) => (refs(id) < refs(id, before) ? [did('Bỏ ảnh mẫu', { style: styleIn(id)?.name, count: 1 })] : [])),
+    addSamples: work(ADDED, store.addSamples, (_done, before, id) => library(ADDED, id, samples(id) - samples(id, before))),
+    removeSamples(id, files) { const before = store.get(); rest(); store.removeSamples(id, files); say(library('Bỏ khỏi kho ảnh mẫu', id, samples(id, before) - samples(id))); },
+    useBase(file) { const before = store.get(); rest(); store.useBase(file); say(based(before)); },
+    bringBase: work('Chọn khuôn chung', store.bringBase, (_done, before) => based(before)),
+    lookAtLibrary: work('Nhờ AI xem kho ảnh mẫu', store.lookAtLibrary, (_done, before, id, by, files) =>
+      [did('Nhờ AI xem kho ảnh mẫu', { style: styleIn(id)?.name, count: files.length, more: writerIn(before, by) })], 'Dừng AI đang xem kho ảnh mẫu'),
+    takeRules(id, rules) {
+      const was = styleIn(id)?.rules;
+      rest();
+      store.takeRules(id, rules);
+      const style = styleIn(id);
+      if (style && style.rules !== was) say([did('Dùng quy tắc AI đề xuất', { style: style.name, words: style.rules })]);
+    },
 
     createBoard: work('Tạo board', store.createBoard, (_done, _before, name) => [did('Tạo board', { board: name })]),
     deleteBoard: work('Xoá board', store.deleteBoard, (_done, { project }, slug) => [did('Xoá board', { board: project?.boards.find((one) => one.slug === slug)?.name ?? slug })]),
     openBoard: work('Mở board', store.openBoard),
     runExport: work('Xuất ảnh', store.runExport, ({ written, same, kept }) => [did('Xuất ảnh', { count: written + same + kept.length, more: `mới ${written}, như cũ ${same}, giữ bản sửa tay ${kept.length}` })]),
     dropOldExports: work('Xoá file xuất cũ', store.dropOldExports, (_done, _before, files) => [did('Xoá file xuất cũ', { count: files.length })]),
+    stepUpdate: (step) => work(UPDATES[step], store.stepUpdate, (_done, { update }) => (step === 'get' || step === 'install' ? [did(UPDATES[step], { board: undefined, more: update?.next?.version })] : []))(step),
   };
 }
 

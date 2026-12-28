@@ -1,11 +1,11 @@
 /**
- * Joins two versions of a board or a style that began as one: `base` is what the files held when this page last read or
+ * Joins two versions of a board, a style or its library that began as one: `base` is what the files held when this page last read or
  * wrote them, `mine` what the page shows, `theirs` what the files hold now, after Git or another window changed them.
  * What comes out equal to `theirs` is the very object of `theirs`, so that whoever compares with === saves nothing twice.
  * The joins at the end do without a base: for a single file in which Git left the versions of two people.
  */
 import { MAX_REFS } from '../shared/types.ts';
-import type { Board, BoardFull, Id, Item, Layout, Request, Shot, ShotState, StyleSet, Variant, VariantState } from '../shared/types.ts';
+import type { Board, BoardFull, Id, Item, Layout, Library, Request, Sample, Shot, ShotState, StyleSet, Variant, VariantState } from '../shared/types.ts';
 import { formatOf } from './files.ts';
 import { joinPlaces } from './joinplaces.ts';
 import { byRank } from './rank.ts';
@@ -50,6 +50,36 @@ export function mergeStyle(base: StyleSet | null, mine: StyleSet, theirs: StyleS
     next.refs = [...new Set([...left, ...added])].slice(0, MAX_REFS);
   }
   return known(next, theirs);
+}
+
+const byFile = (pictures: Sample[] = []) => new Map(pictures.map((one) => [one.file, one]));
+const sample = ({ file }: Sample, name: string, words: string, isBase: boolean): Sample => ({ file, name, words, ...(isBase && { isBase }) });
+const inOrderOfBoard = (points: [Id, string][]): Library['base'] => Object.fromEntries(points.sort(([a], [b]) => (a < b ? -1 : 1)));
+/** What both say of one picture, where nobody knows who said it last. */
+const together = (a: Sample, b: Sample): Sample => known(sample(a, a.name || b.name, a.words || b.words, Boolean(a.isBase || b.isBase)), a, b);
+const inOrderOfFile = (pictures: Sample[]): Sample[] => pictures.sort((a, b) => (a.file < b.file ? -1 : 1));
+
+/** `base` null: this page made it. A picture that one side took off is gone, unless the other one has said something about it since, or draws from it. */
+export function mergeLibrary(base: Library | null, mine: Library, theirs: Library): Library {
+  const [was, my, their] = [base, mine, theirs].map((one) => byFile(one?.pictures)) as [Map<string, Sample>, Map<string, Sample>, Map<string, Sample>];
+  const changed = (side: Library, board: Id) => side.base[board] !== base?.base[board];
+  const isDrawnFrom = (side: Library, file: string) => Object.keys(side.base).some((board) => side.base[board] === file && changed(side, board));
+  const pictures = [...new Set([...their.keys(), ...my.keys()])].flatMap((file): Sample[] => {
+    const [b, m, t] = [was.get(file), my.get(file), their.get(file)];
+    if (!m || !t) return b && same(m ?? t, b) && !isDrawnFrom(m ? mine : theirs, file) ? [] : [(m ?? t)!];
+    // Both have brought it, and only one of them has had an AI look at it.
+    if (!b) return [together(m, t)];
+    const [name, words, isBase] = [m.name === b.name ? t.name : m.name, m.words === b.words ? t.words : m.words, m.isBase === b.isBase ? t.isBase : m.isBase];
+    return [known(sample(m, name, words, isBase === true), t, m)];
+  });
+  const boards = [...new Set([...Object.keys(theirs.base), ...Object.keys(mine.base)])];
+  const there = byFile(pictures);
+  const points = boards.flatMap((board): [Id, string][] => {
+    const file = (changed(mine, board) ? mine : theirs).base[board];
+    // Nothing is drawn any more from what was taken off just now.
+    return file && (there.has(file) || !(was.has(file) || my.has(file) || their.has(file))) ? [[board, file]] : [];
+  });
+  return known({ ...theirs, base: inOrderOfBoard(points), pictures: inOrderOfFile(pictures) }, theirs);
 }
 
 /** A picture, and the item that holds it. */
@@ -161,6 +191,11 @@ export function joinLayout(a: Layout, b: Layout): Layout {
 export function joinStyle(a: StyleSet, b: StyleSet): StyleSet {
   const refs = new Set([...agreed(a.refs, b.refs), ...[...a.refs, ...b.refs].sort()]);
   return { ...a, refs: [...refs].slice(0, MAX_REFS) };
+}
+
+/** Whoever takes a picture off while somebody else changes the same places has it back: it is quickly taken off once more. */
+export function joinLibrary(a: Library, b: Library): Library {
+  return { ...a, base: inOrderOfBoard(Object.entries({ ...b.base, ...a.base })), pictures: inOrderOfFile(either(a.pictures, b.pictures, ({ file }) => file, together)) };
 }
 
 /** How far something came. A side that did nothing with it is behind; a picture that came is there, whatever the other side thought of its shot. */

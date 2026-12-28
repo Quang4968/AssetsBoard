@@ -13,7 +13,7 @@
 
 /* The box at the bottom, see panels/prompt.ts. It stays below the bars at the top: in a low window the table gives way. --aside: so far
    from the middle of the page, see panels/room.ts. */
-.prompt { --wide: min(580px, calc(100% - 24px)); position: absolute; bottom: 16px; left: calc(50% - var(--wide) / 2 + var(--aside, 0px)); z-index: 22;
+.prompt { --wide: min(640px, calc(100% - 24px)); position: absolute; bottom: 16px; left: calc(50% - var(--wide) / 2 + var(--aside, 0px)); z-index: 22;
   display: flex; flex-direction: column; width: var(--wide); max-height: calc(100% - 80px); padding: 6px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-l);
   background: var(--card); box-shadow: var(--shadow); }
 .prompt[data-open] { --wide: min(768px, calc(100% - 24px)); padding: 14px; }
@@ -52,6 +52,14 @@
 .prompt-refs[hidden] + .cut { padding-left: 4px; }
 .prompt-from .few img { width: 40px; height: 40px; padding: 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--tile); }
 .prompt-from .few-more { color: var(--muted); }
+/* What a batch is about, and the way out of it */
+.prompt-lot { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.prompt-lot > .btn { flex: none; }
+/* A line more would cost the table one of its few. */
+.panels[data-room='small'] .prompt-with:has(.prompt-lot:not([hidden])) { flex-wrap: nowrap; }
+.panels[data-room='small'] .prompt-with:has(.prompt-lot:not([hidden])) .prompt-refs { display: none; }
+/* Beside a long name of a style, or the button of the library, not all of it finds room, and how many items it is must not be cut off. */
+.panels[data-room='small'] .prompt-shared { display: none; }
 /* The picture with its outlined part. --part: the file that shows it. Both are equally large, so the colour lies where the part is, with a white edge
    that is seen on every picture. */
 .prompt-area { display: flex; flex: none; align-items: center; gap: 2px; }
@@ -60,9 +68,21 @@
 .prompt-area img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .prompt-area i { position: absolute; inset: 3px; filter: drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff); }
 .prompt-area i::before { content: ''; position: absolute; inset: 0; background: #ff3b6bb0; mask: var(--part) center / contain no-repeat; }
-/* 3 to 8 lines */
-.prompt .marks { flex: 0 1 auto; min-height: 88px; max-height: 198px; border-radius: var(--r-m); font-size: 15px; }
+/* 3 to 8 lines. Where there is no room the table and the values give way first, then these, and last the note. */
+.prompt .marks { flex: 0 100 auto; min-height: 88px; max-height: 198px; border-radius: var(--r-m); font-size: 15px; }
 .prompt .marks > * { padding: 10px 11px; line-height: 22px; }
+/* One line about what stands in the text, see panels/promptnote.ts. Where nothing else can give way any more it is gone as a whole, and never half a line: what does
+   not fit below the first part of a column goes into the next one, which is out of sight. */
+.prompt-note { display: flex; flex: 0 1 auto; flex-flow: column wrap; min-height: 0; margin-top: 6px; overflow: hidden; }
+.prompt-note::before { content: ''; width: 100%; height: .1px; }
+/* What the others leave it to give may be a part of a px. */
+.prompt-note::after { content: ''; width: 100%; height: 2px; }
+.prompt-note > div { display: flex; align-items: center; gap: 4px 8px; width: 100%; }
+.prompt-note p { display: -webkit-box; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.prompt-note .icon { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
+.prompt-note p.muted .icon { display: none; }
+.prompt-note .btn { flex: none; }
+.panels[data-room='small'] .prompt-note p { -webkit-line-clamp: 3; }
 /* Having an AI write, see panels/promptwriter.ts */
 .prompt-writer { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 9px; }
 .prompt-ask { display: inline-flex; flex: none; gap: 1px; }
@@ -85,6 +105,11 @@
 .prompt-go[aria-busy='true'] { opacity: .7; cursor: default; }
 .panels[data-room='small'] .prompt-sum { flex-basis: 100%; justify-content: flex-start; order: -1; min-height: 0; text-align: left; }
 .panels[data-room='small'] .prompt-sum:empty { display: none; }
+/* All that is chosen here and the button that sends stand on one line: the longest words give way. */
+.panels[data-room='small'] .prompt-pick { grid-template-columns: minmax(0, 1fr); }
+.panels[data-room='small'] .prompt-pick:first-child { flex: 1 1 72px; min-width: 0; max-width: max-content; }
+.panels[data-room='small'] .prompt-pick .dd { min-width: 0; }
+.panels[data-room='small'] .prompt-pick .dd > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The pictures that `@` can name, see panels/mentions.ts: it says where the list lies, and draws only the lines that can be seen. */
 .mentions { position: absolute; z-index: 61; width: min(300px, calc(100% - 16px)); padding: 6px; overflow: hidden auto; overscroll-behavior: contain;
@@ -101,7 +126,7 @@
 .mention-version { flex: none; color: var(--muted); font: 11px var(--mono); }
 
 /* The values that stand for the marks a person made up, see panels/values.ts */
-.values { flex: 0 1000 auto; min-height: 88px; max-height: 210px; margin-top: 10px; overflow: auto; overscroll-behavior: contain;
+.values { flex: 0 100000 auto; min-height: 88px; max-height: 210px; margin-top: 10px; overflow: auto; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: var(--r-m); }
 .values-head { position: sticky; top: 0; z-index: 1; display: block; padding: 8px 11px; background: var(--well); font-weight: 600; }
 .values-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 9px 11px; }
@@ -117,7 +142,7 @@
 @media (hover: hover) { .values-one:not(:hover, :focus-within) > .icon-btn { opacity: 0; } }
 
 /* The table for a whole batch, see panels/many.ts */
-.many { display: flex; flex: 0 1000 auto; flex-direction: column; min-height: 102px; margin-top: 10px; overflow: hidden; border: 1px solid var(--line);
+.many { display: flex; flex: 0 100000 auto; flex-direction: column; min-height: 102px; margin-top: 10px; overflow: hidden; border: 1px solid var(--line);
   border-radius: var(--r-m); container-type: inline-size; }
 .many-head { display: flex; flex: none; align-items: center; gap: 10px; padding: 8px 11px; background: var(--well); }
 .many-head strong { font-weight: 600; }
@@ -144,6 +169,12 @@
 .panels[data-room='small'] .many :is(th, td):nth-child(1) { padding-right: 0; }
 .panels[data-room='small'] .many :is(th, td):nth-child(2) { width: 68px; }
 .panels[data-room='small'] .many :is(th, td):nth-child(5) { width: 50px; }
+/* A sentence that would draw the same thing for every item is mended before anything else is done. */
+.panels[data-room='small'] .prompt-note[data-kind='unnamed']:not([hidden]) {
+  ~ .values { min-height: 48px; }
+  ~ .values .values-head { display: none; }
+  ~ .many { min-height: 68px; }
+}
 
 /* A very low window, e.g. a pane above a terminal: everything that can be lower is, and the last row stays in sight. */
 @media (max-height: 480px) {
@@ -155,6 +186,17 @@
   .values-head { display: none; }
   .values-line { padding-block: 8px; }
   .many { min-height: 74px; margin-top: 6px; }
+  .panels[data-room] .prompt-note[data-kind='unnamed']:not([hidden]) ~ .many { min-height: 44px; }
+  .prompt-note { margin-top: 4px; }
+  /* With every row there is, so much is left for it and no more. */
+  .prompt-note[data-kind='unnamed'] { margin-top: 2px; }
+  .prompt-note[data-kind='unnamed'] .btn { min-height: 17px; padding-block: 0; line-height: 17px; }
+  .panels[data-room] .prompt-note p { -webkit-line-clamp: 1; }
+  .prompt-note[data-kind='sample'] { display: none; }
   .prompt-writer { margin-top: 5px; }
+  /* The whole of it stands in its title. What the person has to do in another app is never cut. */
+  .prompt-writer > .muted { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .prompt-foot { margin-top: 7px; }
+  /* Each of them says by itself what it is. */
+  .prompt-pick > span { display: none; }
 }

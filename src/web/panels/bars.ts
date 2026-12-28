@@ -1,4 +1,4 @@
-/** The two bars at the top: the list and the name of the board on the left; steps back, view, open requests, export and help on the right. */
+/** The two bars at the top: the list and the name of the board on the left; steps back, view, open requests, export, a new version of the app and help on the right. */
 import { isShown, picks } from '../../core/board.ts';
 import { coming } from '../../core/request.ts';
 import { tally } from '../../core/tally.ts';
@@ -9,6 +9,7 @@ import { command, REDO } from '../app/shortcuts.ts';
 import { arrangeMenu } from '../canvas/menus.ts';
 import { openHelp } from './help.ts';
 import type { Panel } from './kit.ts';
+import { updateButton } from './update.ts';
 
 /** What a button does and its key as well. The list opens as a list, not with the form that stood in its place. */
 export const toggleList = (store: Store): void => store.setView(store.get().view.left === 'items' ? { left: null } : { left: 'items', item: null });
@@ -52,7 +53,7 @@ function toolsBar(desk: Desk): Panel {
   const fit = tool('fit', 'Xem hết', 'F', () => desk.canvas.fit());
   const percent = h('button', { type: 'button', class: 'icon-btn percent', title: `Cỡ 100% (${command('0')})`, onclick: () => desk.canvas.zoomTo(1) });
   const arrange = iconButton('flow', 'Tự xếp', () => arrangeMenu(desk, arrange), { title: 'Tự xếp (A)', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-  const [waiting, files] = [waitingButton(store), exportButton(store)];
+  const [waiting, files, newer] = [waitingButton(store), exportButton(store), updateButton(desk)];
   const help = iconButton('help', 'Phím tắt', () => openHelp(desk), { title: 'Phím tắt (?)', class: 'icon-btn help-button' });
   const sep = () => h('span', { class: 'sep' });
 
@@ -69,7 +70,7 @@ function toolsBar(desk: Desk): Panel {
     open.items.some(({ variants }) => variants.some((variant) => isShown(variant, rejected))) || coming(open).length > 0);
   return {
     el: h('div', { class: 'bar', role: 'group', 'aria-label': 'Công cụ' },
-      h('div', { class: 'steps' }, undo, redo, sep()), fit, percent, arrange, waiting.el, sep(), files.el, help),
+      h('div', { class: 'steps' }, undo, redo, sep()), fit, percent, arrange, waiting.el, sep(), files.el, newer.el, help),
     update(state: AppState) {
       const { project, open, view, canUndo, canRedo } = state;
       const isBare = !hasPictures(open!, view.rejected);
@@ -80,6 +81,7 @@ function toolsBar(desk: Desk): Panel {
       arrange.disabled = isBare || !writer;
       waiting.update(state);
       files.update(state);
+      newer.update(state);
     },
   };
 }

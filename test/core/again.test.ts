@@ -28,7 +28,7 @@ test('asked for again, failed and waiting pictures get the words the items have 
   assert.match(next.shots[2]!.prompt, /^Món 3\. .*: Flat\./, 'one that never came, too');
   const words = ({ shots }: Request) => [0, 3, 4, 6].map((i) => shots[i]!.prompt);
   assert.deepEqual(words(next), words(old), 'done, given up, an item that says nothing, one that left the board');
-  const rest = ({ shots }: Request) => shots.map(({ prompt, state, reason, ...others }) => others);
+  const rest = ({ shots }: Request) => shots.map(({ prompt, state, reason, tries, ...others }) => others);
   assert.deepEqual(rest(next), rest(old), 'a late picture still fits');
   assert.equal(old.shots[1]!.state, 'failed', 'the old one is untouched');
 });

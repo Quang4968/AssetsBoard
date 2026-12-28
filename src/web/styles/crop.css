@@ -31,7 +31,7 @@
 .crop[aria-busy='true'] button { cursor: progress; }
 
 /* The bar stands where the folded box does and looks like it, see prompt.css. */
-.crop-bar { --wide: min(580px, calc(100% - 24px)); position: absolute; bottom: 16px; left: calc(50% - var(--wide) / 2 + var(--aside, 0px)); z-index: 22;
+.crop-bar { --wide: min(640px, calc(100% - 24px)); position: absolute; bottom: 16px; left: calc(50% - var(--wide) / 2 + var(--aside, 0px)); z-index: 22;
   display: flex; align-items: center; gap: 6px; width: var(--wide); min-height: 50px; padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--r-l);
   background: var(--card); box-shadow: var(--shadow); }
 .crop-bar:not([hidden]) ~ .prompt { display: none; }

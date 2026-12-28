@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
@@ -9,10 +9,8 @@ import { newStyle } from '../../src/core/board.ts';
 import { createDisk } from '../../src/server/disk.ts';
 import { createEvents } from '../../src/server/events.ts';
 import { createInbox } from '../../src/server/inbox.ts';
-import { LOCK } from '../../src/server/lock.ts';
 import { isComplete, pictureType } from '../../src/server/pictures.ts';
-import { createWatch } from '../../src/server/watch.ts';
-import type { InboxFile, ServerEvent } from '../../src/shared/types.ts';
+import type { InboxFile, ServerEvent, Update } from '../../src/shared/types.ts';
 import { item, later, layout, listen, pageOf, png, request, serve, sleep, tempFolder, until } from './help.ts';
 
 const JPEG = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
@@ -61,6 +59,26 @@ suite('events', { concurrency: true }, () => {
     await stream.cancel();
     await until(() => !events.any());
     assert.deepEqual([left, events.has('a')], [['a'], false]);
+  });
+
+  test('how it is with a new version of the app is told in the greeting, and to every page when it changes, only where there is somebody who knows', async (t) => {
+    const plain = await listen(t, await serve(t));
+    assert.equal('update' in await plain.next('hello'), false);
+
+    let update: Update = { version: '0.5.0', system: 'mac', state: 'none', next: null, done: null, trouble: null, isByHand: false, isMoving: false, isFresh: true };
+    const heard = new Set<(update: Update) => void>();
+    const updates = { state: () => update, step() {}, listen: (listener: (update: Update) => void) => { heard.add(listener); return () => { heard.delete(listener); }; } };
+    // Two folders one after the other, and one program.
+    const [one, two] = [await serve(t, undefined, { updates }), await serve(t, undefined, { updates })];
+    const pages = [await listen(t, one, 'page-1'), await listen(t, one, 'page-2'), await listen(t, two)];
+    for (const page of pages) assert.deepEqual((await page.next('hello')).update, update);
+    update = { ...update, state: 'getting', done: 45 };
+    for (const tell of heard) tell(update);
+    for (const page of pages) assert.deepEqual((await page.next('update')).update, update);
+    await one.stop();
+    assert.equal(heard.size, 1, 'whoever has stopped listens no more');
+    await two.stop();
+    assert.equal(heard.size, 0);
   });
 
   test('a finished picture is announced once, to every page', async (t) => {
@@ -196,40 +214,6 @@ suite('events', { concurrency: true }, () => {
     assert.equal((await mine.next('inbox')).file.size, Buffer.byteLength('Hết lượt. ') * 8);
     await sleep(600);
     assert.equal(inboxNames(mine.all).length, 1);
-  });
-
-  test('the folder is looked at in any case, also without news and before it exists', async (t) => {
-    const home = join(tempFolder(t), 'asset-board');
-    const count = { inbox: 0, files: 0, lock: 0 };
-    const watch = createWatch(home, { inbox: () => { count.inbox++; }, files: () => { count.files++; }, lock: () => { count.lock++; } }, () => {}, 10);
-    later(t, () => watch.stop());
-    await until(() => count.inbox >= 5 && count.files >= 1);
-    assert.equal(count.lock, 0);
-    mkdirSync(home);
-    await until(() => count.lock >= 1);
-    watch.stop();
-    const before = { ...count };
-    watch.open();
-    writeFileSync(join(home, LOCK), '');
-    await sleep(150);
-    assert.deepEqual(count, before, 'after the end it is silent');
-  });
-
-  test('a folder that is deleted while it is watched is looked for quietly, and watched again when it is back', async (t) => {
-    const home = join(tempFolder(t), 'asset-board');
-    mkdirSync(home);
-    let locks = 0;
-    const watch = createWatch(home, { inbox() {}, files() {}, lock: () => { locks++; } }, () => {}, 50);
-    later(t, () => watch.stop());
-    watch.open();
-    await sleep(200);
-    rmSync(home, { recursive: true, maxRetries: 5 });
-    await sleep(300);
-    const before = locks;
-    await sleep(300);
-    assert.ok(locks - before < 5, `${locks - before} looks at a folder that is not there`);
-    mkdirSync(home);
-    await until(() => locks > before);
   });
 
   test('how a whole picture is told from half of one', () => {

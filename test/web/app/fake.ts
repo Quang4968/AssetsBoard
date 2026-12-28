@@ -44,6 +44,18 @@ export const pictures: Pictures = {
     return next.includes('other') ? null : { png: new Blob([`${old} + ${next} in ${part}`]), thumb: new Blob(['small']), width: old.length, height: 1 };
   },
   exportPicture: async (png, { size, square, margin }) => new Blob([`${await png.text()} ${size} ${square} ${margin}`]),
+  /** The text itself stands for its pixels: the same text gets the same letters. One sign alone is too small. */
+  sample: async (picture, longest) => {
+    const text = await picture.text();
+    if (text === 'broken') throw new Error('Đây không phải file ảnh.');
+    const mark = [...text].reduce((sum, sign) => (sum * 31 + sign.charCodeAt(0)) % 0xffffffff, 7).toString(16).padStart(20, '0');
+    return text.length < 2 ? null : { png: new Blob([`${text} ${longest}`]), mark };
+  },
+  contact: async (pictures) => {
+    const all = await Promise.all(pictures.map((one) => one.text()));
+    if (all.includes('broken')) throw new Error('Đây không phải file ảnh.');
+    return new Blob([all.join('|')]);
+  },
   overview: async (entries, title) => new Blob([[title, ...entries.map(({ label, width, height }) => `${label} ${width}x${height}`)].join('\n')]),
 };
 

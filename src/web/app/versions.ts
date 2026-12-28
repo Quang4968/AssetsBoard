@@ -1,6 +1,7 @@
 /** What a person makes out of one picture by hand: a part cut out of it, a version that was touched up, a file to take along. */
 import { insideOf, newId, outlineFile, plainSlug } from '../../core/ids.ts';
 import { createQueue } from '../../core/queue.ts';
+import { causeOf, lacking, lackText } from '../../core/missing.ts';
 import { pictureOf } from '../../core/status.ts';
 import { listed } from '../../core/text.ts';
 import { HOME } from '../../shared/types.ts';
@@ -8,12 +9,15 @@ import type { Api, BoardFull, Cut, Id, Item, Pictures, Pixels, Store, Variant } 
 import { readPicture } from './api.ts';
 import type { Edits } from './edits.ts';
 import type { Saving } from './saving.ts';
+import type { Restoring } from './restoring.ts';
 import { refusal, sentence, type State } from './state.ts';
 
 export type Versions = Pick<Store, 'openPicture' | 'openRef' | 'cropPicture' | 'addTouchedUp' | 'keepArea' | 'savePngs' | 'saveFile'>;
-interface Parts { state: State; saving: Saving; edits: Edits; api: Api; pictures: Pictures; now: () => string }
+interface Parts { state: State; saving: Saving; edits: Edits; api: Api; pictures: Pictures; now: () => string; read: Restoring['read'] }
 
 const GONE = 'Ảnh này không còn trên board nên không làm tiếp được.';
+/** As a sentence says it that tells why a file is not there. */
+const SAVING = 'lưu PNG';
 /** Pictures that are saved as files side by side. */
 const AT_ONCE = 3;
 
@@ -27,7 +31,7 @@ export function fileOf({ items }: Pick<BoardFull, 'items'>, { item, variant }: {
 
 const folderOf = (slug: string): string => `${HOME}/png/${slug}`;
 
-export function createVersions({ state, saving, edits, api, pictures, now }: Parts): Versions {
+export function createVersions({ state, saving, edits, api, pictures, now, read }: Parts): Versions {
   /** A second one waits for the first, so that it finds the free place beside the picture right. */
   const inTurn = createQueue();
   /** The same for a second handful of files, so that what is said of the work is about one of them. */
@@ -36,8 +40,11 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
     const { open } = state.get();
     const place = open && pictureOf(open, id);
     if (!open || !place) throw refusal(GONE);
-    return { ...place, slug: open.slug, address: api.pictureUrl(open.slug, 'images', place.variant.file) };
+    return { ...place, slug: open.slug };
   };
+
+  /** The whole file of a picture on the board. */
+  const whole = (id: Id, doing: string): Promise<Blob> => { const { slug, variant } = found(id); return read(slug, variant, doing); };
 
   /** A name under which files could not be written. The next picture takes it, so that none is left there without a picture on the board. */
   let spare: { id: Id; slug: string } | null = null;
@@ -69,7 +76,7 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
   }
 
   /** One that fails does not stop the rest. They are all named, once for each reason. */
-  async function saveAll(slug: string, wanted: { file: string; address: string }[]): Promise<string[]> {
+  async function saveAll(slug: string, wanted: { file: string; variant: Variant }[]): Promise<string[]> {
     const names: string[] = [];
     const bad = new Map<string, string[]>();
     let [next, left] = [0, wanted.length];
@@ -77,8 +84,8 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
     const worker = async () => {
       while (next < wanted.length) {
         const at = next++;
-        const { file, address } = wanted[at]!;
-        try { names[at] = (await api.savePng(slug, file, await readPicture(address))).file; } catch (error) {
+        const { file, variant } = wanted[at]!;
+        try { names[at] = (await api.savePng(slug, file, await read(slug, variant, SAVING))).file; } catch (error) {
           const why = sentence(error);
           bad.set(why, [...(bad.get(why) ?? []), file]);
         }
@@ -96,9 +103,9 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
   }
 
   return {
-    openPicture: async (id) => pictures.open(await readPicture(found(id).address)),
+    openPicture: async (id) => pictures.open(await whole(id, 'mở')),
     openRef: async (styleId, file) => pictures.open(await readPicture(api.refUrl(styleId, file))),
-    cropPicture: (id, frame) => add(id, async () => pictures.cut(await readPicture(found(id).address), frame), false),
+    cropPicture: (id, frame) => add(id, async () => pictures.cut(await whole(id, 'cắt'), frame), false),
     addTouchedUp: (id, picture, instead) => add(id, () => pictures.finish(picture), instead),
     async keepArea(outlined, inside) {
       const { slug } = state.demand();
@@ -112,11 +119,16 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
       const open = state.demand();
       const { slug } = open;
       // As the board is now. The person may go on meanwhile, also to another board.
+      const gone = lacking(open, ids);
+      const known = new Set(gone.map(({ variant }) => variant));
       const wanted = [...new Set(ids)].flatMap((id) => {
         const place = pictureOf(open, id);
-        return place ? [{ file: fileOf(open, place), address: api.pictureUrl(slug, 'images', place.variant.file) }] : [];
+        return place && !known.has(place.variant) ? [{ file: fileOf(open, place), variant: place.variant }] : [];
       });
-      if (!wanted.length) throw refusal(GONE);
+      const lack = lackText(open, ids, SAVING);
+      if (!wanted.length) throw refusal(lack ?? GONE, lack ? causeOf(gone.map(({ missing }) => missing)) : undefined);
+      // The others are saved all the same.
+      if (lack) state.notify('error', lack, { restores: gone.map(({ variant }) => variant.id) });
       return { folder: folderOf(slug), files: await saves(() => saveAll(slug, wanted)) };
     },
     async saveFile(slug, name, picture) {

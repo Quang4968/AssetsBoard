@@ -7,6 +7,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { ico } from './ico.mjs';
+import { markOf } from './mark.mjs';
 import { frame, installer, isBare, isQuick, NAME, out, program, run, version } from './parts.mjs';
 import { dress } from './resources.mjs';
 
@@ -73,7 +74,7 @@ function setup(draft) {
   const nsis = join(realpathSync(run('which', 'makensis').trim()), '../../share/nsis');
   // It wants two bytes for each letter, and a mark in front that says so.
   writeFileSync(join(work, 'files.txt'), `\uFEFF${list()}`, 'utf16le');
-  const values = { VERSION: version, MAKER: NAME, APP: app, LIST: join(work, 'files.txt'), ICON: icon, WORDS: words(nsis), OUT: draft };
+  const values = { VERSION: version, MAKER: NAME, APP: app, LIST: join(work, 'files.txt'), ICON: icon, WORDS: words(nsis), MARK: markOf(join(app, 'resources/app/board')), OUT: draft };
   // Unless a language with UTF-8 is set, this makensis breaks off (std::bad_alloc), whatever the script says.
   const env = { ...process.env, LC_ALL: 'en_US.UTF-8', NSISDIR: nsis };
   execFileSync('makensis', ['-NOCONFIG', '-V2', '-INPUTCHARSET', 'UTF8', ...(isQuick ? ['-XSetCompressor /FINAL zlib'] : ['-WX']), ...Object.entries(values).map(([name, value]) => `-D${name}=${value}`), join(import.meta.dirname, 'setup.nsi')], { stdio: ['ignore', 'inherit', 'inherit'], env });

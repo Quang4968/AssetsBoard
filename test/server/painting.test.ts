@@ -1,6 +1,6 @@
 /** What requests wait for is drawn by ChatGPT and laid into the inbox. A real server with a real project; the other side is dev/fake-codex.mjs. */
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { AT_ONCE } from '../../src/shared/types.ts';
@@ -98,7 +98,19 @@ suite('drawing', { concurrency: true }, () => {
     await it.make('R001kqvm', 1, { styleId: 'mem' });
     await it.draw('R001kqvm');
     await until(() => it.inbox().length === 1);
-    assert.equal(it.said('R001kqvm-s01.error.txt'), 'Không thấy file ảnh mẫu “a.png” trong project nên chưa nhờ ChatGPT vẽ.');
+    assert.match(it.said('R001kqvm-s01.error.txt'), /^Không mở được file ảnh mẫu “a\.png” nên chưa nhờ ChatGPT vẽ\. File này nằm ngoài thư mục asset-board/);
+    assert.deepEqual(it.prompts(), []);
+  });
+
+  test('a file that is there and cannot be opened is not called missing', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+    const it = await board(t);
+    await it.page.ok('PUT', '/api/styles/mem/refs/a.png', png());
+    await it.page.ok('PUT', '/api/styles/mem', STYLE);
+    chmodSync(join(it.server.project, 'asset-board/styles/mem/refs/a.png'), 0);
+    await it.make('R001kqvm', 1, { styleId: 'mem' });
+    await it.draw('R001kqvm');
+    await until(() => it.inbox().length === 1);
+    assert.match(it.said('R001kqvm-s01.error.txt'), /^Không mở được file ảnh mẫu “a\.png” nên chưa nhờ ChatGPT vẽ\. Không mở được file trong thư mục asset-board: phần mềm khác/);
     assert.deepEqual(it.prompts(), []);
   });
 
@@ -460,6 +472,22 @@ suite('what takes a while', { concurrency: true }, () => {
     it.state = 'spent';
     await until(() => it.landed.length === 3);
     assert.deepEqual([it.begun, it.landed[0]], [[], 'R001kqvm-s01.error.txt'], 'when the line is back nothing is left, and nobody draws on credits');
+  });
+
+  test('a file that somebody else holds is there: the reason says that, and one that is gone has a sentence of its own', async (t) => {
+    const busy = Object.assign(new Error('EBUSY: resource busy or locked, /Users/lan/bi-mat'), { code: 'EBUSY' });
+    for (const [find, why] of [
+      [async () => { throw busy; }, 'Không mở được file ảnh gửi kèm “v1.png” nên chưa nhờ ChatGPT vẽ. Phần mềm khác đang dùng file.'],
+      [async () => null, 'Không thấy file ảnh gửi kèm “v1.png” trong project nên chưa nhờ ChatGPT vẽ.'],
+    ] as const) {
+      const failures: unknown[] = [];
+      const it = queue(t, 1, { find, why: () => 'Phần mềm khác đang dùng file.', failed: (error) => { failures.push(error); } });
+      it.full.items[0]!.variants.push(variant('v1'));
+      Object.assign(it.full.requests[0]!.shots[0]!, { from: 'v1', wish: 'nơ đỏ' });
+      await it.ask();
+      await until(() => it.said.length === 1);
+      assert.deepEqual([it.said, it.begun, failures.length], [[why], [], why.includes('mở được') ? 1 : 0]);
+    }
   });
 
   test('one that never comes is given up in the end, and the others do not wait for it', async (t) => {

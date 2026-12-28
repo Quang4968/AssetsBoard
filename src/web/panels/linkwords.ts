@@ -11,8 +11,8 @@ export interface Step { title: string; text: string; button?: [text: string, act
 
 /** `intro`: how it writes without a key. `facts`: all there is to know before it writes. */
 interface About { maker: string; intro: string; facts: Fact[] }
-/** All that goes along with a question, see jobFor in core/writing.ts. */
-export const SENT = 'Mô tả, tên board và món, quy tắc và ảnh mẫu của bộ phong cách, ảnh đang chọn, skill và ghi nhớ bạn chọn dùng kèm';
+/** All that goes along with a question, see jobFor in core/writing.ts, or with a look at a library, see librarylook.ts. */
+export const SENT = 'Mô tả, tên board và món, quy tắc và ảnh mẫu của bộ phong cách, ảnh đang chọn, ảnh trong kho kèm tên file, khuôn chung, skill và ghi nhớ bạn chọn dùng kèm';
 const SECRET = 'Điều cần giữ kín thì đừng gửi.';
 /** Whoever would rather not has to hear it before they fetch anything or sign in, and not only in the end. */
 const RISK: Fact = ['Nên biết', 'Gần đây vài người dùng cách tương tự báo bị Google chặn Antigravity mà không rõ lý do. Muốn chắc thì dùng khoá.'];

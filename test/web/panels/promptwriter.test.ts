@@ -341,7 +341,7 @@ act('of many items each part is sent by itself in the Claude app, and the row sa
   await reads();
   await row('Claude đang tả, 40/60');
   await answer();
-  await see(`store.get().notices.at(-1)?.text === 'Claude đã tả 60 món.'`, 'the notice');
+  await see(`store.get().notices.at(-1)?.text === 'Claude đã viết mô tả của 60 món vào bảng.'`, 'the notice');
 }, `${HERE}&items=60`);
 
 act('a part that fails for want of a connection keeps what came before, and offers the window', async () => {
@@ -413,7 +413,7 @@ act('the ticked items of a long list are described part by part, as one step tha
   await atIt();
   assert.deepEqual([await says(), await notes()], [['Gemini đang tả, 40/45'], before], 'nothing is there before all of it is');
   await answer();
-  await see(`store.get().notices.at(-1)?.text === 'Gemini đã tả 45 món.'`, 'the notice');
+  await see(`store.get().notices.at(-1)?.text === 'Gemini đã viết mô tả của 45 món vào bảng.'`, 'the notice');
   assert.ok((await notes()).every((note) => note.endsWith('tròn và bóng')));
   assert.deepEqual([(await wishes()).map(({ wish }) => wish.items!.length), await text(), await js('store.get().open.board.template')], [[40, 5], sentence, sentence]);
   await press('Hoàn tác', '.notice button');
@@ -424,7 +424,7 @@ act('when the notes come back as they were nothing is offered to be taken back',
   await js(`disk.write = (_, full) => ({ kind: 'notes', lent: 0, notes: full.items.map(({ id, note }) => ({ id, note })) })`);
   await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
   await js(`[...document.querySelectorAll('.prompt-ask button')][0].click()`);
-  await see(`/đã tả/.test(store.get().notices.at(-1)?.text)`, 'the notice');
+  await see(`/đã viết mô tả/.test(store.get().notices.at(-1)?.text)`, 'the notice');
   assert.deepEqual([await js('store.get().notices.at(-1).undoes ?? null'), await js('store.get().canUndo')], [null, false]);
 }, `${KEYS}&items=5`);
 
@@ -441,7 +441,7 @@ act('what came before a part failed is kept, and so is a note that was written b
   await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason');
   assert.deepEqual(await says(), ['Mới tả được 40/45 món. Gemini đang quá tải.']);
   const [own, ...others] = await notes();
-  assert.deepEqual([own, others.filter((note) => note.endsWith('bóng')).length, await js('store.get().notices.at(-1).text')], ['của tôi', 39, 'Gemini đã tả 39 món.']);
+  assert.deepEqual([own, others.filter((note) => note.endsWith('bóng')).length, await js('store.get().notices.at(-1).text')], ['của tôi', 39, 'Gemini đã viết mô tả của 39 món vào bảng.']);
 }, `${KEYS}&items=45`);
 
 act('when another window has begun to write meanwhile nobody is told of notes that were not taken', async () => {
@@ -452,7 +452,7 @@ act('when another window has begun to write meanwhile nobody is told of notes th
   await atIt();
   await js(`disk.writer = false; disk.emit({ type: 'writer', writer: false }); answer()`);
   await see('store.get().notices.length > 0', 'why not');
-  assert.deepEqual([await notes(), (await js<string[]>('store.get().notices.map(({ text }) => text)')).filter((one) => /đã tả/.test(one))], [before, []]);
+  assert.deepEqual([await notes(), (await js<string[]>('store.get().notices.map(({ text }) => text)')).filter((one) => /đã viết mô tả/.test(one))], [before, []]);
 }, KEYS);
 
 act('stopped halfway, the notes that came are kept', async () => {
@@ -465,7 +465,7 @@ act('stopped halfway, the notes that came are kept', async () => {
   await choose('v1x0');
   assert.deepEqual(await says(), ['Gemini đang tả, 40/45'], 'a list is about no picture, so another one does not stop it');
   await press('Dừng');
-  await see(`store.get().notices.at(-1)?.text === 'Gemini đã tả 40 món.'`, 'the notice');
+  await see(`store.get().notices.at(-1)?.text === 'Gemini đã viết mô tả của 40 món vào bảng.'`, 'the notice');
   assert.deepEqual([await says(), (await notes()).filter((note) => note.endsWith('bóng')).length], [[], 40]);
 }, `${KEYS}&items=45`);
 

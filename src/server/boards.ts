@@ -1,15 +1,18 @@
 /** Boards as files: a folder per board, a small file per item and request, so that two people's work joins easily in Git. */
 import { newBoard } from '../core/board.ts';
-import { slugify } from '../core/ids.ts';
+import { oneName, slugify } from '../core/ids.ts';
+import { filesIn, filesOfStyles } from '../core/missing.ts';
+import { beforeTrash, originalOf } from '../core/originals.ts';
 import { byRank } from '../core/rank.ts';
-import { byNumber } from '../core/request.ts';
-import type { Board, BoardFull, BoardSummary, Id, Item, Layout, Request } from '../shared/types.ts';
+import { byNumber, shotOf } from '../core/request.ts';
+import type { Board, BoardFull, BoardSummary, Id, Item, Layout, Missing, Request } from '../shared/types.ts';
 import { BOARD_EXT, FORMAT, HOME } from '../shared/types.ts';
 import type { Disk } from './disk.ts';
 import { answerTo, Refusal } from './errors.ts';
 import type { Exports } from './exports.ts';
-import { BOARD, ITEM, LAYOUT, Outdated, REQUEST, STYLE, type Json, type Kind } from './json.ts';
+import { BOARD, ITEM, LAYOUT, LIBRARY, Outdated, REQUEST, STYLE, type Json, type Kind } from './json.ts';
 import type { Versions } from './seen.ts';
+import { libraryPlace } from './styles.ts';
 import { each } from './tasks.ts';
 
 /** Where the pictures of a board lie on its canvas. */
@@ -22,6 +25,10 @@ export interface Boards {
   summaries(): Promise<BoardSummary[]>;
   /** Takes note in `versions` of every file that is in it. */
   load(slug: string, versions: Versions): Promise<BoardFull>;
+  /** Of the files in `images/` that this board needed when it was last read, those that are not there now, sorted. Null when nobody can say. */
+  lacking(slug: string): Promise<string[] | null>;
+  /** Pictures of styles that requests still take along, as "mem/a.png": of every board as it was last read, and what was saved since. */
+  along(): ReadonlySet<string>;
   /** Returns the folder it made. */
   create(page: string, name: string, styleId: Id | null): Promise<string>;
   save(page: string, slug: string, board: Board): Promise<void>;
@@ -98,6 +105,42 @@ export function createBoards(disk: Disk, json: Json, exports: Exports): Boards {
     return { values: found.filter((value) => value !== null), lost };
   }
 
+  /** The files that each board needs in `images/`, as of the last look at its items and of what was saved since. */
+  const needed = new Map<string, Set<string>>();
+  /** The same of its styles, see `along`. */
+  const taken = new Map<string, Set<string>>();
+  const need = (slug: string, files: string[], ofStyles: string[] = []) => {
+    for (const file of files) needed.get(slug)?.add(file);
+    for (const file of ofStyles) taken.get(slug)?.add(file);
+  };
+
+  async function lacking(slug: string): Promise<string[] | null> {
+    const files = [...needed.get(slug) ?? []];
+    if (!files.length) return [];
+    try {
+      const there = new Set((await disk.names('boards', slug, 'images')).map(oneName));
+      return files.filter((file) => !there.has(oneName(file))).sort();
+    } catch { return null; }
+  }
+
+  /** One look at the names, and only when some are not there two more. A folder that cannot be listed is no reason to call a picture missing, or to keep the board closed. */
+  async function missingIn(slug: string, items: Item[], requests: Request[]): Promise<Missing[]> {
+    const files = await lacking(slug);
+    if (!files?.length) return [];
+    const gone = new Set(files);
+    const variants = new Map(items.flatMap((item) => item.variants.filter(({ file }) => gone.has(file)).map((variant) => [variant.file, variant] as const)));
+    const makers = new Set([...variants.values()].map(({ requestId }) => requestId));
+    const those = requests.filter(({ id }) => makers.has(id));
+    const [small, trash] = await Promise.all([
+      disk.names('boards', slug, 'thumbs').then((names) => new Set(names.map(oneName)), () => new Set<string>()),
+      those.length ? disk.marks(['trash'], (name) => those.some((one) => shotOf([one], beforeTrash(name)))).catch(() => new Map()) : new Map(),
+    ]);
+    return files.map((file) => {
+      const variant = variants.get(file);
+      return { file, hasSmall: small.has(oneName(file)), original: variant ? originalOf(those, variant, trash) : null };
+    });
+  }
+
   const layoutFile = (slug: string) => ['boards', slug, LAYOUT_FILE];
   /** Without the file, or when it cannot be read (`lost`), nothing has a place: the page finds one for each picture. */
   async function readPlaces(slug: string, id: Id, versions: Versions, problems: string[]): Promise<{ layout: Layout; lost: Id[] }> {
@@ -122,15 +165,28 @@ export function createBoards(disk: Disk, json: Json, exports: Exports): Boards {
     const items = await readAll(slug, 'items', ITEM, versions, problems);
     const requests = await readAll(slug, 'requests', REQUEST, versions, problems);
     const { layout, lost } = await readPlaces(slug, file.value.id, versions, problems);
-    // A list that cannot be read is no reason to keep the board closed: the next export says what is wrong with it.
-    await exports.look(slug).catch(() => undefined);
     const { styleId } = file.value;
     if (styleId) await json.read(['styles', styleId, 'style.json'], STYLE).catch((error) => { problems.push(answerTo(error).sentence); });
+    if (styleId) {
+      await json.read(libraryPlace(styleId), LIBRARY).catch((error) => {
+        const { sentence } = answerTo(error);
+        // Of a file that is held nobody has said yet which one it is.
+        problems.push(error instanceof Refusal ? sentence : `${LIBRARY.word} “${styleId}” chưa mở được (${[HOME, ...libraryPlace(styleId)].join('/')}). ${sentence}`);
+      });
+    }
     // The text for the agent is not in Git, so a request without one was made on another machine.
     const here = new Set(await namesIn('boards', slug, 'requests'));
+    const elsewhere = requests.values.map(({ id }) => id).filter((id) => !here.has(`${id}.md`));
+    needed.set(slug, new Set(filesIn(items.values, requests.values, elsewhere)));
+    taken.set(slug, new Set(filesOfStyles(requests.values, elsewhere)));
+    const [missing] = await Promise.all([
+      missingIn(slug, items.values, requests.values),
+      // A list that cannot be read is no reason to keep the board closed: the next export says what is wrong with it.
+      exports.look(slug).catch(() => undefined),
+    ]);
     return {
       slug, board: file.value, items: items.values.sort(byRank), requests: requests.values.sort(byNumber), layout, problems: problems.sort(),
-      unreadable: [...items.lost, ...lost].sort(), elsewhere: requests.values.map(({ id }) => id).filter((id) => !here.has(`${id}.md`)),
+      unreadable: [...items.lost, ...lost].sort(), elsewhere, missing,
     };
   }
 
@@ -144,7 +200,7 @@ export function createBoards(disk: Disk, json: Json, exports: Exports): Boards {
   const itemFile = (slug: string, id: Id) => ['boards', slug, 'items', `${id}.json`];
 
   return {
-    slugs, load, mustExist,
+    slugs, load, lacking, mustExist, along: () => new Set([...taken.values()].flatMap((files) => [...files])),
     async summaries() {
       const found = await each(await slugs(), async (slug): Promise<BoardSummary> => {
         const board = await read(slug).catch(() => null);
@@ -167,10 +223,11 @@ export function createBoards(disk: Disk, json: Json, exports: Exports): Boards {
       await mustBe(slug, board.id);
       await json.write(page, await placeOf(slug), BOARD, board);
     },
-    remove: (slug) => disk.trash(['boards', slug]),
+    async remove(slug) { await disk.trash(['boards', slug]); needed.delete(slug); taken.delete(slug); },
     async saveItems(page, slug, items) {
       await mustExist(slug);
       const once = new Map(items.map((item) => [item.id, item]));
+      need(slug, filesIn(items, []));
       await eachFile([...once.values()], (item) => json.write(page, itemFile(slug, item.id), ITEM, item));
     },
     async removeItems(page, slug, ids) {
@@ -186,6 +243,7 @@ export function createBoards(disk: Disk, json: Json, exports: Exports): Boards {
       await mustExist(slug);
       const file = ['boards', slug, 'requests', `${request.id}.json`];
       await json.check(page, file, REQUEST);
+      need(slug, filesIn([], [request]), filesOfStyles([request]));
       // The text goes first: a request on the board always has something for the agent to read.
       await disk.write(['boards', slug, 'requests', `${request.id}.md`], text);
       await json.write(page, file, REQUEST, request);

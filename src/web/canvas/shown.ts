@@ -1,7 +1,8 @@
 /** What lies on the canvas now, as the frames have to know it. */
 import { isShown } from '../../core/board.ts';
+import { same } from '../../core/merge.ts';
 import { TILE, tilesOf, type Tile } from '../../core/places.ts';
-import type { BoardFull, VariantState } from '../../shared/types.ts';
+import type { BoardFull, Missing, VariantState } from '../../shared/types.ts';
 
 export interface Shown {
   tile: Tile;
@@ -12,6 +13,8 @@ export interface Shown {
   of: number;
   /** Pictures of its request that asking again would bring: failed, or waited for while nobody draws them. */
   open: number;
+  /** Its file is not there, as the server says. */
+  lost: Missing | null;
 }
 
 export type TileState = VariantState | 'waiting' | 'failed';
@@ -22,8 +25,10 @@ export function shownOf(full: BoardFull | null, areAll: boolean, drawing: readon
   const list = full ? tilesOf(full).filter(({ variant }) => isShown(variant, areAll)) : [];
   const heads = new Set([...Map.groupBy(list, ({ item }) => item).values()].map(headOf));
   const awaited = Map.groupBy(list.flatMap(({ coming }) => (coming && (coming.failed || !drawing.includes(coming.shot.file)) ? coming.request.id : [])), (id) => id);
+  const missing = new Map(full?.missing.map((one) => [one.file, one]));
   return list.map((tile, n) => ({
     tile, isFirst: heads.has(tile), n: n + 1, of: list.length, open: tile.coming ? awaited.get(tile.coming.request.id)?.length ?? 0 : 0,
+    lost: missing.get(tile.variant?.file ?? '') ?? null,
   }));
 }
 
@@ -38,5 +43,5 @@ export function saysTheSame(a: Shown, b: Shown): boolean {
   const [one, two] = [a.tile, b.tile];
   return one.item === two.item && one.variant === two.variant && one.version === two.version && one.w === two.w && one.h === two.h
     && one.coming?.shot === two.coming?.shot && one.coming?.elsewhere === two.coming?.elsewhere
-    && a.isFirst === b.isFirst && a.n === b.n && a.of === b.of && a.open === b.open;
+    && a.isFirst === b.isFirst && a.n === b.n && a.of === b.of && a.open === b.open && same(a.lost, b.lost);
 }

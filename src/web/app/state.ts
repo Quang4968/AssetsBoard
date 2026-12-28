@@ -1,5 +1,7 @@
 /** What the screens see, and the few things every part of the store does with it. */
 import { isShown } from '../../core/board.ts';
+import { NO_SHELF, shelfIn, type Shelf } from '../../core/library.ts';
+import { lacking } from '../../core/missing.ts';
 import { withPlaces } from '../../core/places.ts';
 import { coming, isNeeded } from '../../core/request.ts';
 import type { AppState, BoardFull, Id, Notice, NoticeMore, Project, Request, StyleSet, ViewState } from '../../shared/types.ts';
@@ -50,7 +52,7 @@ export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots' | 
 
 export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tastes: Tastes): State {
   let state: AppState = {
-    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, writers: null, lore: null, locals: {}, left: [], working: null, notices: [],
+    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, writers: null, lore: null, locals: {}, left: [], update: null, working: null, notices: [],
     view: { filter: 'all', search: '', chosen: [], ...tastes, rejected: false, left: null, right: null, item: null, pasting: null },
   };
   const listeners = new Set<(state: AppState) => void>();
@@ -71,9 +73,10 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
     const { open } = state;
     state = { ...state, ...patch };
     if (!queued) { queued = true; queueMicrotask(tell); }
-    for (const { id, offersAll, asks } of state.notices) {
-      // Its button would have nothing to hand over, or the requests of another board. Or all pictures it speaks of are here.
-      if ((offersAll && !(state.open?.slug === open?.slug && isAwaiting(state.open))) || (asks && isOver(state.open, asks))) dismiss(id);
+    for (const { id, offersAll, asks, restores } of state.notices) {
+      const isSame = state.open?.slug === open?.slug;
+      // Its button would have nothing to hand over, or the requests of another board. Or all pictures it speaks of are here, and the files of those it names.
+      if ((offersAll && !(isSame && isAwaiting(state.open))) || (asks && isOver(state.open, asks)) || (restores && !(isSame && state.open && lacking(state.open, restores).length))) dismiss(id);
     }
   }
 
@@ -156,6 +159,8 @@ const isOver = (open: BoardFull | null, these: Id[]): boolean => {
 export const styleWith = ({ project }: AppState, id: Id | null): StyleSet | null => project?.styles.find((style) => style.id === id) ?? null;
 /** The style of the open board. */
 export const styleOf = (now: AppState): StyleSet | null => styleWith(now, now.open?.board.styleId ?? null);
+/** Its library, and which of its pictures are not there. */
+export const shelfOf = ({ project, open }: AppState): Shelf => (project ? shelfIn(project, open?.board.styleId ?? null) : NO_SHELF);
 
 /** Errors of the program itself, in English, never written for a person. */
 const BUGS = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, DOMException];

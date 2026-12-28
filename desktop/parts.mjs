@@ -51,7 +51,7 @@ export function program(resources) {
   const to = join(resources, 'app');
   mkdirSync(to);
   run(process.execPath, join(root, 'build.mjs'), '--out', join(to, 'board'));
-  for (const name of ['main.mjs', 'claude.mjs', 'menu.mjs', 'settings.mjs']) cpSync(join(import.meta.dirname, name), join(to, name));
+  for (const name of ['main.mjs', 'claude.mjs', 'menu.mjs', 'replace.mjs', 'settings.mjs']) cpSync(join(import.meta.dirname, name), join(to, name));
   writeFileSync(join(to, 'package.json'), JSON.stringify({ name: 'asset-board', productName: NAME, version, type: 'module', main: 'main.mjs' }, null, 2));
 }
 
