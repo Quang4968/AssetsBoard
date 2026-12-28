@@ -5,6 +5,64 @@ Canvas để làm ảnh item cho game: dán danh sách món, nhờ ChatGPT trên
 
 ![Một board đã chốt xong](docs/man-hinh.png)
 
+## Tính năng
+
+**Từ danh sách tới ảnh**
+
+- **Dán danh sách món** từ Google Sheets hoặc Excel: board tự nhận cột mã, tên, mô tả, số ảnh, cỡ.
+- **Vẽ cả loạt**: đánh dấu các món, chọn số bản mỗi món, ảnh tự về đúng ô. Món nhỏ được gộp tối đa 6 món một tờ rồi board tự cắt, đỡ tốn lượt.
+- **Bộ phong cách**: ảnh mẫu và quy tắc vẽ đi kèm mọi yêu cầu, để cả bộ món ra cùng một kiểu. Một bộ dùng được cho nhiều board.
+- **Nhờ AI viết mô tả**: gõ ý ngắn, ChatGPT, Gemini hoặc Claude viết thành câu đủ dáng và màu, hợp với bộ phong cách.
+
+| Dán danh sách từ Google Sheets | Ảnh tự về từng ô |
+| --- | --- |
+| ![Dán danh sách từ Google Sheets](docs/anh/danh-sach-mon.png) | ![Ảnh tự về từng ô](docs/anh/dang-ve.png) |
+
+| Bộ phong cách giữ cả bộ món cùng một kiểu | ChatGPT viết rõ ý “gấu bông đeo nơ” |
+| --- | --- |
+| ![Bộ phong cách giữ cả bộ món cùng một kiểu](docs/anh/bo-phong-cach.png) | ![ChatGPT viết rõ ý “gấu bông đeo nơ”](docs/anh/nho-ai-viet.png) |
+
+**Chọn và sửa**
+
+- **Canvas**: mọi bản của mọi món nằm trên một mặt phẳng, bản mới nối với ảnh gốc bằng mũi tên, board tự xếp cho dễ nhìn.
+- **Vẽ lại từ một ảnh**, cả ảnh hoặc chỉ một vùng khoanh. Ảnh cũ luôn được giữ.
+- **Thử nhiều bản một lần**: gõ `<màu>` rồi điền đỏ, xanh, vàng, mỗi giá trị ra một ảnh. Gõ `@` để nhắc tới ảnh khác làm mẫu.
+- **Sửa ảnh ngay trong board**: cọ, tẩy, đóng dấu, đũa thần, thêm chữ, chỉnh màu, và xem thử ảnh ở cỡ trong game.
+- **So hai ảnh** bằng vạch kéo, chốt bản ưng ngay trong cửa sổ so.
+
+| Khoanh cái nơ để chỉ vẽ lại chỗ đó | Một câu, ba màu nơ |
+| --- | --- |
+| ![Khoanh cái nơ để chỉ vẽ lại chỗ đó](docs/anh/khoanh-vung.png) | ![Một câu, ba màu nơ](docs/anh/thu-nhieu-mau.png) |
+
+| Đổi màu nơ bằng đũa thần | Kéo vạch để so hai bản |
+| --- | --- |
+| ![Đổi màu nơ bằng đũa thần](docs/anh/sua-anh.png) | ![Kéo vạch để so hai bản](docs/anh/so-hai-anh.png) |
+
+**Giao cho game**
+
+- **Xuất đúng tên file và đúng cỡ** của từng món, có thể đặt vào khung vuông, kèm một ảnh tổng hợp cả bộ.
+- **Không mất việc đã làm**: ảnh sửa tay trong thư mục xuất không bị ghi đè, thứ đã bỏ nằm trong `asset-board/trash/`, và có hoàn tác.
+- **Làm chung qua Git**: board là các file trong thư mục của game, hai người cùng làm thì board gộp lại.
+
+| Xuất đúng tên file và cỡ | Ảnh tổng hợp cả bộ |
+| --- | --- |
+| ![Xuất đúng tên file và cỡ](docs/anh/xuat.png) | ![Ảnh tổng hợp cả bộ](docs/anh/tong-quan.png) |
+
+Ảnh chụp từ app thật, chạy trên một board mẫu. Lượt vẽ và câu AI viết trong ảnh là dữ liệu mẫu, kết quả của bạn sẽ khác.
+
+## Mục lục
+
+- [Cài app](#cài-app) và [nối với ChatGPT](#nối-với-chatgpt)
+- [Hướng dẫn sử dụng](#hướng-dẫn-sử-dụng): từ danh sách món tới ảnh trong thư mục của game
+- [Nhờ AI viết mô tả](#nhờ-ai-viết-mô-tả)
+- [Sửa, so và thử nhiều bản](#sửa-so-và-thử-nhiều-bản)
+- [Canvas tự xếp](#canvas-tự-xếp)
+- [Phím tắt](#phím-tắt)
+- [Khi gặp trục trặc](#khi-gặp-trục-trặc)
+- [Dữ liệu gửi về nhóm làm app](#dữ-liệu-gửi-về-nhóm-làm-app)
+- [Dùng trong trình duyệt](#dùng-trong-trình-duyệt)
+- Cho lập trình viên: [Gắn vào iVisual](#gắn-vào-ivisual), [Sửa code](#sửa-code)
+
 ## Cài app
 
 Muốn vẽ ảnh thì cần thêm app ChatGPT, xem mục [Nối với ChatGPT](#nối-với-chatgpt).
@@ -47,6 +105,8 @@ Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của
    đủ rồi thì ghi rõ đang dùng tài khoản nào, gói nào, còn bao nhiêu lượt.
 3. Bấm **Vẽ bằng tài khoản này**. Từ đó ảnh tự về các ô chờ, 6 lượt vẽ một lúc, mỗi lượt khoảng một phút.
 
+![Cửa sổ nối với ChatGPT, ghi rõ tài khoản và số lượt đã dùng](docs/anh/noi-chatgpt.png)
+
 - Máy ngủ hay mất mạng giữa chừng thì board chờ rồi tự vẽ tiếp. Đóng app giữa chừng thì lần sau mở lại, bấm **Vẽ tiếp**.
 - Hết lượt trong gói thì board dừng và báo lúc nào có lại. Tài khoản có mua credit thì board hỏi trước khi dùng tới credit.
 - Muốn đổi tài khoản thì đổi trong app ChatGPT. Sang tài khoản hoặc gói khác, board dừng và hỏi lại rồi mới vẽ tiếp. Xem tài khoản đang
@@ -61,6 +121,103 @@ Bản tên **ChatGPT Classic** là bản cũ, không vẽ được ở đây.
 
 Trong bản chạy trên trình duyệt cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual.
 
+## Hướng dẫn sử dụng
+
+Phần này đi hết một vòng: tạo board, dán danh sách, chọn phong cách, vẽ, chốt rồi xuất. Trước đó cần [cài app](#cài-app) và
+[nối với ChatGPT](#nối-với-chatgpt).
+
+### Màn hình có gì
+
+| Chỗ | Để làm gì |
+| --- | --- |
+| Góc trái trên | Mở danh sách món (`P`). Bấm vào tên board để đổi board, tạo **Board mới**, đổi tên hoặc bỏ board |
+| Giữa màn hình | Canvas: ảnh, ô đang chờ ảnh và mũi tên nối bản mới với ảnh gốc. Bấm chuột phải vào ảnh hoặc vào nền để xem mọi việc làm được |
+| Góc phải trên | Hoàn tác, xem hết, cỡ xem, **Tự xếp**, số ảnh đang chờ hoặc lỗi, nút xuất kèm số ảnh đã chốt, phím tắt |
+| Khung ở dưới | Gõ mô tả để vẽ một món, hoặc bấm **Tạo cả loạt** để vẽ nhiều món |
+
+### Bước 1: Tạo board và dán danh sách món
+
+Mỗi board giữ một bộ món, ví dụ Đồ chơi hay Nhà bếp. Lần đầu mở app, gõ tên rồi bấm **Tạo board**.
+
+Chép các ô trong Google Sheets hoặc Excel, bấm vào canvas rồi nhấn `⌘V` (`Ctrl+V` trên Windows). Cửa sổ **Thêm món từ danh sách** cho xem trước
+những gì đọc được, đánh dấu món cần thêm rồi bấm **Thêm món**. Ví dụ một bảng:
+
+| Mã | Tên | Mô tả | Số ảnh | Cỡ |
+| --- | --- | --- | --- | --- |
+| 501 | Gấu bông | nâu, đeo nơ xanh | 1 | 256 |
+| 502 | Bình thuỷ tinh | trong, hơi xanh | 1 | 256 |
+
+![Cửa sổ thêm món: bên trái là ô vừa dán, bên phải là những món đọc được](docs/anh/danh-sach-mon.png)
+
+- Có dòng tiêu đề thì cột nằm ở đâu cũng được. Không có thì cột theo thứ tự: mã, tên, mô tả, số ảnh, cỡ.
+- Không có bảng thì gõ mỗi dòng một tên món.
+- **Mã** dùng để đặt tên file lúc xuất. **Số ảnh** là số ảnh cần chốt cho món đó. **Cỡ** là cạnh dài của ảnh xuất ra, tính bằng px, để trống thì giữ cỡ gốc.
+- Muốn sửa một món thì mở danh sách món (`P`) rồi bấm hình bút chì ở dòng đó. Trong danh sách còn tìm được theo mã, tên, mô tả, và lọc món **Chưa chốt đủ**,
+  **Chờ ảnh**, **Cần xem lại**.
+
+Chỉ cần một món thì bỏ qua bước này, gõ thẳng mô tả vào khung ở dưới.
+
+### Bước 2: Chọn bộ phong cách
+
+Bộ phong cách giữ cho cả bộ món cùng một kiểu, nên làm trước khi vẽ loạt đầu tiên.
+
+1. Mở khung ở dưới (`/`), bấm **Chưa chọn phong cách** ở góc trái khung, chọn **Bộ mới** rồi đặt tên. Đã có bộ thì chọn ngay trong menu đó.
+2. Thêm tối đa 3 **ảnh mẫu** đã có của game: bấm dấu cộng, thả hoặc dán ảnh. Ảnh trên canvas thì bấm chuột phải, chọn **Dùng làm ảnh mẫu**.
+3. Viết **quy tắc vẽ**, tiếng Anh thì ảnh ra đúng hơn. Ví dụ: `Soft painterly illustration, warm cozy palette, light from the upper left, no heavy outline, three-quarter view.`
+
+Các board trong cùng thư mục dùng chung những bộ này: sửa một bộ là sửa cho mọi board đang dùng nó.
+
+![Khung bộ phong cách với ba ảnh mẫu và quy tắc vẽ](docs/anh/bo-phong-cach.png)
+
+### Bước 3: Vẽ
+
+1. Bấm **Tạo cả loạt**. Bảng hiện sẵn những món chưa có ảnh, đánh dấu món cần vẽ. Bấm vào dòng chữ đếm món ở trên bảng để đổi sang món chưa chốt đủ hoặc mọi món.
+2. Chọn **Số bản mỗi món**, từ 1 đến 4, và **Cách tạo**:
+   - **Gộp nhiều món một tờ**: tối đa 6 món một lượt vẽ, board tự cắt ra từng ảnh. Món có cỡ trên 440 px vẫn được vẽ riêng.
+   - **Từng món**: mỗi món một lượt, chậm hơn và tốn lượt hơn.
+3. Muốn mô tả kỹ hơn thì [nhờ AI viết](#nhờ-ai-viết-mô-tả) cho cả loạt trước khi vẽ.
+4. Xem dòng tổng cạnh nút, ví dụ “6 món, 12 ảnh, khoảng 2 phút”, rồi bấm **Vẽ bằng ChatGPT**. Dùng iVisual thì nút đó là **Chép yêu cầu**: dán vào
+   chat của iVisual rồi gửi.
+
+![Khung tạo cả loạt: 12 món, mỗi món 2 bản](docs/anh/tao-ca-loat.png)
+
+Canvas để sẵn ô chờ, ảnh xong tự về từng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó. Bấm vào số ảnh đang chờ ở góc phải trên để xem các yêu cầu chưa xong,
+xin lại hoặc **Bỏ chờ**.
+
+![Một nửa ảnh đã về, các món còn lại đang chờ](docs/anh/dang-ve.png)
+
+### Bước 4: Chọn bản ưng, vẽ lại bản chưa ưng
+
+- **Chốt**: bấm vào ảnh rồi nhấn `K`, ảnh có dấu tích xanh. Món chỉ cần một ảnh thì chốt bản khác là bản cũ tự bỏ chốt.
+- **Đổi một điểm**: nhấn `R` rồi gõ điều muốn đổi, ví dụ “đổi nơ sang màu đỏ”. Bản mới nằm cạnh ảnh cũ, có mũi tên nối.
+- **Thêm bản khác**: nhấn `N`, khung mô tả mở ra với món đó, rồi bấm vẽ.
+- **Bỏ**: nhấn `X`. Ảnh chỉ ẩn khỏi canvas, lấy lại được.
+- **Phân vân giữa hai bản**: chọn cả hai rồi nhấn `V`, kéo vạch để so, bấm **Chốt bản này**.
+
+Cần sửa tay, cắt khung hoặc chỉ vẽ lại một vùng thì xem [Sửa, so và thử nhiều bản](#sửa-so-và-thử-nhiều-bản).
+
+Ảnh có sẵn thì kéo từ máy vào canvas: thả lên ảnh nào là vào món đó, thả ra chỗ trống thì board hỏi ảnh của món nào. Kéo ảnh trên
+canvas đi đâu cũng được, ảnh nằm yên ở đó tới lần canvas tự xếp sau (xem [Canvas tự xếp](#canvas-tự-xếp)); thả ảnh lên một dòng của
+danh sách món thì ảnh sang món đó.
+
+### Bước 5: Xuất cho game
+
+Bấm nút xuất ở góc phải trên (`⌘E`, trên Windows là `Ctrl+E`), xem lại danh sách file sẽ ghi, rồi bấm **Xuất vào thư mục**. Ảnh nằm trong `asset-board/exports/<board>/`.
+
+| Lựa chọn | Việc |
+| --- | --- |
+| **Mẫu tên file** | Ghép từ `{mã}`, `{tên}`, `{số}`, `{số2}`, `{bộ}`. Mặc định `{mã}-{số}`, ví dụ `501-1.png` |
+| **Đúng cỡ của từng món** | Thu ảnh về cỡ đã ghi. Ảnh nhỏ hơn cỡ đó thì giữ nguyên, không phóng to |
+| **Đặt vào khung vuông** | Mọi ảnh thành hình vuông, chọn được phần trăm chừa mép |
+| **Kèm ảnh tổng hợp** | Thêm một ảnh xếp cả bộ món cạnh nhau, đúng tỉ lệ, để xem chung |
+
+Thiếu mã hoặc trùng tên file thì board chỉ ra món cần sửa trước khi xuất.
+
+![Khung xuất với tên file và cỡ của từng ảnh](docs/anh/xuat.png)
+
+Ảnh nào đã sửa tay trong thư mục xuất thì lần xuất sau được giữ nguyên. Đổi bản chốt, cỡ của món, khung vuông hay chừa mép thì
+ảnh sửa tay chuyển vào `asset-board/trash/`, board có báo.
+
 ## Nhờ AI viết mô tả
 
 Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT viết thành câu mô tả đủ dáng và màu, hợp với bộ phong cách của board, rồi ChatGPT vẽ theo câu đó.
@@ -73,10 +230,86 @@ Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT vi�
 
 Claude viết trong app Claude: mỗi lần nhờ, app đó mở ra với một câu gõ sẵn, bạn bấm gửi, rồi mô tả tự về board.
 
+![Câu ChatGPT viết theo bộ phong cách TidySort, có nút lấy lại câu của mình](docs/anh/nho-ai-viet.png)
+
 Với tài khoản cá nhân, Google và Anthropic có thể dùng và đọc những gì gửi đi, trừ khi bạn đã tắt việc đó. Khoá Gemini miễn phí thì luôn như vậy, không tắt
 được. Điều cần giữ kín thì đừng gửi. Gần đây vài người gọi Antigravity của Google từ chương trình khác báo bị Google chặn mà không rõ lý do: muốn chắc thì dùng khoá API.
 
 Cách nối, giá, skill, những gì gửi đi và cách xử lý khi lỗi: [docs/nho-ai-viet.md](docs/nho-ai-viet.md).
+
+## Sửa, so và thử nhiều bản
+
+Chọn một ảnh trên canvas rồi làm tiếp với nó. Sửa, cắt hay vẽ lại đều ra một bản mới nằm cạnh, ảnh cũ giữ nguyên.
+
+- **Sửa ảnh** (`E`): tô cọ, tẩy, đóng dấu, thêm chữ, chỉnh màu ngay trong board, xong thì bấm **Lưu thành bản mới**. Ảnh cũ đang chốt
+  thì bản mới được chốt thay, tên file xuất ra vẫn như trước.
+- **Chỉ vẽ lại một vùng**: nhấn `R`, bấm **Khoanh vùng**, khoanh chỗ cần đổi, ví dụ cái nơ, rồi bấm **Nhờ AI vẽ lại vùng này**. Gõ điều
+  muốn có trong vùng và gửi như mọi yêu cầu. Phần ngoài vùng giữ như cũ. Khoanh chạm mép ảnh thì AI vẽ thêm được ra ngoài mép, ví dụ đội
+  mũ cho gấu. AI vẽ lệch quá, không ghép vào được, thì ảnh về nguyên như AI vẽ và có dấu `!`.
+- **Cắt khung** (`C`): kéo khung quanh phần cần lấy rồi bấm **Cắt**.
+- **So hai ảnh** (`V`): kéo vạch ở giữa để so với ảnh gốc. Chọn hai ảnh trước thì so hai ảnh đó.
+- **Lưu PNG**, trong menu chuột phải: ảnh nằm trong `asset-board/png/`, không lẫn với ảnh xuất cho game.
+
+![Sửa ảnh: chọn cái nơ bằng đũa thần rồi đổi màu, bên phải là ảnh ở cỡ trong game](docs/anh/sua-anh.png)
+
+![Khoanh vùng cái nơ rồi nhờ AI vẽ lại vùng này](docs/anh/khoanh-vung.png)
+
+![So bản gốc và bản mới của tách sứ](docs/anh/so-hai-anh.png)
+
+Trong khung mô tả ở dưới:
+
+- Gõ `@` rồi chọn một ảnh để nhắc tới nó, ví dụ “nơ giống @Thỏ 1”. Ảnh đó được gửi kèm cho AI xem. Mỗi ảnh mới kèm được nhiều nhất
+  4 ảnh, tính cả ảnh đang vẽ lại.
+- Gõ `<màu>`, hoặc từ nào khác trong hai dấu `<` `>`, rồi điền các giá trị: đỏ, xanh lá, vàng. Mỗi giá trị ra một ảnh.
+
+![Ba bản nơ đỏ, xanh lá, vàng từ một câu](docs/anh/thu-nhieu-mau.png)
+
+## Canvas tự xếp
+
+Mỗi lần tạo ảnh, board xếp lại cả canvas cho dễ nhìn: ô chờ đứng bên phải ảnh gốc, ảnh cùng một món nằm gần nhau, rồi màn hình chuyển
+tới chỗ ảnh đang vẽ.
+
+- **Trả ảnh về chỗ cũ**: bấm **Trả về chỗ cũ** trong thông báo vừa hiện, hoặc bấm nút **Tự xếp** (hình ba ô nối nhau) ở góc phải trên rồi chọn
+  **Trả ảnh về chỗ trước khi tự xếp**. Ảnh đang nhờ vẽ vẫn về, và từ đó board này không tự xếp nữa. Còn `⌘Z` thì bỏ luôn yêu cầu vừa tạo.
+- **Tắt hoặc bật lại cho một board**: bấm nút **Tự xếp**, chọn **Tự xếp mỗi khi tạo ảnh**. Mỗi board nhớ riêng, ai làm chung board đó
+  cũng theo.
+- **Đổi cách xếp**: trong menu đó chọn **Theo món**, **Theo ảnh gốc**, **Lưới**… Những lần sau board xếp theo cách đó.
+- **Làm chung qua Git**: hai người cùng nhờ vẽ một lúc thì sau khi gộp, board tự xếp lại một lần, hai máy thấy như nhau. Mọi người nên
+  cùng lên bản mới, vì bản cũ sửa board thì lựa chọn tắt tự xếp bị mất.
+
+## Phím tắt
+
+| Phím | Việc |
+| --- | --- |
+| `K` | Chốt, nhấn lần nữa là bỏ chốt |
+| `X` | Bỏ ảnh khỏi canvas. Muốn thấy lại thì bấm chuột phải trên nền, chọn **Hiện ảnh đã bỏ** |
+| `R` | Vẽ lại từ ảnh đang chọn |
+| `N` | Tạo thêm bản mới của món đó |
+| `L` | Lấy lại câu mô tả của ảnh đang chọn, kể cả ô bị từ chối: sửa câu đó rồi vẽ lại |
+| `E`, `C` | Sửa ảnh, cắt khung |
+| `V` | So với ảnh gốc, hoặc so hai ảnh đang chọn |
+| `Tab` | Sang ảnh kế tiếp |
+| `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
+| Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
+| `F`, `A` | Xem hết, xếp lại cả canvas. Đang chọn từ hai ảnh thì `A` chỉ xếp các ảnh đó |
+| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa tạo: các ô chờ biến mất, ảnh khác về chỗ cũ, ChatGPT dừng vẽ. Đã gửi vào chat của iVisual thì ảnh vẫn có thể về |
+| `?` | Xem hết các phím |
+
+Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.
+
+## Khi gặp trục trặc
+
+| Thấy gì | Làm gì |
+| --- | --- |
+| Phím tắt không ăn | Tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại |
+| Các món lệch phong cách nhau | Thêm ảnh mẫu và quy tắc cho [bộ phong cách](#bước-2-chọn-bộ-phong-cách), rồi vẽ lại món bị lệch |
+| Ô chờ báo lỗi | Bấm **Thử lại** trên ô. Muốn đổi câu mô tả thì chọn ô đó, nhấn `L`, sửa rồi vẽ lại |
+| Ảnh có dấu `!` | Board không chắc đã cắt hoặc ghép đúng. Mở ra xem, cần thì cắt lại (`C`) hoặc vẽ lại (`R`) |
+| Ảnh về nhầm món | Bấm chuột phải vào ảnh, chọn **Chuyển sang món khác** |
+| Board báo **Chỉ xem** | Một Asset Board khác đang mở thư mục này. Đóng nó, kể cả cửa sổ dòng lệnh nếu có |
+| Lỡ tay xoá hay đổi | `⌘Z`. Món, board và ảnh xuất đã bỏ thì tìm trong `asset-board/trash/` |
+
+Lỗi khi nối ChatGPT xem ở [Nối với ChatGPT](#nối-với-chatgpt), lỗi khi nhờ AI viết xem ở [docs/nho-ai-viet.md](docs/nho-ai-viet.md#khi-không-được).
 
 ## Dữ liệu gửi về nhóm làm app
 
@@ -102,72 +335,6 @@ Board và ảnh nằm trong thư mục `asset-board/` cạnh hai file trên. Mu�
 ```bash
 node mo-board.mjs /duong/dan/toi/project
 ```
-
-## Làm một bộ món
-
-1. Tạo board rồi dán danh sách món từ Google Sheets hoặc Excel. Chỉ cần một món thì gõ thẳng mô tả vào khung ở dưới.
-2. Mở khung ở dưới, chọn bộ phong cách: tối đa 3 ảnh mẫu và một câu quy tắc vẽ, đi kèm mọi yêu cầu.
-3. Bấm **Tạo cả loạt**, đánh dấu món cần vẽ và chọn số bản, rồi bấm **Vẽ bằng ChatGPT**. Dùng iVisual thì nút đó là **Chép yêu cầu**: dán vào
-   chat của iVisual rồi gửi. Canvas để sẵn ô chờ, ảnh xong tự về từng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó.
-4. Bấm vào ảnh ưng rồi nhấn `K` để chốt, ảnh có dấu tích xanh. Muốn đổi gì thì nhấn `R` rồi gõ điều muốn đổi: bản mới nằm cạnh
-   ảnh cũ, có mũi tên nối.
-5. Bấm nút xuất ở góc phải trên, rồi **Xuất vào thư mục**. Ảnh nằm trong `asset-board/exports/`. Ảnh nào đã sửa tay ở đó thì lần
-   xuất sau được giữ nguyên. Đổi bản chốt, cỡ của món, khung vuông hay chừa mép thì
-   ảnh sửa tay chuyển vào `asset-board/trash/`, board có báo.
-
-Ảnh có sẵn thì kéo từ máy vào canvas: thả lên ảnh nào là vào món đó, thả ra chỗ trống thì board hỏi ảnh của món nào. Kéo ảnh trên
-canvas đi đâu cũng được, ảnh nằm yên ở đó tới lần canvas tự xếp sau (xem [Canvas tự xếp](#canvas-tự-xếp)); thả ảnh lên một dòng của
-danh sách món thì ảnh sang món đó. Bấm chuột phải để xem mọi việc làm được với một ảnh.
-
-| Phím | Việc |
-| --- | --- |
-| `K` | Chốt, nhấn lần nữa là bỏ chốt |
-| `X` | Bỏ ảnh khỏi canvas. Muốn thấy lại thì bấm chuột phải trên nền, chọn **Hiện ảnh đã bỏ** |
-| `R` | Vẽ lại từ ảnh đang chọn |
-| `N` | Tạo thêm bản mới của món đó |
-| `L` | Lấy lại câu mô tả của ảnh đang chọn, kể cả ô bị từ chối: sửa câu đó rồi vẽ lại |
-| `E`, `C` | Sửa ảnh, cắt khung |
-| `V` | So với ảnh gốc, hoặc so hai ảnh đang chọn |
-| `Tab` | Sang ảnh kế tiếp |
-| `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
-| Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
-| `F`, `A` | Xem hết, xếp lại cả canvas. Đang chọn từ hai ảnh thì `A` chỉ xếp các ảnh đó |
-| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa tạo: các ô chờ biến mất, ảnh khác về chỗ cũ, ChatGPT dừng vẽ. Đã gửi vào chat của iVisual thì ảnh vẫn có thể về |
-| `?` | Xem hết các phím |
-
-Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.
-
-## Canvas tự xếp
-
-Mỗi lần tạo ảnh, board xếp lại cả canvas cho dễ nhìn: ô chờ đứng bên phải ảnh gốc, ảnh cùng một món nằm gần nhau, rồi màn hình chuyển
-tới chỗ ảnh đang vẽ.
-
-- **Trả ảnh về chỗ cũ**: bấm **Trả về chỗ cũ** trong thông báo vừa hiện, hoặc bấm nút **Tự xếp** (hình ba ô nối nhau) ở góc phải trên rồi chọn
-  **Trả ảnh về chỗ trước khi tự xếp**. Ảnh đang nhờ vẽ vẫn về, và từ đó board này không tự xếp nữa. Còn `⌘Z` thì bỏ luôn yêu cầu vừa tạo.
-- **Tắt hoặc bật lại cho một board**: bấm nút **Tự xếp**, chọn **Tự xếp mỗi khi tạo ảnh**. Mỗi board nhớ riêng, ai làm chung board đó
-  cũng theo.
-- **Đổi cách xếp**: trong menu đó chọn **Theo món**, **Theo ảnh gốc**, **Lưới**… Những lần sau board xếp theo cách đó.
-- **Làm chung qua Git**: hai người cùng nhờ vẽ một lúc thì sau khi gộp, board tự xếp lại một lần, hai máy thấy như nhau. Mọi người nên
-  cùng lên bản mới, vì bản cũ sửa board thì lựa chọn tắt tự xếp bị mất.
-
-## Sửa, so và thử nhiều bản
-
-Chọn một ảnh trên canvas rồi làm tiếp với nó. Sửa, cắt hay vẽ lại đều ra một bản mới nằm cạnh, ảnh cũ giữ nguyên.
-
-- **Sửa ảnh** (`E`): tô cọ, tẩy, đóng dấu, thêm chữ, chỉnh màu ngay trong board, xong thì bấm **Lưu thành bản mới**. Ảnh cũ đang chốt
-  thì bản mới được chốt thay, tên file xuất ra vẫn như trước.
-- **Chỉ vẽ lại một vùng**: nhấn `R`, bấm **Khoanh vùng**, khoanh chỗ cần đổi, ví dụ cái nơ, rồi bấm **Nhờ AI vẽ lại vùng này**. Gõ điều
-  muốn có trong vùng và gửi như mọi yêu cầu. Phần ngoài vùng giữ như cũ. Khoanh chạm mép ảnh thì AI vẽ thêm được ra ngoài mép, ví dụ đội
-  mũ cho gấu. AI vẽ lệch quá, không ghép vào được, thì ảnh về nguyên như AI vẽ và có dấu `!`.
-- **Cắt khung** (`C`): kéo khung quanh phần cần lấy rồi bấm **Cắt**.
-- **So hai ảnh** (`V`): kéo vạch ở giữa để so với ảnh gốc. Chọn hai ảnh trước thì so hai ảnh đó.
-- **Lưu PNG**, trong menu chuột phải: ảnh nằm trong `asset-board/png/`, không lẫn với ảnh xuất cho game.
-
-Trong khung mô tả ở dưới:
-
-- Gõ `@` rồi chọn một ảnh để nhắc tới nó, ví dụ “nơ giống @Thỏ 1”. Ảnh đó được gửi kèm cho AI xem. Mỗi ảnh mới kèm được nhiều nhất
-  4 ảnh, tính cả ảnh đang vẽ lại.
-- Gõ `<màu>`, hoặc từ nào khác trong hai dấu `<` `>`, rồi điền các giá trị: đỏ, xanh lá, vàng. Mỗi giá trị ra một ảnh.
 
 ## Gắn vào iVisual
 
