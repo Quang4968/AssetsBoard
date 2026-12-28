@@ -1,9 +1,10 @@
 /**
  * Asset Board as an app of its own: one window with the page, and in this process the server that reads and writes the files of one folder.
- *   "Asset Board" [--folder <folder>] [--quiet]
- * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs.
+ *   "Asset Board" [--folder <folder>] [--quiet [--codex <program>]]
+ * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs. --codex: a stand-in for the Codex of the
+ * ChatGPT app, only there.
  */
-import { app, BrowserWindow, dialog, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, powerSaveBlocker, screen, session, shell } from 'electron';
 import { once } from 'node:events';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -14,7 +15,7 @@ import { startServer } from './board/server/server.js';
 import { offerTextMenu, showMenu } from './menu.mjs';
 import { openSettings } from './settings.mjs';
 
-const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' } }, strict: false, allowPositionals: true });
+const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' }, codex: { type: 'string' } }, strict: false, allowPositionals: true });
 // Before the app is ready, or its icon would jump in the Dock.
 if (options.quiet) app.setActivationPolicy('accessory');
 
@@ -51,9 +52,12 @@ function folderOf(path) {
   return around && existsSync(join(around, 'asset-board/boards')) ? around : path;
 }
 
+/** Whoever has this app and nothing else can have pictures drawn: with the ChatGPT of this machine. */
+const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExternal(address); }, ...(options.quiet && options.codex && { program: [options.codex] }) };
+
 async function start(folder) {
   if (folder === HOME) await mkdir(folder, { recursive: true });
-  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, log });
+  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, chatgpt, log });
   // A network disk may never answer, and everything else waits for this, even the end.
   const server = await Promise.race([starting, sleep(GONE)]);
   if (server) return { folder, server };
@@ -84,14 +88,24 @@ const QUESTIONS = {
   },
   silent: { message: 'Asset Board đang không trả lời', detail: 'Có thể còn phần chưa lưu, ví dụ ảnh đang sửa dở. Quay lại để đợi thêm, hoặc làm tiếp và mất phần đó.' },
 };
+const drawing = (count) => ({
+  message: `ChatGPT đang vẽ, còn ${count} ảnh`,
+  detail: 'Làm tiếp là dừng vẽ: ảnh đang vẽ dở sẽ mất mà vẫn tính lượt. Các ảnh còn lại để đó, lần sau mở board này rồi bấm Vẽ tiếp.',
+});
 
-/** Asks before something is lost. `anyway`: the button that goes on all the same. */
-async function mayLeave(anyway) {
+async function ask(question, anyway) {
+  show();
+  const { response } = await dialog.showMessageBox(win, { type: 'warning', ...question, buttons: ['Quay lại', anyway], defaultId: 0, cancelId: 0 });
+  return response === 1;
+}
+
+/** Asks before something is lost. `anyway`: the button that goes on all the same. `stops`: the server ends as well, and with it whatever ChatGPT still draws. */
+async function mayLeave(anyway, stops = true) {
+  const count = stops ? board.server.drawing() : 0;
+  if (count && !(await ask(drawing(count), anyway))) return false;
   const found = await lookAtPage();
   if (found === 'saved') return true;
-  show();
-  const { response } = await dialog.showMessageBox(win, { type: 'warning', ...QUESTIONS[found], buttons: ['Quay lại', anyway], defaultId: 0, cancelId: 0 });
-  if (!response) return false;
+  if (!(await ask(QUESTIONS[found], anyway))) return false;
   // A page that hangs neither closes nor loads anything. Without its process it begins anew.
   if (await lookAtPage() === 'silent') {
     const gone = once(win.webContents, 'render-process-gone');
@@ -138,7 +152,18 @@ async function choose() {
   if (path) await open(path);
 }
 
-const reload = () => inTurn(async () => { if (await mayLeave('Vẫn tải lại')) win.webContents.reload(); });
+const reload = () => inTurn(async () => { if (await mayLeave('Vẫn tải lại', false)) win.webContents.reload(); });
+
+/**
+ * A Mac that falls asleep by itself cuts the line to ChatGPT, and whatever is being drawn is lost and paid for. The person has nothing to do meanwhile and may
+ * have gone. The screen goes dark as ever.
+ */
+let awake = null;
+setInterval(() => {
+  const isDrawing = (board?.server.drawing() ?? 0) > 0;
+  if (isDrawing && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!isDrawing && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+}, 5000);
 
 /** The title, the menu and what is remembered say which folder is open. */
 function refresh() {

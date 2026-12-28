@@ -1,11 +1,11 @@
 /** The real store on a project in memory, with drawn pictures and an agent that answers: for looking at the screens alone. Not part of the product. */
 import { newLetters } from '../../src/core/ids.ts';
-import type { Id, Item, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
+import type { Id, Item, Painter, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
 import { createStore } from '../../src/web/app/store.ts';
 import { insideOf } from '../../src/core/ids.ts';
 import type { Host } from '../../src/shared/types.ts';
 import { createPictures } from '../../src/web/image/pictures.ts';
-import { item, request, shot, style, variant, world, type World } from './world.ts';
+import { item, painter, request, shot, style, variant, world, type World } from './world.ts';
 
 const THINGS: [name: string, note: string, shape: [number, number]][] = [
   ['Gấu bông', 'nâu, đeo nơ xanh, ngồi', [310, 400]], ['Lọ thuỷ tinh', 'trong, hơi xanh', [250, 380]], ['Tách sứ', 'trắng, viền vàng', [400, 300]], ['Phới đánh trứng', 'dây thép, cán gỗ', [380, 400]],
@@ -14,7 +14,7 @@ const THINGS: [name: string, note: string, shape: [number, number]][] = [
 ];
 const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', 'Ô gấp', 'Vali da', 'Lồng đèn'];
 
-export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean }
+export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null }
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
@@ -79,7 +79,7 @@ async function redrawn(original: Blob, inside: Blob, width: number, height: numb
   });
 }
 
-export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false }: FakeOptions = {}): Promise<Fake> {
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
   const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
     const [, , [w, h]] = THINGS[n % THINGS.length]!;
@@ -115,6 +115,7 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   for (const [path, blob] of pictures) if (path.includes('/')) disk.boards.get('do-choi')?.pictures.set(path, blob);
   for (const [n, file] of refs.entries()) disk.refs.set(`mem-abcd/${file}`, await drawn(200, 200, (g) => drawThing(g, n + 3, 10, 10, 180, 180)));
   disk.writer = !reading;
+  if (state) disk.painter = painter({ state, back: new Date(Date.now() + 90 * 60_000).toISOString() });
 
   const api = disk.api();
   const refUrls = new Map<string, string>();
@@ -146,6 +147,7 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
         const found = disk.drop(slug, file, '');
         disk.boards.get(slug)!.inbox.set(file, { data: sheet, modified: found.modified });
         disk.emit({ type: 'inbox', slug, file: { ...found, size: sheet.size } });
+        if (disk.painter) disk.emit({ type: 'painter', painter: disk.painter });
       }
     },
   };

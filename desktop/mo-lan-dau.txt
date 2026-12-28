@@ -5,6 +5,8 @@ Asset Board cho Mac chip Apple (M1 trở lên), macOS 13 trở lên
 3. Mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật, kéo xuống dưới, bấm Vẫn mở (Open Anyway) cạnh dòng Asset Board.
    Máy hỏi lại thì bấm Vẫn mở lần nữa, hỏi mật khẩu thì nhập mật khẩu đăng nhập máy.
    Từ lần sau bấm đúp là mở.
+4. Muốn vẽ ảnh thì cài app ChatGPT (chatgpt.com/download), mở lên và đăng nhập một lần. Cần gói Plus trở lên hoặc tài khoản công ty.
+   Trong Asset Board bấm Vẽ bằng ChatGPT rồi làm theo cửa sổ hiện ra.
 
 Board và ảnh nằm trong thư mục Asset Board ở thư mục nhà của bạn. Muốn dùng thư mục của game hoặc board đã làm trước đây:
 menu Tệp > Mở thư mục khác, chọn thư mục đang chứa thư mục asset-board. macOS hỏi quyền vào thư mục thì bấm Cho phép (Allow).

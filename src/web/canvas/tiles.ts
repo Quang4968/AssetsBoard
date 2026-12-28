@@ -1,7 +1,7 @@
 /** All pictures of the board: which of their frames are in the page, where they are, and the arrows between them. */
 import { grown, holds, meets, type Box } from '../../core/box.ts';
 import { PAD, TILE, type Tile } from '../../core/places.ts';
-import type { AppState, BoardFull, Id, Spot } from '../../shared/types.ts';
+import type { AppState, Id, Spot } from '../../shared/types.ts';
 import type { Desk } from '../app/desk.ts';
 import { h } from '../app/dom.ts';
 import { createArrows, linksOf } from './arrows.ts';
@@ -158,10 +158,10 @@ export function createTiles(desk: Desk, ground: Ground, moved: () => void): Laye
   };
 
   /** The board is another one than before. `isDue`: the frame of this picture has more to say again than its own news. */
-  const relist = (open: BoardFull | null, areAll: boolean, isDue: (id: Id) => boolean) => {
+  const relist = ({ open, painter, view: { rejected } }: AppState, isDue: (id: Id) => boolean) => {
     const before = entries;
     const from = new Map<Id, Spot>();
-    entries = new Map(shownOf(open, areAll).map((shown) => {
+    entries = new Map(shownOf(open, rejected, painter?.drawing).map((shown) => {
       const { tile } = shown;
       const old = before.get(tile.id);
       if (!old) return [tile.id, { ...shown, view: null, isOn: false }];
@@ -195,8 +195,10 @@ export function createTiles(desk: Desk, ground: Ground, moved: () => void): Laye
     if (open?.slug !== before?.open?.slug) clear();
     // Who may write says whether buttons work, and the board how the files of the chosen ones will be called.
     const [isOther, isNamed] = [project?.writer !== before?.project?.writer, open?.board !== before?.open?.board];
-    if (open !== before?.open || view.rejected !== before?.view.rejected || isOther) {
-      relist(open, view.rejected, (id) => isOther || (isNamed && (chosen.has(id) || id === hovered)));
+    // What ChatGPT is at work on is nothing to ask for again.
+    const isAtWork = state.painter !== before?.painter && state.painter?.drawing.join() !== before?.painter?.drawing.join();
+    if (open !== before?.open || view.rejected !== before?.view.rejected || isOther || isAtWork) {
+      relist(state, (id) => isOther || (isNamed && (chosen.has(id) || id === hovered)));
     }
     if (view.chosen !== before?.view.chosen) choose(view.chosen);
     if (view.arrows !== before?.view.arrows) areArrowsDue = true;

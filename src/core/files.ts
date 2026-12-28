@@ -121,18 +121,23 @@ function readVariant(json: unknown): Variant {
   };
 }
 
-/** Most requests can still be read by a version from before there were named pictures, filled marks and outlined parts. */
-export const formatOf = (shots: Shot[]): number =>
-  (shots.some(({ named, fill, area }) => named.length || Object.keys(fill).length || area) ? REQUEST_FORMAT : FORMAT);
+/**
+ * Most requests can still be read by an older version. Not one that ChatGPT was asked for (3), nor one with named pictures, filled marks or an outlined part
+ * (2): it would write them without that.
+ */
+export const formatOf = (shots: Shot[], by?: Request['by']): number =>
+  (by ? REQUEST_FORMAT : shots.some(({ named, fill, area }) => named.length || Object.keys(fill).length || area) ? 2 : FORMAT);
 
 export function readRequest(json: unknown): Request {
   const raw = unpack(json, REQUEST_FORMAT);
   const shots = once(list(raw.shots).map(readShot), (shot) => shot.file);
+  const by = raw.by === 'chatgpt' ? raw.by : undefined;
   return {
-    format: formatOf(shots),
+    format: formatOf(shots, by),
     id: must(raw.id, isRequestId, 'số yêu cầu'),
     mode: oneOf(raw.mode, ['sheet', 'single'], 'sheet'),
     styleId: isId(raw.styleId) ? raw.styleId : null,
+    ...(by && { by }),
     createdAt: time(raw.createdAt),
     shots,
   };

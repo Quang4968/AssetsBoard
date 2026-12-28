@@ -5,8 +5,8 @@
 
 /** Version of the files on disk. A newer number is refused, never rewritten. */
 export const FORMAT = 1;
-/** That of a request with named pictures, filled marks or an outlined part: a version from before there were any would write it without them. */
-export const REQUEST_FORMAT = 2;
+/** The highest one of a request, see formatOf in core/files.ts: a version from before there were named pictures, or ChatGPT, would write it without them. */
+export const REQUEST_FORMAT = 3;
 /** Version of the contract between the module and the app that hosts it. */
 export const CONTRACT = 1;
 
@@ -19,8 +19,10 @@ export const MAX_PICTURES = 4;
 export const MAX_REFS = 3;
 /** Items drawn on one sheet. */
 export const SHEET_ITEMS = 6;
-/** Minutes one picture takes on a sharing machine (measured 41 to 61 s). */
+/** Minutes one picture takes, on a sharing machine as with ChatGPT (measured 41 to 61 s). */
 export const MINUTES_PER_SHOT = 1;
+/** Pictures that ChatGPT draws at the same time. Twelve at once took no longer than one (measured 45 to 60 s). */
+export const AT_ONCE = 6;
 
 export type Id = string;
 
@@ -134,16 +136,20 @@ export interface Variant {
 export type ShotMode = 'sheet' | 'single';
 /** failed: the tool refused or the picture was unusable, can be asked for again. cancelled: the person gave up on it. */
 export type ShotState = 'waiting' | 'done' | 'failed' | 'cancelled';
+/** Who draws. chat: the agent that gets the text of a request from the person. chatgpt: ChatGPT on this machine, which the board asks by itself. */
+export type Artist = 'chat' | 'chatgpt';
 
 /** `asset-board/boards/<slug>/requests/R001kqvm.json`, with the text for the agent beside it in `R001kqvm.md`. */
 export interface Request {
-  /** REQUEST_FORMAT where an older version would lose something of it, otherwise FORMAT. */
+  /** Higher than FORMAT where an older version would lose something of it. */
   format: number;
   /** R001 and up per board, with four letters behind it (R001kqvm): two people may both make the next one before they share their work. People see R001. */
   id: Id;
   mode: ShotMode;
   /** The style it was made with. Its rules are in the prompts, so its pictures go with them even when the board changes its style meanwhile. */
   styleId: Id | null;
+  /** Set when ChatGPT was asked last. Then its text is no work for a chat agent. */
+  by?: 'chatgpt';
   createdAt: string;
   shots: Shot[];
 }
@@ -210,7 +216,36 @@ export interface Project {
   readKey: string;
   /** This server can open a folder of the project in Finder or Explorer by itself. */
   opens: boolean;
+  /** This server may ask ChatGPT on this machine to draw. */
+  paints: boolean;
+  /** Who draws as long as the person has not chosen. */
+  usual: Artist;
 }
+
+/** ChatGPT on this machine, as far as the server knows it. */
+export interface Painter {
+  /**
+   * looking: nobody has asked yet, or the answer is on its way. missing: there is no ChatGPT app. old: there is one that cannot be asked from outside.
+   * out: nobody is signed in, or OpenAI does not take that sign-in any more. signing: the page to sign in is open in the browser. offline: OpenAI cannot be
+   * reached. free: the plan of this account draws nothing here. spent: nothing is left until `back`. capped: nothing is left of what the company allows, and
+   * only whoever runs its account can change that. ready: it draws.
+   */
+  state: 'looking' | 'missing' | 'old' | 'out' | 'signing' | 'offline' | 'free' | 'spent' | 'capped' | 'ready';
+  /** The address the person signed in with, null when it is not known. */
+  account: string | null;
+  /** As OpenAI calls it, e.g. `plus`. */
+  plan: string | null;
+  /** What the next picture costs: some of what the plan allows for, credits that were bought beside it, or money, by the price of the API. */
+  pays: Pays;
+  /** Percent of what the plan allows for now, and when it begins anew. */
+  used: number | null;
+  back: string | null;
+  /** Files of the shots that are being drawn or wait for their turn, on every board of the project. */
+  drawing: string[];
+  /** Why nothing new is begun for now, as a sentence. It goes on by itself. */
+  waits: string | null;
+}
+export type Pays = 'plan' | 'credits' | 'api';
 
 export interface InboxFile {
   file: string;
@@ -222,13 +257,15 @@ export interface InboxFile {
 
 /** Lines of GET /api/events (server-sent events, one JSON object per message). */
 export type ServerEvent =
-  /** `program`: the build whose pages the server hands out. A page that hears of another one is out of date. */
-  | { type: 'hello'; writer: boolean; program?: string }
+  /** `program`: the build whose pages the server hands out. A page that hears of another one is out of date. `painter`: where Project.paints is true. */
+  | { type: 'hello'; writer: boolean; program?: string; painter?: Painter }
   /** A finished picture or a status text arrived in a board's inbox. */
   | { type: 'inbox'; slug: string; file: InboxFile }
   /** Files changed outside the page (Git, another window), or the style the board uses: load the board and the project again. An empty slug: only the project. */
   | { type: 'changed'; slug: string }
-  | { type: 'writer'; writer: boolean };
+  | { type: 'writer'; writer: boolean }
+  /** Something about ChatGPT, or about what it draws, is another now. */
+  | { type: 'painter'; painter: Painter };
 
 /**
  * The page's only way to the server. Every call throws ApiError when the server says no.
@@ -255,6 +292,10 @@ export type ServerEvent =
  * PUT    /api/styles/:id                     StyleSet
  * PUT    /api/styles/:id/refs/:file          PNG bytes
  * POST   /api/open                           {path}                    (opens a folder, only where Project.opens is true)
+ * GET    /api/painter                                                  -> Painter, asked anew  (this and the next three only where Project.paints is true)
+ * POST   /api/painter/signin                                           -> Painter  (opens the page to sign in, in the person's browser)
+ * POST   /api/painter/app                                              (opens the page where the ChatGPT app can be got)
+ * POST   /api/boards/:slug/draw              {requests, pays}          -> Painter  (has ChatGPT draw what these requests wait for)
  * GET    /img/<path under asset-board/>?k=<read key>                   -> picture, for <img>
  *
  * Every /api call carries `Authorization: Bearer <token>` and `X-Page: <page id>`; a write is announced as `changed`
@@ -291,6 +332,14 @@ export interface Api {
   putRef(styleId: Id, file: string, png: Blob): Promise<void>;
   /** The path is relative to the project folder, like in the message `reveal`. */
   openFolder(path: string): Promise<void>;
+  painter(): Promise<Painter>;
+  signIn(): Promise<Painter>;
+  getApp(): Promise<void>;
+  /**
+   * The pictures come through the inbox, like those of the chat agent. What is drawn already is not begun once more. `pays`: what the person has agreed to.
+   * When it would cost something else, nothing more is begun.
+   */
+  draw(slug: string, requests: Id[], pays: Pays): Promise<Painter>;
   /** Address for an <img>. */
   pictureUrl(slug: string, folder: 'images' | 'thumbs', file: string): string;
   refUrl(styleId: Id, file: string): string;
@@ -404,6 +453,8 @@ export interface ViewState {
   item: Id | null;
   /** Text in the paste-a-table window, null while it is closed. */
   pasting: string | null;
+  /** Who shall draw, once the person has said so. See app/way.ts for what holds until then. */
+  artist: Artist | null;
 }
 
 export interface Notice {
@@ -435,6 +486,10 @@ export interface AppState {
   view: ViewState;
   canUndo: boolean;
   canRedo: boolean;
+  /** Null where Project.paints is false, and until the server has told. */
+  painter: Painter | null;
+  /** Requests that ChatGPT was asked for and does not draw any more, e.g. because Asset Board was closed meanwhile. */
+  left: Id[];
   /** What the module is doing in the background, e.g. taking in pictures. */
   working: string | null;
   notices: Notice[];
@@ -540,6 +595,13 @@ export interface Store {
   resumeRequests(ids: Id[]): Promise<string>;
   /** Give up on the pictures of a request that have not come. */
   stopRequest(id: Id): void;
+  /** Has ChatGPT draw these requests, which wait for pictures. The person knows what `painter` says of the account and of what it costs. */
+  paint(ids: Id[]): Promise<void>;
+  /** Asks anew how ChatGPT is, unless that was done less than so many ms ago. `painter` tells. */
+  lookAtPainter(within?: number): Promise<void>;
+  /** Opens the page to sign in, or the one where the app can be got, in the person's browser. */
+  signIn(): Promise<void>;
+  getApp(): Promise<void>;
   /** Add pictures by hand to an item; null: each becomes a new one, called like its file. `at`: where on the canvas, otherwise beside its other pictures. */
   dropPictures(itemId: Id | null, files: File[], at?: Spot): Promise<void>;
 

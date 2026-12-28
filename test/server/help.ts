@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -40,6 +40,19 @@ export async function serve(t: TestContext, project = tempFolder(t), options: Pa
   later(t, () => server.stop());
   return { ...server, project };
 }
+
+/** A stand-in for Codex that behaves like its scenario says, see dev/fake-codex.mjs. `set` changes some of it from now on. */
+export function codex(t: TestContext, scenario: object = {}) {
+  const path = join(tempFolder(t), 'scenario.json');
+  let now = scenario;
+  const set = (more: object) => { now = { ...now, ...more }; writeFileSync(path, JSON.stringify(now)); };
+  set({});
+  return { path, set, program: [process.execPath, join(import.meta.dirname, '../../dev/fake-codex.mjs'), path] as const };
+}
+/** Everything a stand-in was asked, the first call first. */
+export const asked = (path: string): { pid: number; method?: string; params: any }[] => {
+  try { return readFileSync(`${path}.log`, 'utf8').trim().split('\n').map((line) => JSON.parse(line)); } catch { return []; }
+};
 
 export interface Answer { status: number; headers: Headers; text: string; json: any }
 

@@ -6,6 +6,7 @@
  */
 import { MAX_REFS } from '../shared/types.ts';
 import type { Board, BoardFull, Id, Item, Layout, Request, Shot, ShotState, StyleSet, Variant, VariantState } from '../shared/types.ts';
+import { formatOf } from './files.ts';
 import { joinPlaces } from './joinplaces.ts';
 import { byRank } from './rank.ts';
 import { byNumber } from './request.ts';
@@ -110,7 +111,11 @@ function joinRequests(base: Request[], mine: Request[], theirs: Request[]): Requ
   const joined = [...new Set([...their.keys(), ...my.keys()])].flatMap((id) => {
     const [b, m, t] = [was.get(id), my.get(id), their.get(id)];
     if (!m || !t) return b && same(b, m ?? t) ? [] : [(m ?? t)!];
-    return [known({ ...t, shots: t.shots.map((shot) => joinShot(shot, b, m)) }, t, m)];
+    // Whoever had somebody else go on with it did that later than the other one took a picture of it in.
+    const { by } = b && m.by === b.by ? t : m;
+    const { by: _theirs, ...rest } = t;
+    const shots = t.shots.map((shot) => joinShot(shot, b, m));
+    return [known({ ...rest, format: formatOf(shots, by), ...(by && { by }), shots }, t, m)];
   });
   return knownList(joined.sort(byNumber), theirs);
 }

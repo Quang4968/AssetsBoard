@@ -39,7 +39,8 @@ async function waitingShots(requests) {
   const all = await folder(requests);
   const files = all.filter((name) => /^R\d+[a-z]*\.json$/.test(name) && all.includes(name.replace(/json$/, 'md'))).sort((a, b) => number(a) - number(b));
   const found = await Promise.all(files.map(async (name) => JSON.parse(await readFile(join(requests, name), 'utf8'))));
-  return found.flatMap(({ shots }) => shots).filter(({ state }) => state === 'waiting');
+  // What ChatGPT was asked for is not for it either.
+  return found.filter(({ by }) => !by).flatMap(({ shots }) => shots).filter(({ state }) => state === 'waiting');
 }
 
 async function pictureFor(shot, source, board) {

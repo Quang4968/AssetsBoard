@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import type { BoardFull, Item, TableRow } from '../../../src/shared/types.ts';
 import { tableLines } from '../../../src/web/panels/lines.ts';
 import { spelled } from '../../../src/web/panels/pattern.ts';
-import { again, handed, minutes, moment, together } from '../../../src/web/panels/words.ts';
+import { again, minutes, moment, onlyMissing, together } from '../../../src/web/panels/words.ts';
 
 const item = (id: string, name: string, code = ''): Item => ({ format: 1, id, rank: id, code, name, note: '', wanted: 1, size: null, start: 1, variants: [] });
 
-test('handing over once more has one name, which follows the host', () => {
-  const names = (askAgent: boolean) => [1, 3].map((n) => again({ askAgent, reveal: false }, n));
-  assert.deepEqual(names(false), ['Chép lại yêu cầu', 'Chép lại cả 3 yêu cầu']);
-  assert.deepEqual(names(true), ['Gửi lại vào chat', 'Gửi lại cả 3 vào chat']);
-  const both = [false, true].map((askAgent) => ({ askAgent, reveal: false }));
-  assert.deepEqual(both.map((can) => together(can, 3)), ['Chép cả 3 yêu cầu', 'Gửi cả 3 vào chat']);
-  assert.deepEqual(both.map(handed), ['Chép', 'Gửi']);
+test('handing over once more has one name, which follows the way it goes', () => {
+  assert.deepEqual([1, 3].map((n) => again('copy', n)), ['Chép lại yêu cầu', 'Chép lại cả 3 yêu cầu']);
+  assert.deepEqual([1, 3].map((n) => again('chat', n)), ['Gửi lại vào chat', 'Gửi lại cả 3 vào chat']);
+  assert.deepEqual([1, 3].map((n) => again('chatgpt', n)), ['Vẽ tiếp', 'Vẽ tiếp cả 3 yêu cầu']);
+  assert.deepEqual((['copy', 'chat'] as const).map((way) => together(way, 3)), ['Chép cả 3 yêu cầu', 'Gửi cả 3 vào chat']);
+  const kept = 'những ảnh còn thiếu, ảnh đã về giữ nguyên.';
+  assert.deepEqual((['copy', 'chat', 'chatgpt'] as const).map(onlyMissing), [`Chép lại chỉ xin ${kept}`, `Gửi lại chỉ xin ${kept}`, `Vẽ tiếp chỉ vẽ ${kept}`]);
 });
 
 test('times as people say them', () => {

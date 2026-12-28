@@ -1,8 +1,8 @@
 # Gắn Asset Board vào iVisual
 
 Tài liệu cho đội iVisual. Module gồm một trang web tĩnh và một server Node nhỏ chạy trên máy người dùng, cùng khuôn với tab
-Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào. Trang cần Chromium 120 trở lên, server cần
-Node 22 trở lên.
+Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt` (mục
+[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ), mặc định tắt). Trang cần Chromium 120 trở lên, server cần Node 22 trở lên.
 
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
 560 × 420 px.
@@ -44,8 +44,8 @@ await board.stop();                              // khi xong
   tab bên đó đóng.
 - `address` có mã truy cập ở phần sau dấu `#`. Không ghi địa chỉ này ra log.
 - Bỏ khung trước rồi mới gọi `stop()` và chờ nó xong. Đừng gọi trong `before-quit`: lúc đó trang còn mở, sửa đổi cuối sẽ mất.
-- Cổng được tính từ đường dẫn dự án nên lần nào cũng giống nhau. Trang nhớ board mở lần cuối, chỗ đang xem của từng board và cách
-  hiện canvas (màu nền, tên món, mũi tên) theo cổng đó.
+- Cổng được tính từ đường dẫn dự án nên lần nào cũng giống nhau. Trang nhớ board mở lần cuối, chỗ đang xem của từng board, cách
+  hiện canvas (màu nền, tên món, mũi tên) và ai vẽ theo cổng đó.
 - Server dừng đột ngột khi tab còn mở: giữ lại `board.token`, chạy lại với `token` đó, tab đang mở sẽ tự nối lại và lưu nốt phần dở.
   Chạy với mã mới thì tab cũ không lưu được nữa.
 
@@ -99,7 +99,7 @@ Ví dụ: `frame.contentWindow.postMessage({ source: 'ikame-host', type: 'theme'
 
 ## Ảnh được tạo thế nào
 
-Board không gọi model. Nó viết một file yêu cầu vào dự án, người dùng đưa một câu vào chat, agent của iVisual đọc file đó, gọi
+Trong iVisual, board không tự gọi model. Nó viết một file yêu cầu vào dự án, người dùng đưa một câu vào chat, agent của iVisual đọc file đó, gọi
 `generate_image` rồi lưu ảnh vào `inbox/`. Board để sẵn một ô chờ cho mỗi ảnh; thấy ảnh thì tự cắt và đặt vào ô của nó.
 
 Agent cần làm được những việc này:
@@ -121,6 +121,7 @@ phải sửa trang. Mỗi ảnh có `file`, `width`, `height`, `prompt` và các
 | `area` | File trong `images/`: ảnh `from` có viền hồng quanh vùng cần vẽ lại, rộng hơn khi vùng chạm mép ảnh, hoặc `null` |
 | `named` | Id các ảnh được nhắc bằng `@` |
 | `wish`, `fill` | Câu người dùng gõ (ảnh được nhắc viết là `@[id]`) và giá trị của những từ như `<màu>`. Đã nằm sẵn trong `prompt` |
+| `by` | Của cả yêu cầu, không phải của từng ảnh. Là `chatgpt` thì ChatGPT trên máy tạo ra yêu cầu đang vẽ: đừng vẽ. Không có thì vẽ |
 | `state` | Chỉ vẽ ảnh đang là `waiting`. Board ghi lại file này mỗi khi có ảnh về, có ảnh lỗi, người dùng bấm **Thử lại** hoặc bỏ yêu cầu |
 
 Gửi theo thứ tự `from`, `also`, `area`, `named`, rồi thêm ảnh mẫu của bộ phong cách cho tới khi đủ bốn. Prompt không có chữ
@@ -130,6 +131,25 @@ Chỉ vẽ yêu cầu có file `.md` cùng tên nằm cạnh. Không có file đ
 
 Không vẽ được ảnh nào thì ghi lý do vào `inbox/`, tên file như ảnh đó nhưng đuôi là `.error.txt`, ví dụ `R001kqvm-s01.error.txt`. Ô chờ
 hiện lý do đó và nút **Thử lại**.
+
+## Nhờ ChatGPT vẽ
+
+App Asset Board cho Mac không có iVisual nên nhờ app ChatGPT trên cùng máy vẽ, bằng tài khoản người dùng đăng nhập ở đó. Việc này tắt sẵn,
+chỉ bật khi gọi `startServer({ chatgpt: { openAddress } })`; `node dist/server/main.js` không có tuỳ chọn này. Khi bật, server làm thêm những
+việc sau:
+
+- Chạy chương trình `codex` nằm trong app ChatGPT và nói chuyện với nó qua stdin, stdout. Chương trình đó gọi OpenAI; server thì không.
+- Gửi prompt và ảnh mẫu của những yêu cầu người dùng bấm vẽ. Ảnh nằm ngoài `asset-board/`, kể cả qua liên kết, thì không gửi.
+- Lấy ảnh vẽ xong ở `~/.codex/generated_images/`, chép vào `inbox/` rồi xoá đúng file đó. Không đụng tới gì khác ngoài dự án.
+- Mở trang đăng nhập hoặc trang tải app bằng `openAddress`. Trang web của board không tự nêu được địa chỉ nào.
+
+**Không bật trong iVisual, trên máy share, hay trong bất cứ thứ gì bán ra hoặc chạy cho người khác dùng từ xa.** OpenAI cho app chạy tại máy
+dùng cách đăng nhập này, và ghi rõ là chưa bao giờ cho phép với dịch vụ thương mại hoặc dịch vụ đặt trên server
+([trang app-server](https://learn.chatgpt.com/docs/app-server), mục Auth endpoints). Với những trường hợp đó, họ chỉ sang
+[Sign in with ChatGPT](https://developers.openai.com/siwc).
+
+Mở cùng một thư mục ở app Asset Board và ở iVisual thì yêu cầu đang do ChatGPT vẽ có `by: "chatgpt"` và file `.md` của nó ghi là không còn gì
+để làm, nên agent không vẽ trùng. Bản module trước 0.2.0 báo file đó là của bản mới hơn và không ghi đè.
 
 ## File trong dự án
 
@@ -156,7 +176,7 @@ asset-board/
 ## An toàn
 
 - Server chỉ nghe trên `127.0.0.1`, chặn trang web khác gọi vào, và cần mã truy cập cho mọi việc.
-- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài.
+- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board.
 - Công cụ ảnh của iVisual để lại file ẩn cạnh ảnh có thông tin người chia sẻ máy. Board không đọc và không chép file đó.
 
 ## Khi cập nhật module

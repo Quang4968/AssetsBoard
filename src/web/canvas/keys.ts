@@ -5,7 +5,7 @@ import { isWindowOpen, isWriting } from '../app/dom.ts';
 import { isMac, isRetyped, RETYPED } from '../app/shortcuts.ts';
 import { toggleExport, toggleList } from '../panels/bars.ts';
 import { openHelp } from '../panels/help.ts';
-import { chosenPictures, shown } from './chosen.ts';
+import { chosenPictures, shown, withWords } from './chosen.ts';
 
 type Act = () => void;
 /** What a key does right now. Null: nothing, it is the browser's. */
@@ -100,10 +100,16 @@ export function listenToKeys(desk: Desk): void {
   /** Of several pictures it is not clear which one is meant. */
   const single = (run: (picture: Id) => void, done: string, letter: string): Key =>
     atMost(1, ([one]) => run(one!), `Mỗi lần chỉ ${done} một ảnh. Chọn một ảnh rồi nhấn ${letter}.`);
+  /** Also of one that could not be drawn: its words are what is changed then. */
+  const words: Key = () => {
+    const [one, ...others] = withWords(store.get());
+    if (one === undefined) return null;
+    return () => { if (others.length) store.notify('info', 'Mỗi lần chỉ lấy lại được câu mô tả của một ảnh. Chọn một ảnh rồi nhấn L.'); else act.words(one); };
+  };
   const plain: Record<string, Key> = {
     Escape: escape, Tab: tab, ArrowLeft: arrow(-1, 0), ArrowRight: arrow(1, 0), ArrowUp: arrow(0, -1), ArrowDown: arrow(0, 1),
     k: pictures(act.settle), x: turnDown, Delete: turnDown, Backspace: turnDown,
-    r: pictures(act.again), n: pictures(act.more), l: single(act.words, 'lấy lại được câu mô tả của', 'L'),
+    r: pictures(act.again), n: pictures(act.more), l: words,
     e: single(act.edit, 'sửa được', 'E'), c: single(act.crop, 'cắt được', 'C'),
     v: atMost(2, act.compare, 'Mỗi lần chỉ so được hai ảnh. Chọn hai ảnh rồi nhấn V.'),
     a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(root),

@@ -15,7 +15,7 @@ const project = realpathSync(folder);
 
 /** Opens a folder or an address the way a double click does. */
 function openThing(what) {
-  const isAddress = /^http:/.test(what);
+  const isAddress = /^https?:/.test(what);
   const [command, ...args] = process.platform === 'darwin' ? ['open', what]
     : process.platform === 'win32' ? (isAddress ? ['rundll32.exe', 'url.dll,FileProtocolHandler', what] : ['explorer.exe', what])
     : ['xdg-open', what];
@@ -75,7 +75,9 @@ const { startServer } = await import(pathToFileURL(join(here, 'dist/server/serve
 const log = options.includes('--verbose') ? (line) => console.log(line) : undefined;
 // A page of a program from before that knows nothing of updates: it would go on as it is, so it gets no entry any more.
 const token = last?.stamp ? last.token : undefined;
-const server = await startServer({ project, token, openFolder: openThing, log });
+// Nobody has tried it on Windows yet. Here people are used to iVisual: whoever wants ChatGPT to draw chooses it in the box.
+const chatgpt = process.platform === 'darwin' ? { openAddress: openThing } : undefined;
+const server = await startServer({ project, token, openFolder: openThing, chatgpt, log });
 const address = server.address();
 rmSync(note, { force: true });
 writeFileSync(note, JSON.stringify({ origin: server.origin, token: server.token, address, pid: process.pid, stamp }), { mode: 0o600, flag: 'wx' });

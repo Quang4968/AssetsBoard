@@ -39,7 +39,7 @@ test('an item whose rank is missing or cannot be used comes last', () => {
 test('an unusable id or format is refused with a sentence', () => {
   for (const read of [readBoard, readItem, readStyle, readRequest, readLayout]) {
     for (const id of [undefined, '', 5, 'a b', 'a/b', '..', 'x'.repeat(41), 'nul']) refuses(read, { format: 1, id }, /id|số yêu cầu/);
-    refuses(read, { format: read === readRequest ? 3 : 2, id: 'a' }, /bản mới hơn.*Cập nhật/, true);
+    refuses(read, { format: read === readRequest ? 4 : 2, id: 'a' }, /bản mới hơn.*Cập nhật/, true);
   }
   for (const json of [null, undefined, 'x', [], 3, {}, { id: 'a' }, { format: '1', id: 'a' }, { format: 0, id: 'a' }]) refuses(readItem, json, /hỏng/);
   for (const id of ['R1', 'R001KQVM', 'R001kqvmz', 'R001-a', 'R001k7']) refuses(readRequest, { format: 1, id }, /số yêu cầu/);
@@ -127,6 +127,11 @@ test('a version that would write a request without something of it cannot open i
   const formatOf = (about: object) => JSON.parse(writeJson(request('R001', [shot('R001-s01', ['a'], 'waiting'), shot('R001-s02', ['a'], 'done', about)]))).format;
   assert.deepEqual([{}, { from: 'v1', also: ['v2'], wish: 'nơ đỏ' }].map(formatOf), [1, 1]);
   assert.deepEqual([{ named: ['v2'] }, { fill: { màu: 'đỏ' } }, { from: 'v1', area: 'vung-k3v9.png' }].map(formatOf), [2, 2, 2]);
+  // One that ChatGPT draws would be drawn a second time by whoever does not know that.
+  const byChatGpt = { ...request('R001', [shot('R001-s01', ['a'], 'waiting')]), by: 'chatgpt' as const };
+  const text = writeJson(byChatGpt);
+  assert.deepEqual([JSON.parse(text).format, readRequest(JSON.parse(text)).by], [3, 'chatgpt']);
+  assert.ok(!('by' in readRequest({ ...byChatGpt, by: 'somebody' })), 'and nothing is said where there is nothing to say');
   // Once nothing of it is left the file is an ordinary one again.
   assert.equal(readRequest({ ...request('R001', [shot('R001-s01', ['a'], 'waiting')]), format: 2 }).format, 1);
 });

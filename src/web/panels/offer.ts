@@ -2,6 +2,7 @@
 import { askable, tally } from '../../core/tally.ts';
 import type { AppState, Id } from '../../shared/types.ts';
 import { h } from '../app/dom.ts';
+import { wayOf } from '../app/way.ts';
 import { chatButton } from './kit.ts';
 import { together } from './words.ts';
 
@@ -11,11 +12,13 @@ export function offerAll(act: (ids: Id[]) => void): { el: HTMLElement; update(st
   const el = h('div', { class: 'offer-all' }, 'Còn yêu cầu khác chưa xong.', button.el);
   return {
     el,
-    update({ open, project, can }) {
-      ids = open ? askable(tally(open)) : [];
+    update(state) {
+      const { open, project, painter } = state;
+      const way = wayOf(state);
+      ids = open ? askable(tally(open), painter) : [];
       el.hidden = ids.length < 2;
       button.el.disabled = !project?.writer;
-      button.say(together(can, ids.length), can);
+      button.say(together(way, ids.length), way);
     },
   };
 }

@@ -1,5 +1,5 @@
 /** The store of the product: puts the parts together. What each of them does stands in its own file. */
-import type { Backdrop, Host, Pictures, Store, ViewState } from '../../shared/types.ts';
+import type { Artist, Backdrop, Host, Pictures, Store, ViewState } from '../../shared/types.ts';
 import type { Connection } from './api.ts';
 import { createBoards } from './boards.ts';
 import { createByHand } from './byhand.ts';
@@ -8,6 +8,7 @@ import { createDisk } from './disk.ts';
 import { createEdits } from './edits.ts';
 import { createExporting } from './exporting.ts';
 import { createIntake } from './intake.ts';
+import { createPainting } from './painting.ts';
 import { recall, remember } from './prefs.ts';
 import { createRequests } from './requests.ts';
 import { createSaving } from './saving.ts';
@@ -18,11 +19,13 @@ import { createVersions } from './versions.ts';
 export interface StoreParts { api: Connection; pictures: Pictures; host: Host; now?: () => string }
 
 const BACKDROPS: readonly Backdrop[] = ['theme', 'white', 'grey', 'dark', 'warm'];
-/** What the canvas shows beside the pictures outlives the page. */
-const TASTES = ['backdrop', 'names', 'arrows', 'dots'] as const satisfies (keyof ViewState)[];
+const ARTISTS: readonly Artist[] = ['chat', 'chatgpt'];
+/** What the canvas shows beside the pictures outlives the page, and so does who draws them. */
+const TASTES = ['backdrop', 'names', 'arrows', 'dots', 'artist'] as const satisfies (keyof ViewState)[];
 const tastes = (): Tastes => ({
   backdrop: BACKDROPS.find((one) => one === recall('backdrop')) ?? 'theme',
   names: recall('names') !== 'false', arrows: recall('arrows') !== 'false', dots: recall('dots') !== 'false',
+  artist: ARTISTS.find((one) => one === recall('artist')) ?? null,
 });
 
 /** Whatever goes wrong inside, a screen gets an ApiError with a sentence it can show. */
@@ -37,7 +40,8 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
   const saving = createSaving({ state, disk, api, host, renewed: () => boards.renewed(), lost: (error) => boards.lost(error) });
   const edits = createEdits(state, saving);
   const intake = createIntake({ state, disk, saving, edits, api, pictures });
-  const boards = createBoards({ state, disk, saving, edits, intake, api, host });
+  const painting = createPainting({ state, api });
+  const boards = createBoards({ state, disk, saving, edits, intake, painting, api, host });
   const requests = createRequests({ state, disk, saving, edits, intake, now });
   const byHand = createByHand({ state, saving, edits, api, pictures, now });
   const versions = createVersions({ state, saving, edits, api, pictures, now });
@@ -49,7 +53,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
     api: { pictureUrl: api.pictureUrl, refUrl: api.refUrl },
 
     start: boards.start, flush: saving.flush,
-    stop() { boards.stop(); intake.stop(); saving.stop(); theme.stop(); chat.stop(); state.stop(); },
+    stop() { boards.stop(); intake.stop(); saving.stop(); theme.stop(); chat.stop(); painting.stop(); state.stop(); },
 
     openBoard: told(boards.openBoard), createBoard: told(boards.createBoard), deleteBoard: told(boards.deleteBoard),
     renameBoard: boards.renameBoard, setBoard: boards.setBoard,
@@ -59,6 +63,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
 
     planRequest: requests.planRequest, stopRequest: requests.stopRequest,
     makeRequest: told(requests.makeRequest), resumeRequests: told(requests.resumeRequests),
+    paint: told(painting.paint), lookAtPainter: told(painting.lookAtPainter), signIn: told(painting.signIn), getApp: told(painting.getApp),
 
     openPicture: told(versions.openPicture), openRef: told(versions.openRef), cropPicture: told(versions.cropPicture),
     addTouchedUp: told(versions.addTouchedUp), keepArea: told(versions.keepArea), savePngs: told(versions.savePngs), saveFile: told(versions.saveFile),

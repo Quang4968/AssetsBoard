@@ -1,6 +1,6 @@
 /** The page's only way to the server. */
 import { newId } from '../../core/ids.ts';
-import type { Api, BoardFull, InboxFile, Project, ServerEvent } from '../../shared/types.ts';
+import type { Api, BoardFull, InboxFile, Painter, Project, ServerEvent } from '../../shared/types.ts';
 
 /** Something was refused, by the server or before it was asked. `message` is a sentence for the person. status 0: the server did not answer. */
 export class ApiError extends Error {
@@ -125,6 +125,10 @@ export function createApi(token: string): Connection {
     saveStyle: (style) => send('PUT', ['styles', style.id], style),
     putRef: (styleId, file, png) => send('PUT', ['styles', styleId, 'refs', file], png),
     openFolder: (path) => send('POST', ['open'], { path }),
+    painter: () => get<Painter>('painter'),
+    signIn: async () => read((await call('POST', ['painter', 'signin'])).json()),
+    getApp: () => send('POST', ['painter', 'app']),
+    draw: async (slug, requests, pays) => read((await call('POST', ['boards', slug, 'draw'], { requests, pays })).json()),
     pictureUrl: (slug, folder, file) => picture('boards', slug, folder, file),
     refUrl: (styleId, file) => picture('styles', styleId, 'refs', file),
     events,

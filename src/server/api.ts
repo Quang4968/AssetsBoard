@@ -4,6 +4,7 @@ import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
+import type { Painting } from './painting.ts';
 import type { OpenProject, Reader } from './project.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
 import { saveSingle } from './singles.ts';
@@ -24,6 +25,7 @@ type Route = [method: string, path: string, run: (call: Call, first: string, sec
 
 const OTHER_VERSION = 'Trang này và máy chủ của nó khác phiên bản. Hãy đóng Asset Board rồi mở lại.';
 const noFile = () => new Refusal(404, 'Không thấy file này nữa.');
+const DOWNLOAD = 'https://chatgpt.com/download/';
 
 const list = (json: unknown): unknown[] => { if (Array.isArray(json)) return json; throw broken(); };
 const name = (value: unknown): string => { if (typeof value === 'string' && isSafeName(value)) return value; throw broken(); };
@@ -33,8 +35,9 @@ const matching = <T extends { id: string }>(value: T, id: string): T => { if (va
 
 export type AskApi = (method: string, parts: string[], call: Call) => Promise<unknown>;
 
-export function createApi(project: OpenProject, openFolder?: (path: string) => void): AskApi {
-  const { disk, boards, styles, inbox, exports, summary, load, change, changeThing, createBoard } = project;
+/** `openAddress`: opens a page in the browser of the person. There whenever `project.painting` is. */
+export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}): AskApi {
+  const { disk, boards, styles, inbox, exports, painting, summary, load, change, changeThing, createBoard } = project;
   const onBoard = <T>(call: Call, slug: string, run: () => Promise<T>) => changeThing(call.page, `boards/${slug}`, run);
   const picture = (folder: 'images' | 'thumbs'): Route[2] => async (call, slug, file) => {
     const place = ['boards', slug, folder, png(file)];
@@ -45,6 +48,7 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       await disk.write(place, data);
     });
   };
+  const painter = (): Painting => { if (painting) return painting; throw new Refusal(404, 'Ở đây không nhờ ChatGPT vẽ được. Hãy chép yêu cầu rồi dán vào chat.'); };
   const drop = (place: string[]) => change(() => disk.trash(place));
   const inInbox = (slug: string, file: string) => { if (isInboxName(file)) return ['boards', slug, 'inbox', file]; throw noFile(); };
 
@@ -62,14 +66,14 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       const board = readBoard(await call.json());
       return onBoard(call, slug, () => boards.save(call.page, slug, board));
     }],
-    ['DELETE', 'boards/:', (call, slug) => onBoard(call, slug, () => boards.remove(slug))],
+    ['DELETE', 'boards/:', (call, slug) => onBoard(call, slug, async () => { await boards.remove(slug); painting?.leave(slug); })],
     ['PUT', 'boards/:/items', async (call, slug) => {
       const items = list(await call.json()).map(readItem);
-      return onBoard(call, slug, () => boards.saveItems(call.page, slug, items));
+      return onBoard(call, slug, async () => { await boards.saveItems(call.page, slug, items); painting?.follow(slug); });
     }],
     ['DELETE', 'boards/:/items', async (call, slug) => {
       const ids = list(await call.json()).map(name);
-      return onBoard(call, slug, () => boards.removeItems(call.page, slug, ids));
+      return onBoard(call, slug, async () => { await boards.removeItems(call.page, slug, ids); painting?.follow(slug); });
     }],
     ['PUT', 'boards/:/layout', async (call, slug) => {
       const layout = readLayout(await call.json());
@@ -79,8 +83,22 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       const { request, text } = Object(await call.json()) as { request?: unknown; text?: unknown };
       const value = matching(readRequest(request), id);
       if (typeof text !== 'string') throw broken();
-      return onBoard(call, slug, () => boards.saveRequest(call.page, slug, value, text));
+      return onBoard(call, slug, async () => { await boards.saveRequest(call.page, slug, value, text); painting?.follow(slug); });
     }],
+    ['POST', 'boards/:/draw', async (call, slug) => {
+      const { requests, pays } = Object(await call.json()) as { requests?: unknown; pays?: unknown };
+      const ids = list(requests).map(name);
+      const price = (['plan', 'credits', 'api'] as const).find((one) => one === pays);
+      if (!price) throw broken();
+      const { draw } = painter();
+      // Of two windows only the one that writes: the other one would have the same pictures drawn again.
+      await change(() => boards.mustExist(slug));
+      return draw(slug, ids, price);
+    }],
+    ['GET', 'painter', () => painter().look()],
+    ['POST', 'painter/signin', () => painter().signIn()],
+    // The address stands here and not in the call: nobody shall have any other page opened.
+    ['POST', 'painter/app', async () => { painter(); openAddress(DOWNLOAD); }],
     ['GET', 'boards/:/inbox', async (_, slug) => { await boards.mustExist(slug); return inbox.list(slug); }],
     ['GET', 'boards/:/inbox/:', async (_, slug, file) => {
       const data = await disk.read(inInbox(slug, file), PICTURE_LIMIT);

@@ -10,20 +10,20 @@ export interface Shown {
   /** Its number among all that are shown, from 1. */
   n: number;
   of: number;
-  /** Pictures of its request that have not come. */
+  /** Pictures of its request that asking again would bring: failed, or waited for while nobody draws them. */
   open: number;
 }
 
 export type TileState = VariantState | 'waiting' | 'failed';
 export const stateOf = ({ variant, coming }: Tile): TileState => variant?.state ?? (coming?.failed ? 'failed' : 'waiting');
 
-/** Item by item, version by version. `areAll`: also the ones that were turned down. */
-export function shownOf(full: BoardFull | null, areAll: boolean): Shown[] {
+/** Item by item, version by version. `areAll`: also the ones that were turned down. `drawing`: files of the shots that ChatGPT is at work on. */
+export function shownOf(full: BoardFull | null, areAll: boolean, drawing: readonly string[] = []): Shown[] {
   const list = full ? tilesOf(full).filter(({ variant }) => isShown(variant, areAll)) : [];
   const heads = new Set([...Map.groupBy(list, ({ item }) => item).values()].map(headOf));
-  const awaited = Map.groupBy(list.flatMap(({ coming }) => coming?.request.id ?? []), (id) => id);
+  const awaited = Map.groupBy(list.flatMap(({ coming }) => (coming && (coming.failed || !drawing.includes(coming.shot.file)) ? coming.request.id : [])), (id) => id);
   return list.map((tile, n) => ({
-    tile, isFirst: heads.has(tile), n: n + 1, of: list.length, open: tile.coming ? awaited.get(tile.coming.request.id)!.length : 0,
+    tile, isFirst: heads.has(tile), n: n + 1, of: list.length, open: tile.coming ? awaited.get(tile.coming.request.id)?.length ?? 0 : 0,
   }));
 }
 

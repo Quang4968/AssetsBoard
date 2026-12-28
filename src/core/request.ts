@@ -1,4 +1,4 @@
-/** Turns what a person asks for into calls of iVisual's image tool. The text that its chat agent follows is in handover.ts. */
+/** Turns what a person asks for into calls of an image tool. The text that a chat agent follows for that is in handover.ts. */
 import { MAX_PICTURES, MINUTES_PER_SHOT } from '../shared/types.ts';
 import type { Ask, BoardFull, Id, Item, Request, RequestPlan, Shot, ShotMode, StyleSet, TableRow, Variant } from '../shared/types.ts';
 import { formatOf } from './files.ts';
@@ -121,8 +121,8 @@ export function itemFor(full: BoardFull, { text, values }: Extract<Ask, { kind: 
   return name && name !== row.name ? { ...row, name, note: oneLine(whole) } : row;
 }
 
-/** `item`: the one that was made for the words of `ask`, when it asks for a new one. */
-export function makeRequest(full: BoardFull, ask: Ask, style: StyleSet | null, now: string, item?: Id): Request {
+/** `item`: the one that was made for the words of `ask`, when it asks for a new one. `by`: see Request. */
+export function makeRequest(full: BoardFull, ask: Ask, style: StyleSet | null, now: string, item?: Id, by?: Request['by']): Request {
   const wanted = wantedOf(full, ask, item);
   const problem = obstacle(full, ask, wanted, style);
   if (problem) throw new Error(problem);
@@ -131,7 +131,7 @@ export function makeRequest(full: BoardFull, ask: Ask, style: StyleSet | null, n
     return { ...layout, ...one, ...told(full, style, { ...layout, ...one })! };
   });
   // Every item once before any item twice: the quota may end on the way.
-  return build(full, style, ask.kind === 'items' ? full.board.mode : 'single', Array.from({ length: versionsOf(full, ask) }, () => version).flat(), now);
+  return build(full, style, ask.kind === 'items' ? full.board.mode : 'single', Array.from({ length: versionsOf(full, ask) }, () => version).flat(), now, by);
 }
 
 /**
@@ -151,13 +151,13 @@ function told(full: BoardFull, style: StyleSet | null, one: Omit<Drawing, 'promp
   return { named: own.named, prompt: words.length > 1 ? sheetPrompt(words, { columns, rows }, style, own) : singlePrompt(words[0] ?? '', style, own, wish) };
 }
 
-function build(full: BoardFull, style: StyleSet | null, mode: ShotMode, drawings: Drawing[], now: string): Request {
+function build(full: BoardFull, style: StyleSet | null, mode: ShotMode, drawings: Drawing[], now: string, by: Request['by']): Request {
   const id = nextId(full);
   const shots = drawings.map(({ items, columns, rows, width, height, prompt, from, also, named, wish, fill, area, extra }, i): Shot => {
     const file = `${id}-s${String(i + 1).padStart(2, '0')}.png`;
     return { file, items, columns, rows, width, height, prompt, from, also, named, wish, fill, area, extra, state: 'waiting', reason: null };
   });
-  return { format: formatOf(shots), id, mode, styleId: style?.id ?? null, createdAt: now, shots };
+  return { format: formatOf(shots, by), id, mode, styleId: style?.id ?? null, ...(by && { by }), createdAt: now, shots };
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -222,24 +222,28 @@ export const isPartAnew = (full: Pick<BoardFull, 'requests'>, variant: Variant):
 /** The words of a call: what was typed for it, else name and note of the item and the values. A picture they name stands as `@[id]`. */
 export const askedWith = ({ name, note }: Pick<Item, 'name' | 'note'>, { wish, fill }: Pick<Shot, 'wish' | 'fill'>): string =>
   wish || [name, note, ...Object.values(fill)].map((text) => text.trim()).filter(Boolean).join(', ');
-/** The words a picture was asked for with. */
+/** The words a picture was asked for with, also one that is still to come or could not be drawn. */
 export function wordsOf(full: BoardFull, id: Id): string {
   const found = pictureOf(full, id);
-  return found ? askedWith(found.item, shotBehind(full, found.variant) ?? { wish: '', fill: {} }) : '';
+  if (found) return askedWith(found.item, shotBehind(full, found.variant) ?? { wish: '', fill: {} });
+  const one = coming(full).find((other) => other.id === id);
+  const item = full.items.find((other) => other.id === one?.itemId);
+  return one && item ? askedWith(item, one.shot) : '';
 }
 
 /**
  * Failed shots wait again, and everything that waits is told in the words its items have now. What nobody needs any more is given up.
- * Items and layout stay as they are: a late picture must still fit. `style`: the one of the request.
+ * Items and layout stay as they are: a late picture must still fit. `style`: the one of the request. `by`: who shall go on with it.
  */
-export function resume(request: Request, full: BoardFull, style: StyleSet | null): Request {
+export function resume({ by: _last, ...request }: Request, full: BoardFull, style: StyleSet | null, by?: Request['by']): Request {
   // While its style cannot be found, only the old prompt knows what the style said.
   const lost = request.styleId !== null && !style;
   const next = (shot: Shot): Shot => {
     const again = { ...shot, ...(!lost && told(full, style, shot)) };
     return isNeeded(full, request, again) ? { ...again, state: 'waiting', reason: null } : { ...shot, state: 'cancelled' };
   };
-  return { ...request, shots: request.shots.map((shot) => (isOpen(shot) ? next(shot) : shot)) };
+  const shots = request.shots.map((shot) => (isOpen(shot) ? next(shot) : shot));
+  return { ...request, format: formatOf(shots, by), ...(by && { by }), shots };
 }
 
 /** The person gives up on every picture that has not come, failed or not. */

@@ -1,18 +1,19 @@
 /** What the bars and cards share. */
-import type { AppState, Host, Store } from '../../shared/types.ts';
+import type { AppState, Store } from '../../shared/types.ts';
 import { h, icon, iconButton, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import { sentence } from '../app/state.ts';
+import type { Way } from '../app/way.ts';
 
 export interface Panel { el: HTMLElement; update(state: AppState): void }
 
-/** A button that hands something to the chat. Where the host takes it nothing is copied, so the sign for copying goes. */
-export function chatButton(look: string, onclick: () => void): { el: HTMLButtonElement; say(text: string, can: Host['can']): void } {
+/** A button that hands a request on. The sign for copying is there only where something is copied. */
+export function chatButton(look: string, onclick: () => void): { el: HTMLButtonElement; say(text: string, way: Way): void } {
   const mark = icon('copy');
   const label = h('span');
   return {
     el: h('button', { type: 'button', class: `btn ${look}`, onclick }, mark, label),
-    say(text, { askAgent }) { setText(label, text); mark.toggleAttribute('hidden', askAgent); },
+    say(text, way) { setText(label, text); mark.toggleAttribute('hidden', way !== 'copy'); },
   };
 }
 

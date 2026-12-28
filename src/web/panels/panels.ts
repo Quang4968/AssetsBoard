@@ -24,7 +24,7 @@ export function mountPanels(desk: Desk): void {
   const bars = barsPanel(desk);
   const left = cardsAt(desk, 'left', { items: itemsCard(desk), boards: boardsCard(desk) });
   const right = cardsAt(desk, 'right', { style: stylePanel(desk), export: exportPanel(desk), waiting: waitingPanel(desk) });
-  const strips = stripsPanel();
+  const strips = stripsPanel(desk);
   const notices = noticesPanel(desk);
   const pages = pagesPanel(desk);
   const paste = pasteWindow(desk);

@@ -3,6 +3,8 @@ import type { AppState, Ask, RequestPlan, ShotMode } from '../../shared/types.ts
 import { h, icon, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
+import { wayOf, type Way } from '../app/way.ts';
+import { connect, showAccount } from './connect.ts';
 import { sum } from './promptwords.ts';
 
 export interface FootRow {
@@ -22,6 +24,10 @@ interface Ways {
 const MODES: Record<ShotMode, [short: string, whole: string]> = {
   sheet: ['Gộp nhiều món một tờ', 'Gộp nhiều món một tờ, board tự cắt'], single: ['Từng món', 'Từng món, chậm hơn'],
 };
+/** What the button says for something new, and for the same once more. */
+const SEND: Record<Way, [first: string, more: string]> = {
+  chatgpt: ['Vẽ bằng ChatGPT', 'Vẽ thêm lần nữa'], chat: ['Gửi vào chat', 'Tạo thêm lần nữa'], copy: ['Chép yêu cầu', 'Tạo thêm lần nữa'],
+};
 /** As many versions as the menu offers. The board may have been told more elsewhere. */
 const VERSIONS = [1, 2, 3, 4];
 
@@ -35,24 +41,39 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
     text: `${variants} bản`, on: (own ?? board().variants) === variants,
     act: () => { if (own === null) store.setBoard({ variants }); else repeat(variants); },
   });
+  const artistLines = (): MenuLine[] => {
+    const isOurs = wayOf(store.get()) === 'chatgpt';
+    return [
+      // Whoever comes to it for the first time hears what that means.
+      { text: 'ChatGPT trên máy này', on: isOurs, act: () => { if (!isOurs) void connect(desk); } },
+      { text: store.get().can.askAgent ? 'Chat của iVisual' : 'iVisual, chép rồi dán vào chat', on: !isOurs, act: () => store.setView({ artist: 'chat' }) },
+      '-',
+      { text: 'Tài khoản ChatGPT…', act: () => showAccount(desk) },
+    ];
+  };
+  const artist = picker(desk, artistLines);
   const mode = picker(desk, () => (Object.keys(MODES) as ShotMode[]).map(modeLine));
   const versions = picker(desk, () => [...new Set([...VERSIONS, own ?? board().variants])].map(versionLine));
   const words = h('p', { class: 'muted prompt-sum', 'aria-live': 'polite' });
   const go = h('button', { type: 'button', class: 'btn big main prompt-go', onclick: ({ detail }: MouseEvent) => { if (detail < 2) send(); } });
   return {
-    el: h('div', { class: 'prompt-foot' }, mode.el, versions.el, words, go),
-    update({ project, can }, ask, plan, { asked, lacks, busy, sent }) {
+    el: h('div', { class: 'prompt-foot' }, mode.el, versions.el, artist.el, words, go),
+    update(state, ask, plan, { asked, lacks, busy, sent }) {
+      const { project } = state;
       const writer = project?.writer === true;
+      const way = wayOf(state);
       const { mode: now, variants } = board();
       const isMany = ask.kind === 'items';
       own = ask.versions ?? null;
       mode.el.hidden = !isMany;
       mode.say('Cách tạo', MODES[now][0], writer);
       versions.say(isMany ? 'Số bản mỗi món' : 'Số bản', `${own ?? variants} bản`, writer);
+      artist.el.hidden = !project?.paints;
+      artist.say('Người vẽ', way === 'chatgpt' ? 'ChatGPT' : 'iVisual', writer);
       setText(words, asked ? plan.problem ?? (sent ? 'Đã yêu cầu rồi, ảnh sẽ về trên canvas' : sum(ask, plan)) : '');
       // Nothing ticked or filled in yet is no trouble; something that cannot be drawn is.
       words.classList.toggle('warn-text', asked && plan.problem !== null && plan.shots > 0 && !lacks);
-      setText(go, busy ? 'Đang soạn' : sent ? 'Tạo thêm lần nữa' : can.askAgent ? 'Gửi vào chat' : 'Chép yêu cầu');
+      setText(go, busy ? 'Đang soạn' : SEND[way][sent ? 1 : 0]);
       go.setAttribute('aria-busy', String(busy));
       go.disabled = !writer || !asked || plan.problem !== null;
     },

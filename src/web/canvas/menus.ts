@@ -6,6 +6,7 @@ import { askable, tally } from '../../core/tally.ts';
 import type { Backdrop, Id, VariantState } from '../../shared/types.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
+import { wayOf } from '../app/way.ts';
 import { again } from '../panels/words.ts';
 import { shown } from './chosen.ts';
 import { chooseFiles } from './drops.ts';
@@ -52,14 +53,16 @@ export function pictureMenu(desk: Desk, at: Point, ids: Id[]): void {
 
 /** Pictures that are still to come belong to a request, and only the whole of it can be asked for again or given up. */
 function requestLines({ store, act }: Desk, ids: Id[]): MenuLine[] {
-  const { open, project, can } = store.get();
+  const state = store.get();
+  const { open, project, painter } = state;
   const all = coming(open!);
   const requests = new Set(all.filter(({ id }) => ids.includes(id)).map(({ request }) => request.id));
-  const own = askable(tally(open!)).filter((id) => requests.has(id));
+  const own = askable(tally(open!), painter).filter((id) => requests.has(id));
   const places = all.filter(({ request }) => requests.has(request.id)).length;
   const off = !project?.writer;
   return [
-    { text: again(can, own.length), icon: 'refresh', off: off || !own.length, act: () => void act.askAgain(own) },
+    { text: again(wayOf(state), own.length), icon: 'refresh', off: off || !own.length, act: () => void act.askAgain(own) },
+    ...(all.some(({ id, failed }) => failed && id === ids[0]) ? [{ text: 'Lấy lại câu mô tả', icon: 'copy', key: 'L', off: ids.length > 1, act: () => act.words(ids[0]!) } as const] : []),
     { text: 'Bỏ chờ', icon: 'close', note: `${places} ảnh`, off, act: () => { for (const id of requests) store.stopRequest(id); } },
   ];
 }

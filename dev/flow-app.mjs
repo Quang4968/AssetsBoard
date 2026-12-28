@@ -2,9 +2,9 @@
 // the starts after that. Looks at the files on the disk and at the log of the app.
 //   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app> [--shots <folder>] [--keep] [--go-on]
 // On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, and whatever it would ask a person or
-// put on the screen goes to stand-ins in its main process.
+// put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
 import { COMMAND } from './hands.mjs';
@@ -25,6 +25,12 @@ for (const folder of [home, data]) mkdirSync(folder);
 const [own, game] = [join(home, NAME), w.project];
 const [toys, kitchen] = ['do-choi', 'nha-bep'];
 const UNSAVED = ['asks', 'Còn thay đổi chưa lưu', 'Quay lại', 'Vẫn đóng'];
+
+/** The app starts it like the Codex of the ChatGPT app, as a program without anything before its arguments. */
+const [scenario, codex] = ['scenario.json', 'codex'].map((name) => join(w.work, name));
+const behave = (how) => writeFileSync(scenario, JSON.stringify(how));
+behave({});
+writeFileSync(codex, `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'fake-codex.mjs')}' '${scenario}' "$@"\n`, { mode: 0o755 });
 
 // ---------------------------------------------------------------- the app
 
@@ -48,6 +54,7 @@ function standIn({ app, BrowserWindow, dialog, Menu, shell }, path, answers) {
   };
   dialog.showErrorBox = (title, text) => note('fails', title, text);
   shell.openPath = async (folder) => { note('opens', folder); return ''; };
+  shell.openExternal = async (address) => { note('opens in the browser', new URL(address).host); };
   app.showAboutPanel = () => note('tells about itself');
   BrowserWindow.prototype.setFullScreen = (isFull) => note('full screen', isFull);
   Menu.prototype.popup = function popup() { note('menu', ...this.items.filter(({ visible, type }) => visible && type !== 'separator').map(({ label }) => label)); };
@@ -65,7 +72,7 @@ async function noted(want, what) {
 /** Starts the app. `answers`: what the person says when it asks, one after the other: the words on a button, or a folder. */
 async function start(...answers) {
   // The system looks for the home folder under one of the two names, Node under the other.
-  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
+  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', '--codex', codex, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } });
   // A walk that breaks on its way leaves no app behind.
   process.once('exit', () => child.kill('SIGKILL'));
@@ -164,12 +171,25 @@ async function newBoard(name) {
   await page.key('Enter');
   await w.until(async () => (await page.texts('.canvas-hint')).join().includes(name), `the empty canvas of ${name}`);
 }
-/** Pastes a list, copies the request and lets the agent draw: two pictures of each item. */
-async function draw(slug, rows) {
+/** Pastes a list, and the box is open for it. */
+async function list(rows) {
   await page.click(...await page.bare());
   await page.paste({ text: table([['Mã', 'Tên', 'Mô tả'], ...rows]) });
   await page.press(`Thêm ${rows.length} món`, 'dialog');
   await page.shown('.many');
+}
+/** Has ChatGPT draw two pictures of each item. The first time in a folder the person agrees to the account. */
+async function draw(rows) {
+  await list(rows);
+  await page.press('Vẽ bằng ChatGPT', '.prompt');
+  await page.press('Vẽ bằng tài khoản này', 'dialog');
+  await w.becomes(page.loaded, rows.length * 2, 'pictures on the canvas');
+}
+/** The same the way of iVisual: copies the request and lets the agent draw. */
+async function hand(slug, rows) {
+  await list(rows);
+  await page.press('Người vẽ', '.prompt');
+  await page.press('iVisual, chép rồi dán vào chat', '.menu');
   await page.press('Chép yêu cầu', '.prompt');
   const { id } = await w.until(() => w.request(slug, 1), 'the request on the disk');
   await w.until(async () => (await page.copied()).includes(id), 'a line for the chat that names the request');
@@ -186,9 +206,10 @@ await w.step('the very first start makes the folder "Asset Board" in the home fo
   await noted([], 'what the app asked');
 });
 
-await w.step('the whole job in it: a board, a list, a request, the pictures of the agent, one of them settled and exported', async () => {
+await w.step('the whole job in it: a board, a list, a request, the pictures of ChatGPT, one of them settled and exported', async () => {
   await newBoard('Đồ chơi');
-  await draw(toys, [['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']]);
+  await draw([['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']]);
+  same(w.request(toys, 1).by, 'chatgpt', 'who drew it');
   same(w.items(toys).map(({ code, name, note }) => [code, name, note]), [['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']], 'the items on the disk');
   for (const { file } of w.variants(toys)) check(['images', 'thumbs'].every((folder) => existsSync(w.board(toys, folder, file))), `the files of ${file} are missing`);
   const [bear] = w.variants(toys);
@@ -269,7 +290,7 @@ await w.step('another folder by the menu: title, page and files are those of tha
   // Of two boards the page would open the first one of the list. The other one is to be remembered.
   await newBoard('Bàn học');
   await newBoard('Nhà bếp');
-  await draw(kitchen, [['1', 'Cốc', 'sứ trắng'], ['2', 'Nồi', 'nắp kính']]);
+  await hand(kitchen, [['1', 'Cốc', 'sứ trắng'], ['2', 'Nồi', 'nắp kính']]);
   same([own, game].map((folder) => files(join(folder, 'asset-board/boards'))), [[toys], ['ban-hoc', kitchen]], 'the boards in both folders');
 });
 
@@ -347,6 +368,42 @@ await w.step('the folder is gone: the app asks, and opens "Asset Board" when the
   await noted([['asks', 'Không mở được thư mục này', 'Đóng']], 'what the app says');
   await w.becomes(async () => (await app.lines()).some((path) => path.includes('Mở gần đây')), false, 'the folder in the menu');
   await shows(own, 'Đồ chơi', 4);
+});
+
+await w.step('quitting while ChatGPT draws asks, and what was not drawn can be drawn after the next start', async () => {
+  behave({ draw: 'silent' });
+  const { length } = w.variants(toys);
+  await page.click(...await page.bare());
+  await page.tap('.prompt');
+  await page.type('đèn lồng');
+  await page.press('Vẽ bằng ChatGPT', '.prompt');
+  await w.until(async () => (await page.texts('.working')).join() === 'ChatGPT đang vẽ, còn 2 ảnh', 'the line that says so');
+  const DRAWING = ['asks', 'ChatGPT đang vẽ, còn 2 ảnh', 'Quay lại', 'Vẫn đóng'];
+  await app.answer('Quay lại');
+  await app.inside(quit);
+  await noted([DRAWING], 'what the app asked');
+  await app.answer('Vẫn đóng');
+  await end(quit);
+  await noted([DRAWING], 'what the app asked');
+  behave({});
+  await open();
+  await w.becomes(() => page.texts('.strip'), ['ChatGPT đã dừng, còn 2 ảnh chưa vẽ.Vẽ tiếp'], 'the strip');
+  await page.press('Vẽ tiếp', '.strips');
+  await w.becomes(() => w.variants(toys).length, length + 2, 'pictures of the board');
+  await noted([], 'what the app asked');
+});
+
+await w.step('signing in opens a page in the browser of the person, and nowhere else', async () => {
+  behave({ account: null });
+  await page.click(...await page.bare());
+  await page.tap('.prompt');
+  await page.press('Người vẽ', '.prompt');
+  await page.press('Tài khoản ChatGPT…', '.menu');
+  await page.press('Đăng nhập ChatGPT', 'dialog', 8000);
+  await noted([['opens in the browser', 'auth.openai.com']], 'what comes up');
+  behave({});
+  await w.becomes(() => page.texts('dialog.connect .title'), ['Đã nối với ChatGPT'], 'the window');
+  await page.key('Escape');
 });
 
 await w.step('a second start ends by itself, and the first one goes on', async () => {

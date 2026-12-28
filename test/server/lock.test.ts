@@ -180,7 +180,7 @@ suite('the lock', { concurrency: true }, () => {
     /** A program with the project open, and the lines of its pages. */
     const program = (page: string) => {
       const times = { refresh: 60, retry: 30, dead: 30_000, alone: ALONE };
-      const project = openProject(folder, { readKey: '', opens: false }, () => {}, 60_000, times);
+      const project = openProject(folder, { readKey: '', opens: false, usual: 'chat' }, () => {}, 60_000, times);
       later(t, () => project.stop());
       const told: boolean[] = [];
       /** A page comes. What it gives back closes the page and says when. */

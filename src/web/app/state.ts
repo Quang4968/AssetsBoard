@@ -46,11 +46,11 @@ export interface State {
   stop(): void;
 }
 
-export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots'>;
+export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots' | 'artist'>;
 
 export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tastes: Tastes): State {
   let state: AppState = {
-    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, working: null, notices: [],
+    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, left: [], working: null, notices: [],
     view: { filter: 'all', search: '', chosen: [], ...tastes, rejected: false, left: null, right: null, item: null, pasting: null },
   };
   const listeners = new Set<(state: AppState) => void>();
@@ -141,7 +141,7 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
 }
 
 /** Whether pictures of it are still to come that some item needs. */
-const hasMore = (open: BoardFull, request: Request): boolean => request.shots.some((shot) => shot.state === 'waiting' && isNeeded(open, request, shot));
+export const hasMore = (open: BoardFull, request: Request): boolean => request.shots.some((shot) => shot.state === 'waiting' && isNeeded(open, request, shot));
 
 /** Whether a request of this machine still has pictures to come. */
 const isAwaiting = (open: BoardFull | null): boolean =>

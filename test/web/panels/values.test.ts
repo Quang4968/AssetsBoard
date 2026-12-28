@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { act, asked, begin, choose, goTo, into, isOpen, isWriting, js, last, marked, page, paste, press, rows, see, text, type, values, words } from './promptpage.ts';
 
 const CARD = '.values';
-const count = () => words('.prompt-pick:last-of-type .dd');
+const count = () => words('.prompt-pick .dd[aria-label^="Số bản"]');
 const board = () => js<number>('store.get().open.board.variants');
 const isThere = () => js<boolean>(`document.querySelector('${CARD}').checkVisibility()`);
 const fills = () => js<object[]>('store.get().open.requests.at(-1).shots.map(({ fill }) => fill)');

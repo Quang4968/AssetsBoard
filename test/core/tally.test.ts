@@ -64,3 +64,14 @@ test('whether a line for the chat leaves an open request out', () => {
   const line = (...ids: string[]) => isLeftOut(full, chatLine('/p', 'do-choi', ids));
   assert.deepEqual([line('R002abcd'), line('R001kqvm', 'R002abcd'), isLeftOut(null, '')], [true, false, false]);
 });
+
+test('what ChatGPT is at work on is not asked for again: it would only be taken away from it', () => {
+  const mine = (id: string, ...states: ('waiting' | 'failed' | 'done')[]) =>
+    ({ ...request(id, states.map((state, n) => shot(`${id}-s0${n + 1}`, ['a'], state))), by: 'chatgpt' as const });
+  const full = holding(mine('R001', 'waiting', 'done'), mine('R002', 'waiting', 'waiting'), mine('R003', 'waiting', 'failed'), request('R004', [shot('R004-s01', ['a'], 'waiting')]));
+  const drawing = ['R001-s01.png', 'R002-s01.png', 'R003-s01.png', 'R004-s01.png'];
+  assert.deepEqual(askable(tally(full), { drawing }), ['R002', 'R003', 'R004'], 'one of R002 is drawn by nobody, one of R003 failed, and R004 is for the chat');
+  assert.deepEqual(askable(tally(full), null), ['R001', 'R002', 'R003', 'R004']);
+  const [only, line] = [holding(mine('R001', 'waiting')), chatLine('/p', 'do-choi', ['R009'])];
+  assert.deepEqual([isLeftOut(only, line, { drawing }), isLeftOut(only, line)], [false, true], 'and no notice offers to hand it over with another one');
+});

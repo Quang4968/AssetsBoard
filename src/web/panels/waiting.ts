@@ -5,8 +5,9 @@ import { listed } from '../../core/text.ts';
 import type { AppState, Id } from '../../shared/types.ts';
 import { h, keyed, setText, type Part } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
+import { wayOf } from '../app/way.ts';
 import { cardHead, chatButton, makeWay, type Panel } from './kit.ts';
-import { again, handed, moment } from './words.ts';
+import { again, moment, onlyMissing } from './words.ts';
 
 export function waitingPanel(desk: Desk): Panel {
   const { store, act } = desk;
@@ -41,8 +42,10 @@ export function waitingPanel(desk: Desk): Panel {
     return {
       el: h('li', null, h('div', { class: 'waiting-head' }, when, h('span', { class: 'muted small' }, shortName(id))), what, sums, why, spare, where,
         h('div', { class: 'waiting-buttons' }, repeat, stop, go)),
-      update({ request, items, came, waiting, failed, reasons, elsewhere }) {
-        const { can, project } = store.get();
+      update(one) {
+        const { request, items, came, waiting, failed, reasons, elsewhere } = one;
+        const state = store.get();
+        const { project, painter } = state;
         const isNeeded = waiting + failed > 0;
         setText(when, `Tạo lúc ${moment(request.createdAt)}, ${items.length} món`);
         setText(what, listed(items, 'món khác', 4));
@@ -53,8 +56,9 @@ export function waitingPanel(desk: Desk): Panel {
         why.hidden = !reasons.length;
         keyed(why, reasons, (reason) => reason, (reason) => ({ el: h('li', null, reason), update() {} }));
         where.hidden = !elsewhere;
-        repeat.hidden = elsewhere || !isNeeded;
-        setText(repeat, again(can));
+        // ChatGPT is at it: there is nothing to ask for.
+        repeat.hidden = elsewhere || !askable([one], painter).length;
+        setText(repeat, again(wayOf(state)));
         repeat.disabled = stop.disabled = !project?.writer;
       },
     };
@@ -62,17 +66,19 @@ export function waitingPanel(desk: Desk): Panel {
 
   return {
     el,
-    update({ open, project, can }: AppState) {
+    update(state: AppState) {
+      const { open, project, painter } = state;
       if (!open) return;
+      const way = wayOf(state);
       const left = tally(open);
       // With the last of them the card has nothing more to say.
       if (!left.length) { close(); return; }
-      own = askable(left);
+      own = askable(left, painter);
       all.el.hidden = own.length < 2;
-      all.say(again(can, own.length), can);
+      all.say(again(way, own.length), way);
       all.el.disabled = !project?.writer;
       advice.hidden = !own.length;
-      setText(advice, `${handed(can)} lại chỉ xin những ảnh còn thiếu, ảnh đã về giữ nguyên.`);
+      setText(advice, onlyMissing(way));
       keyed(list, left, ({ request }) => request.id, row);
       if (moveOn) (list.querySelector<HTMLElement>('button:not([hidden], :disabled)') ?? el).focus();
       moveOn = false;

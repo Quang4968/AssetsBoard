@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apply, remove } from '../../src/core/board.ts';
+import { filesFor } from '../../src/core/handover.ts';
 import { cancel, chatLine, coming, isNeeded, makeRequest, requestText, resume, shortName, shotOf } from '../../src/core/request.ts';
 import type { Ask, BoardFull, Id, Request, ShotState } from '../../src/shared/types.ts';
 import { NOW, board, item, request, shot, style, variant } from './sample.ts';
@@ -144,4 +145,35 @@ test('files in the inbox find their picture, also under a name that is nearly ri
     'R001-s01', 'R001-s01-1.png', 'R005kqvm-s02.png.tmp', '.hidden.json', 'x/R001-s01.png', 'R-s01.png', ''];
   for (const file of strangers) assert.equal(find(file), null, file);
   assert.equal(shotOf([...requests, of('R007', 1)], 'R007-s01.png')?.request.id, 'R007', 'exactly the name of one of them');
+});
+
+test('ChatGPT gets the same files in the same order that the text names for the agent, and what it draws is no work for the agent', () => {
+  const full = board([item('a', { variants: [variant('v1'), variant('v2')] }), item('b', { variants: [variant('w1')] })], { variants: 1 });
+  const root = '/p';
+  const asks: Ask[] = [all(full), again(['v1']), again(['v1', 'w1'], 'gộp lại', true), { ...again(['v1']), area: 'vung-k3v9.png' } as Ask, again(['v1'], 'nơ giống @[w1]'), { kind: 'new', text: 'gấu như @[v2]' }];
+  for (const look of [style(), style({ refs: ['a.png'] }), null]) for (const ask of asks) {
+    const made = makeRequest(full, ask, look, NOW, 'a');
+    const [one] = made.shots;
+    const files = filesFor(full, one!, look)!.map((place) => `${root}/asset-board/${place.join('/')}`);
+    const text = requestText(full, made, look, root);
+    const refs = [...text.matchAll(/^ {2}- `(.*)`$/gm)].map(([, file]) => file!);
+    // What is said for all of them stands above.
+    const line = along(text.split('## Các ảnh')[1]!)[0];
+    const own = [...(line ?? '').matchAll(/`([^`]*)`/g)].map(([, file]) => file!);
+    assert.deepEqual(files, line === undefined ? refs : line.startsWith('các ảnh mẫu ở trên') ? [...refs, ...own] : own, `${JSON.stringify(ask)} ${look?.refs}`);
+    const theirs = requestText(full, { ...made, by: 'chatgpt' }, look, root);
+    assert.match(theirs, /Không còn ảnh nào phải tạo/);
+    assert.ok(!theirs.includes(one!.file));
+  }
+  const lost = makeRequest(full, again(['v1']), style(), NOW).shots[0]!;
+  assert.equal(filesFor({ ...full, items: [] }, lost, style()), null, 'what it starts from has left the board');
+});
+
+test('somebody else goes on with a request: the mark of ChatGPT comes and goes with that', () => {
+  const full = some(1, { variants: 2 });
+  const made = inState(makeRequest(full, all(full), style(), NOW, undefined, 'chatgpt'), 'done', 'failed');
+  assert.deepEqual([made.by, made.format], ['chatgpt', 3]);
+  const [theirs, ours] = [resume(made, full, style()), resume(made, full, style(), 'chatgpt')];
+  assert.deepEqual([theirs.format, 'by' in theirs, ours.by, ours.format], [1, false, 'chatgpt', 3]);
+  assert.deepEqual(theirs.shots.map(({ state }) => state), ['done', 'waiting']);
 });

@@ -1,5 +1,6 @@
 /** What goes wrong, as a status and a sentence for the person. */
 import { FormatError } from '../core/files.ts';
+import { Trouble } from './trouble.ts';
 
 /** The server says no. `message` is for the person: it never holds an address, a key or what someone sent. */
 export class Refusal extends Error {
@@ -26,6 +27,7 @@ const DISK: Record<string, string> = {
 /** The answer to a request that failed. `expected`: no need to look for a fault in the program. */
 export function answerTo(error: unknown): { status: number; sentence: string; expected: boolean } {
   if (error instanceof Refusal) return { status: error.status, sentence: error.message, expected: true };
+  if (error instanceof Trouble) return { status: 502, sentence: error.message, expected: true };
   if (error instanceof FormatError) return { status: error.newer ? 409 : 400, sentence: error.message, expected: true };
   const code = codeOf(error);
   if (DISK[code]) return { status: 500, sentence: DISK[code], expected: true };

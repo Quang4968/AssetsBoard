@@ -1,11 +1,13 @@
 /** The local server of Asset Board: serves the page and reads and writes the files of one project. */
 import { createHash } from 'node:crypto';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { HostStart } from '../shared/types.ts';
 import { createApi, isFile } from './api.ts';
+import { createChatGpt } from './chatgpt.ts';
+import type { Program } from './codex.ts';
 import { answerTo, broken, Refusal } from './errors.ts';
 import { readAddress, readBody, sendBytes, sendJson, type Address } from './http.ts';
 import { JSON_LIMIT } from './json.ts';
@@ -16,7 +18,7 @@ import { programOf, readPage } from './static.ts';
 import { sleep } from './tasks.ts';
 
 export interface ServerOptions {
-  /** Absolute path of the project folder. The server never touches a file outside its `asset-board/` folder. */
+  /** Absolute path of the project folder. The server never touches a file outside its `asset-board/` folder, but for those that `chatgpt` drew for it. */
   project: string;
   /** Folder the build made. Default: the one this file is in. Only web/, core/ and shared/ of it are served; the page is /web/index.html. */
   dist?: string;
@@ -28,6 +30,14 @@ export interface ServerOptions {
   frameAncestors?: string[];
   /** Opens a folder in Finder or Explorer. Leave it out when the host does that itself after the message `reveal`. */
   openFolder?: (path: string) => void;
+  /**
+   * Lets the board ask ChatGPT on this machine to draw, with the account that is signed in there. Default: it does not, and nothing leaves this machine.
+   * Only for a program on the person's own machine and with their own account: OpenAI does not permit this sign-in for anything that is sold, or that others
+   * use from elsewhere, and no picture may be drawn this way on a machine that several share.
+   * `openAddress` opens a page in the person's browser: the one to sign in, or to get the app. `isUsual`: ChatGPT draws unless the person chooses otherwise.
+   * `program`: a stand-in for Codex, for tests.
+   */
+  chatgpt?: { openAddress: (address: string) => void; isUsual?: boolean; program?: Program };
   log?: (line: string) => void;
 }
 
@@ -38,6 +48,8 @@ export interface RunningServer {
   token: string;
   /** Address for the frame, token included in the part after `#`. */
   address(start?: { theme?: 'light' | 'dark'; board?: string }): string;
+  /** So many pictures are still to come from ChatGPT. They are drawn no further once the server stops. */
+  drawing(): number;
   /** Lets a page that is closing right now save its last changes, then gives the project free for others. */
   stop(): Promise<void>;
 }
@@ -61,8 +73,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const program = await programOf(dist);
   const keys = createKeys(options.token);
   const log = (line: string) => options.log?.(keys.hide(line));
-  const project = openProject(folder, { readKey: keys.readKey, opens: Boolean(options.openFolder) }, log);
-  const api = createApi(project, options.openFolder);
+  const { chatgpt } = options;
+  const version = await versionOf(dist);
+  const about = { readKey: keys.readKey, opens: Boolean(options.openFolder), usual: chatgpt?.isUsual ? 'chatgpt' : 'chat' } as const;
+  const project = openProject(folder, about, log, undefined, undefined, chatgpt && ((changed) => createChatGpt({ ...chatgpt, version, changed, log })));
+  const api = createApi(project, options.openFolder, chatgpt?.openAddress);
 
   let names: string[] = [];
   let ending = false;
@@ -91,7 +106,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const { method = '', headers: { authorization, 'x-page': page } } = request;
     const mayAll = keys.isToken(authorization);
     if (method === 'GET' && parts.join('/') === 'events' && (mayAll || keys.isReadKey(query.get('k')))) {
-      project.events.join(query.get('page') ?? '', response, { type: 'hello', writer: await project.writer(), program });
+      project.events.join(query.get('page') ?? '', response, { type: 'hello', writer: await project.writer(), program, painter: project.painting?.painter() });
       project.inbox.look();
       return;
     }
@@ -151,6 +166,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       const data: HostStart = { token: keys.token, ...start };
       return `${origin}${PAGE}#ikame=${Buffer.from(JSON.stringify(data)).toString('base64url')}`;
     },
+    drawing: () => project.painting?.pictures() ?? 0,
     stop() {
       stopping ??= (async () => {
         log('stopping');
@@ -170,6 +186,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     },
   };
 }
+
+/** The number of this build, which stands beside it. */
+const versionOf = async (dist: string): Promise<string> => {
+  try { return String((JSON.parse(await readFile(join(dist, 'package.json'), 'utf8')) as { version?: unknown }).version ?? 0); } catch { return '0'; }
+};
 
 function parse(body: Buffer): unknown {
   try { return JSON.parse(body.toString('utf8')); } catch { throw broken(); }

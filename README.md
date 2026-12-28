@@ -1,15 +1,15 @@
 # Asset Board
 
-Canvas để làm ảnh item cho game: dán danh sách món, nhờ agent của iVisual vẽ theo một bộ phong cách, chốt bản ưng, rồi xuất ra
-thư mục đúng tên file của game.
+Canvas để làm ảnh item cho game: dán danh sách món, nhờ ChatGPT trên máy bạn hoặc agent của iVisual vẽ theo một bộ phong cách, chốt bản
+ưng, rồi xuất ra thư mục đúng tên file của game.
 
 ![Một board đã chốt xong](docs/man-hinh.png)
 
 ## App cho Mac
 
-Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên. Không phải cài gì thêm.
+Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên. Muốn vẽ ảnh thì cần thêm app ChatGPT, xem mục dưới.
 
-1. Tải và mở [Asset-Board-0.1.0-mac.dmg](release/Asset-Board-0.1.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
+1. Tải và mở [Asset-Board-0.2.0-mac.dmg](release/Asset-Board-0.2.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
 2. macOS báo không xác minh được app, vì app nội bộ chưa đăng ký với Apple. Bấm **Xong**, mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật,
    kéo xuống dưới rồi bấm **Vẫn mở**. Máy hỏi mật khẩu thì nhập mật khẩu đăng nhập máy. Từ lần sau bấm đúp là mở.
 
@@ -17,6 +17,26 @@ Board và ảnh nằm trong thư mục `Asset Board` ở thư mục nhà. Muốn
 duyệt: menu **Tệp > Mở thư mục khác…**, chọn thư mục đang chứa thư mục `asset-board/`.
 
 Có bản mới thì thoát Asset Board, kéo bản mới vào Applications, chọn **Thay thế**, rồi làm lại bước 2. Board và ảnh giữ nguyên.
+
+## Nối với ChatGPT
+
+Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của bạn. Không cần Terminal, không cần key, không phải chép dán.
+
+1. Cài app ChatGPT từ [chatgpt.com/download](https://chatgpt.com/download/), mở lên và đăng nhập. Cần gói Plus trở lên hoặc tài khoản công ty,
+   gói miễn phí chưa vẽ ảnh kiểu này được.
+2. Trong board, bấm **Vẽ bằng ChatGPT**. Lần đầu có một cửa sổ hiện ra: thiếu app thì có nút tải, chưa đăng nhập thì có nút đăng nhập,
+   đủ rồi thì ghi rõ đang dùng tài khoản nào, gói nào, còn bao nhiêu lượt.
+3. Bấm **Vẽ bằng tài khoản này**. Từ đó ảnh tự về các ô chờ, 6 lượt vẽ một lúc, mỗi lượt khoảng một phút.
+
+- Máy ngủ hay mất mạng giữa chừng thì board chờ rồi tự vẽ tiếp. Đóng app giữa chừng thì lần sau mở lại, bấm **Vẽ tiếp**.
+- Hết lượt trong gói thì board dừng và báo lúc nào có lại. Tài khoản có mua credit thì board hỏi trước khi dùng tới credit.
+- Muốn đổi tài khoản thì đổi trong app ChatGPT. Xem tài khoản đang dùng: mở khung mô tả, **Người vẽ > Tài khoản ChatGPT…**
+- Mô tả, ảnh mẫu và ảnh cần vẽ lại được gửi tới OpenAI. Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó
+  trong cài đặt của ChatGPT. Ảnh của game chưa ra mắt thì nên dùng tài khoản công ty.
+- Vẫn muốn nhờ iVisual thì chọn **Người vẽ > iVisual**. Lựa chọn được nhớ theo từng thư mục.
+- Làm chung board qua Git thì mọi người cùng lên bản này: bản 0.1.0 không mở được yêu cầu do ChatGPT vẽ.
+
+Trong bản chạy trên trình duyệt, máy Mac cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual. Trên Windows chưa có.
 
 ## Dùng trong trình duyệt, cả trên Windows
 
@@ -38,8 +58,8 @@ node mo-board.mjs /duong/dan/toi/project
 
 1. Tạo board rồi dán danh sách món từ Google Sheets hoặc Excel. Chỉ cần một món thì gõ thẳng mô tả vào khung ở dưới.
 2. Mở khung ở dưới, chọn bộ phong cách: tối đa 3 ảnh mẫu và một câu quy tắc vẽ, đi kèm mọi yêu cầu.
-3. Bấm **Tạo cả loạt**, đánh dấu món cần vẽ và chọn số bản, rồi bấm **Chép yêu cầu**. Dán vào chat của iVisual rồi gửi. Canvas
-   để sẵn ô chờ, ảnh xong tự về từng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó.
+3. Bấm **Tạo cả loạt**, đánh dấu món cần vẽ và chọn số bản, rồi bấm **Vẽ bằng ChatGPT**. Dùng iVisual thì nút đó là **Chép yêu cầu**: dán vào
+   chat của iVisual rồi gửi. Canvas để sẵn ô chờ, ảnh xong tự về từng ô. Ô nào báo lỗi thì bấm **Thử lại** ngay trên ô đó.
 4. Bấm vào ảnh ưng rồi nhấn `K` để chốt, ảnh có dấu tích xanh. Muốn đổi gì thì nhấn `R` rồi gõ điều muốn đổi: bản mới nằm cạnh
    ảnh cũ, có mũi tên nối.
 5. Bấm nút xuất ở góc phải trên, rồi **Xuất vào thư mục**. Ảnh nằm trong `asset-board/exports/`. Ảnh nào đã sửa tay ở đó thì lần
@@ -56,14 +76,14 @@ việc làm được với một ảnh.
 | `X` | Bỏ ảnh khỏi canvas. Muốn thấy lại thì bấm chuột phải trên nền, chọn **Hiện ảnh đã bỏ** |
 | `R` | Vẽ lại từ ảnh đang chọn |
 | `N` | Tạo thêm bản mới của món đó |
-| `L` | Lấy lại câu mô tả của ảnh đang chọn |
+| `L` | Lấy lại câu mô tả của ảnh đang chọn, kể cả ô bị từ chối: sửa câu đó rồi vẽ lại |
 | `E`, `C` | Sửa ảnh, cắt khung |
 | `V` | So với ảnh gốc, hoặc so hai ảnh đang chọn |
 | `Tab` | Sang ảnh kế tiếp |
 | `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
 | Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
 | `F`, `A` | Xem hết, xếp lại |
-| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa chép: các ô chờ biến mất. Đã gửi vào chat thì ảnh vẫn có thể về |
+| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa tạo: các ô chờ biến mất, ChatGPT dừng vẽ. Đã gửi vào chat của iVisual thì ảnh vẫn có thể về |
 | `?` | Xem hết các phím |
 
 Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.

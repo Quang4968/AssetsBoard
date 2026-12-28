@@ -132,7 +132,7 @@ export function createEdits(state: State, saving: Saving): Edits {
       else if (!kept && last) { state.notify('info', NOTHING_LEFT); break; }
       else if (!kept) continue; // What it was about is gone, e.g. removed in another window.
       put(withRoomFor(open, next, were.get(step)));
-      if (step.type === 'ask') { state.askedNoMore(step.request); state.notify('info', GIVEN_UP); }
+      if (step.type === 'ask') { state.askedNoMore(step.request); state.notify('info', next.requests.find(({ id }) => id === step.request)?.by ? STOPPED : GIVEN_UP); }
       if (kept) state.notify('info', `Giữ lại ${kept} món vì đã có ảnh. Muốn bỏ hẳn thì xoá món đó khỏi board.`);
       return;
     }
@@ -150,7 +150,7 @@ export function createEdits(state: State, saving: Saving): Edits {
       if (next === open) continue;
       mine.undo.push(step);
       put(withRoomFor(open, next, were.get(step)));
-      if (step.type === 'ask') state.withdraw(GIVEN_UP);
+      if (step.type === 'ask') for (const text of [GIVEN_UP, STOPPED]) state.withdraw(text);
       return;
     }
     turned();
@@ -238,6 +238,8 @@ export function createEdits(state: State, saving: Saving): Edits {
 }
 
 const GIVEN_UP = 'Đã bỏ chờ các ảnh vừa yêu cầu. Nếu đã gửi vào chat thì ảnh vẫn có thể về.';
+/** The same where ChatGPT draws: it is told to stop. */
+const STOPPED = 'Đã bỏ các ảnh vừa nhờ ChatGPT vẽ.';
 const NOTHING_LEFT = 'Việc đó vừa được đổi ở cửa sổ khác nên không còn gì để hoàn tác.';
 const rowOf = (open: BoardFull | null, id: Id): Item | undefined => open?.items.find((item) => item.id === id);
 const isBrought = ({ requestId }: Variant): boolean => requestId === null;

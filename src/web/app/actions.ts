@@ -2,15 +2,18 @@
 import { called, isShown, picks } from '../../core/board.ts';
 import { tilesOf } from '../../core/places.ts';
 import { coming, pictureOf, wordsOf } from '../../core/request.ts';
+import { sourcesOf } from '../../core/status.ts';
 import { isLeftOut } from '../../core/tally.ts';
 import { listed } from '../../core/text.ts';
 import type { BoardFull, Id, Item, Spot } from '../../shared/types.ts';
 import { openEditor } from '../edit/window.ts';
 import { openCompare } from '../panels/compare.ts';
+import { connect } from '../panels/connect.ts';
 import { readPicture } from './api.ts';
 import { chooseItem } from './choose.ts';
 import type { Actions, Desk } from './desk.ts';
 import { READ_ONLY, sentence, styleOf } from './state.ts';
+import { wayOf } from './way.ts';
 
 export function createActions(desk: Desk): Actions {
   const { store } = desk;
@@ -30,10 +33,11 @@ export function createActions(desk: Desk): Actions {
     store.notify('done', `Đã lưu ${listed(files, 'ảnh khác', 3)}${opens ? '' : ` vào ${folder}`}.`, { folder });
   };
 
-  /** Hands the line of these requests over and says how. `what`: how the person is told of it. */
+  /** Hands the line of these requests over and says how. `what`: how the person is told of it. ChatGPT needs no line, and what it does is told as long as it is at it. */
   async function hand(line: string, what: string, asks: Id[]): Promise<void> {
+    if (now()?.requests.find(({ id }) => id === asks[0])?.by) { await store.paint(asks); return; }
     const how = await store.sendToChat(line);
-    const left = isLeftOut(now(), line);
+    const left = isLeftOut(now(), line, store.get().painter);
     // With all of them in the line there is nothing more to offer.
     if (!left) for (const { id, offersAll } of store.get().notices) if (offersAll) store.dismiss(id);
     if (how === 'sent') store.notify('done', `Đã đưa ${what} vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.`, { asks });
@@ -74,8 +78,12 @@ export function createActions(desk: Desk): Actions {
     words(picture) {
       const open = now();
       if (!open) return;
-      store.setView({ chosen: [picture] });
-      desk.prompt.open(wordsOf(open, picture));
+      const words = wordsOf(open, picture);
+      // One that could not be drawn is asked for in other words: as a new version of what it was to be drawn from, or as something new.
+      const lost = coming(open).find(({ id }) => id === picture)?.shot;
+      const from = lost ? sourcesOf(lost).filter((id) => pictureOf(open, id)) : [picture];
+      store.setView({ chosen: from });
+      desk.prompt.open(words);
       desk.canvas.reveal([picture]);
     },
     async asModel(pictures) {
@@ -163,6 +171,8 @@ export function createActions(desk: Desk): Actions {
       if (asking.has(key)) return false;
       asking.add(key);
       try {
+        // Before anything is made: a request that nobody can draw would only be in the way.
+        if (wayOf(store.get()) === 'chatgpt' && !(await connect(desk))) return false;
         const { line, request } = await store.makeRequest(ask);
         stands?.(request);
         // An undo that waited for it comes right behind it, and then the chat shall draw nothing.
@@ -180,7 +190,11 @@ export function createActions(desk: Desk): Actions {
       const key = requests.join();
       if (asking.has(key)) return;
       asking.add(key);
-      try { await hand(await store.resumeRequests(requests), requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu', requests); } catch (error) { fail(error); } finally { asking.delete(key); }
+      const what = requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu';
+      try {
+        if (wayOf(store.get()) === 'chatgpt' && !(await connect(desk))) return;
+        await hand(await store.resumeRequests(requests), what, requests);
+      } catch (error) { fail(error); } finally { asking.delete(key); }
     },
     show(id) {
       const open = now();

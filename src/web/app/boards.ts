@@ -9,6 +9,7 @@ import { ApiError, isGone, isLost, isSilent, isTorn, type Connection } from './a
 import type { Disk } from './disk.ts';
 import type { Edits } from './edits.ts';
 import type { Intake } from './intake.ts';
+import type { Painting } from './painting.ts';
 import { recall, remember } from './prefs.ts';
 import type { Saving } from './saving.ts';
 import { sentence, type State } from './state.ts';
@@ -23,14 +24,14 @@ export interface Boards extends Pick<Store, 'openBoard' | 'createBoard' | 'renam
   stop(): void;
 }
 
-interface Parts { state: State; disk: Disk; saving: Saving; edits: Edits; intake: Intake; api: Connection; host: Host }
+interface Parts { state: State; disk: Disk; saving: Saving; edits: Edits; intake: Intake; painting: Painting; api: Connection; host: Host }
 
 const lastBoard = ({ root }: Project) => `board ${root}`;
 const NOTHING_LOST = 'Không có gì bị mất.';
 const KEPT = 'Không có gì bị mất, nhưng đừng đóng Asset Board: vài thay đổi chưa kịp lưu còn ở đây, mở lại board là chúng được lưu.';
 const vanished = (name: string) => `Board “${name}” không còn trong project, có thể nó đã bị bỏ ở cửa sổ khác. Hãy mở board khác.`;
 
-export function createBoards({ state, disk, saving, edits, intake, api, host }: Parts): Boards {
+export function createBoards({ state, disk, saving, edits, intake, painting, api, host }: Parts): Boards {
   /** Opening, closing and removing boards never overlap. */
   const inTurn = createQueue();
   /** Boards that cannot be read for now, and what the person was told about each. */
@@ -55,6 +56,9 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
     if (full && project) remember(lastBoard(project), full.slug);
   }
 
+  /** Takes in what lies in the inbox. Only then it shows what ChatGPT was asked for and does not draw any more. */
+  const takeIn = () => intake.scan().then(painting.compare);
+
   /** Until everything about the open board is done and saved. When its files are lost there is nothing to wait for. */
   async function settled(): Promise<void> {
     for (;;) {
@@ -75,7 +79,7 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
         // The person could go on editing while the next one was read.
         await settled();
         show(next);
-      } finally { intake.release(); void intake.scan(); }
+      } finally { intake.release(); void takeIn(); }
     });
   }
 
@@ -128,7 +132,7 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
     // Opened in the background it is greeted when somebody looks, and by then what was read is old.
     greeted = globalThis.document?.visibilityState === 'hidden';
     deaf ??= api.events(hear, () => state.set({ connected: false }));
-    await intake.scan();
+    await takeIn();
   }
 
   function hear(event: ServerEvent): void {
@@ -138,6 +142,7 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
       // An update was installed while the page was open.
       program ??= event.program;
       if (event.program !== program) host.renew();
+      if (event.painter) painting.hear(event.painter);
     }
     if ((event.type === 'hello' || event.type === 'writer') && project) state.set({ project: { ...project, writer: event.writer } });
     switch (event.type) {
@@ -145,8 +150,9 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
       case 'changed': saving.reread(event.slug === open?.slug); break;
       // Until now another window was writing.
       case 'writer': if (event.writer) saving.reread(true); break;
+      case 'painter': painting.hear(event.painter); break;
       // Greeted again: for a while nothing was heard, and with it whatever was said meanwhile.
-      case 'hello': if (greeted) saving.reread(true); else { greeted = true; void intake.scan(); }
+      case 'hello': if (greeted) saving.reread(true); else { greeted = true; void takeIn(); }
     }
   }
 
@@ -197,7 +203,7 @@ export function createBoards({ state, disk, saving, edits, intake, api, host }: 
 
   return {
     start: () => (starting ??= begin().finally(() => { starting = null; })),
-    renewed() { void intake.scan(); for (const slug of unread.keys()) void lookAgain(slug); },
+    renewed() { void takeIn(); for (const slug of unread.keys()) void lookAgain(slug); },
     lost(error) { const { open } = state.get(); if (open) void inTurn(() => close(open, error)); },
     stop() { deaf?.(); deaf = null; },
 

@@ -180,7 +180,7 @@ suite('versions', { concurrency: true }, () => {
 
   test('a page that is gone is forgotten after a while', async (t) => {
     const KEEP = 700;
-    const project = openProject(tempFolder(t), { readKey: '', opens: false }, () => {}, KEEP);
+    const project = openProject(tempFolder(t), { readKey: '', opens: false, usual: 'chat' }, () => {}, KEEP);
     later(t, () => project.stop());
     const reader = (page: string) => ({ page, sent: (then: () => void) => then() });
     const { board } = await project.createBoard(reader('one'), 'Đồ chơi', null);
