@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -34,6 +34,12 @@ export function tempFolder(t: TestContext): string {
   later(t, () => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
   return path;
 }
+
+/** Why no test can make a link here, or false. Windows lets an administrator make one, and whoever has switched on its mode for developers. */
+export const NO_LINKS = (() => {
+  const at = mkdtempSync(join(tmpdir(), 'asset-board-'));
+  try { symlinkSync(at, join(at, 'link')); return false; } catch { return 'links need special rights on Windows'; } finally { rmSync(at, { recursive: true, force: true }); }
+})();
 
 export async function serve(t: TestContext, project = tempFolder(t), options: Partial<ServerOptions> = {}): Promise<RunningServer & { project: string }> {
   const server = await startServer({ project, ...options });

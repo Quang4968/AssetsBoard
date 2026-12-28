@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { suite, test } from 'node:test';
 import { newStyle } from '../../src/core/board.ts';
 import { writeJson } from '../../src/core/files.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import { patiently } from '../../src/server/tasks.ts';
 import type { Item } from '../../src/shared/types.ts';
-import { item, layout, pageOf, png, request, serve, sleep, tempFolder, torn, tree } from './help.ts';
+import { item, layout, NO_LINKS, pageOf, png, request, serve, sleep, tempFolder, torn, tree } from './help.ts';
 
 suite('files', { concurrency: true }, () => {
   test('a file that cannot be read is reported, and never replaced or deleted', async (t) => {
@@ -101,7 +102,7 @@ suite('files', { concurrency: true }, () => {
     rmSync(file);
     mkdirSync(join(project, 'asset-board/boards/bep'));
     await page.create('Vườn');
-    if (process.platform !== 'win32') symlinkSync(join(project, 'elsewhere'), join(project, 'asset-board/boards/bep/bep.assetboard'));
+    if (!NO_LINKS) symlinkSync(join(project, 'elsewhere'), join(project, 'asset-board/boards/bep/bep.assetboard'));
     assert.deepEqual((await page.project()).boards.map(({ slug }) => slug), ['vuon']);
   });
 
@@ -179,7 +180,7 @@ suite('files', { concurrency: true }, () => {
     }
     await writes;
     assert.ok(reads > 20, `${reads} reads`);
-    assert.deepEqual(tree(project).filter((path) => path.endsWith('.tmp')), []);
+    assert.deepEqual(tree(project).filter((path) => path.endsWith('.tmp')), [`asset-board/${LOCK}`]);
   });
 
   test('a file that is held for a moment is tried again on Windows only', async () => {
@@ -188,12 +189,12 @@ suite('files', { concurrency: true }, () => {
       let calls = 0;
       return async () => { if (++calls <= times) throw Object.assign(new Error(code), { code }); return calls; };
     };
-    for (const code of ['EPERM', 'EBUSY', 'EACCES']) assert.equal(await patiently(held(2, code), true), 3);
-    await assert.rejects(patiently(held(1), false), { code: 'EPERM' });
-    await assert.rejects(patiently(held(1, 'ENOSPC'), true), { code: 'ENOSPC' });
+    for (const code of ['EPERM', 'EBUSY', 'EACCES']) assert.equal(await patiently(held(2, code), 1000, true), 3);
+    await assert.rejects(patiently(held(1), 1000, false), { code: 'EPERM' });
+    await assert.rejects(patiently(held(1, 'ENOSPC'), 1000, true), { code: 'ENOSPC' });
     // It gives up after about a second. On a busy machine that can take longer.
     const start = performance.now();
-    await assert.rejects(patiently(held(Infinity), true), { code: 'EPERM' });
+    await assert.rejects(patiently(held(Infinity), 1000, true), { code: 'EPERM' });
     assert.ok(performance.now() - start > 900 && performance.now() - start < 5000);
   });
 

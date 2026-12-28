@@ -5,18 +5,37 @@ Canvas để làm ảnh item cho game: dán danh sách món, nhờ ChatGPT trên
 
 ![Một board đã chốt xong](docs/man-hinh.png)
 
-## App cho Mac
+## Cài app
 
-Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên. Muốn vẽ ảnh thì cần thêm app ChatGPT, xem mục dưới.
+Muốn vẽ ảnh thì cần thêm app ChatGPT, xem mục [Nối với ChatGPT](#nối-với-chatgpt).
 
-1. Tải và mở [Asset-Board-0.3.0-mac.dmg](release/Asset-Board-0.3.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
+### Trên Windows
+
+Dành cho Windows 10 và 11 loại 64-bit. Máy dùng chip ARM thì cần Windows 11.
+
+1. Tải [Asset-Board-0.4.0-windows.exe](release/Asset-Board-0.4.0-windows.exe) rồi bấm đúp. Trình duyệt hỏi có giữ file không thì chọn giữ (Keep).
+2. Windows hiện khung xanh **Windows protected your PC** (Windows đã bảo vệ PC của bạn), vì app nội bộ chưa đăng ký với Microsoft. Bấm **More info**
+   (Thông tin thêm), rồi bấm **Run anyway** (Vẫn chạy). Khung chỉ có nút đóng thì máy đang bật Smart App Control, nhờ người quản lý máy xem giúp.
+3. Đợi khoảng một phút, Asset Board tự mở, không cần quyền quản trị. Từ lần sau mở bằng biểu tượng ngoài Desktop hoặc trong menu Start.
+
+Gỡ app: Cài đặt > Ứng dụng > Ứng dụng đã cài đặt, bấm **…** cạnh Asset Board rồi chọn **Gỡ cài đặt**. Board và ảnh vẫn còn trên máy.
+
+### Trên Mac
+
+Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên.
+
+1. Tải và mở [Asset-Board-0.4.0-mac.dmg](release/Asset-Board-0.4.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
 2. macOS báo không xác minh được app, vì app nội bộ chưa đăng ký với Apple. Bấm **Xong**, mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật,
    kéo xuống dưới rồi bấm **Vẫn mở**. Máy hỏi mật khẩu thì nhập mật khẩu đăng nhập máy. Từ lần sau bấm đúp là mở.
 
-Board và ảnh nằm trong thư mục `Asset Board` ở thư mục nhà. Muốn dùng thư mục của game, hoặc mở lại board đã làm bằng bản chạy trong trình
-duyệt: menu **Tệp > Mở thư mục khác…**, chọn thư mục đang chứa thư mục `asset-board/`.
+### Board nằm ở đâu, và khi có bản mới
 
-Có bản mới thì thoát Asset Board, kéo bản mới vào Applications, chọn **Thay thế**, rồi làm lại bước 2. Board và ảnh giữ nguyên.
+Board và ảnh nằm trong thư mục `Asset Board` ở thư mục nhà (`C:\Users\<tên bạn>\Asset Board` trên Windows). Muốn dùng thư mục của game, hoặc
+mở lại board đã làm bằng bản chạy trong trình duyệt: menu **Tệp > Mở thư mục khác…**, chọn thư mục đang chứa thư mục `asset-board/`.
+
+Có bản mới thì tải về và cài đè lên bản cũ, board và ảnh giữ nguyên. Trên Windows chỉ cần bấm đúp file mới, app đang mở thì bộ cài xin đóng nó.
+Trên Mac thì thoát Asset Board trước, kéo bản mới vào Applications, chọn **Thay thế**, rồi làm lại bước 2. Làm chung board qua Git thì mọi
+người cùng lên bản mới một lượt.
 
 ## Nối với ChatGPT
 
@@ -37,7 +56,10 @@ Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của
 - Vẫn muốn nhờ iVisual thì chọn **Người vẽ > iVisual**. Lựa chọn được nhớ theo từng thư mục.
 - Làm chung board qua Git thì mọi người cùng lên bản này: bản 0.1.0 không mở được yêu cầu do ChatGPT vẽ.
 
-Trong bản chạy trên trình duyệt, máy Mac cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual. Trên Windows chưa có.
+Trên Windows, app ChatGPT cần Windows 10 bản 2004 trở lên, nặng khoảng 860 MB và hỏi quyền quản trị lúc cài: máy công ty thì nhờ IT cài giúp.
+Bản tên **ChatGPT Classic** là bản cũ, không vẽ được ở đây.
+
+Trong bản chạy trên trình duyệt cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual.
 
 ## Nhờ AI viết mô tả
 
@@ -60,7 +82,7 @@ lỗi gặp phải và ChatGPT có nối được không. Board không gửi ả
 Đổi lại lúc nào cũng được: mở cửa sổ **Phím tắt** (`?`), bấm **Dữ liệu gửi về nhóm làm app…** Ai lo phần nhận dữ liệu thì xem
 [docs/gui-ve-drive.md](docs/gui-ve-drive.md).
 
-## Dùng trong trình duyệt, cả trên Windows
+## Dùng trong trình duyệt
 
 Cần Node 24 trở lên. Bấm đúp **`Mo-Asset-Board.command`** (macOS) hoặc **`Mo-Asset-Board.bat`** (Windows), board mở trong trình
 duyệt.
@@ -156,6 +178,7 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `npm run flow` | Đi hết các việc trên Chrome ẩn bằng chuột và phím như người dùng thật, rồi xem file trên đĩa |
 | `npm run build` | Tạo `dist/` để giao cho đội iVisual |
 | `npm run mac` | Đóng app cho Mac thành file `.dmg` trong `release/`. Chỉ chạy trên máy Mac, lần đầu tải khung app Electron về `tmp/` (116 MB) |
+| `npm run windows` | Đóng bộ cài cho Windows thành file `.exe` trong `release/`, mất khoảng bốn phút. Cũng chỉ chạy trên máy Mac và cần NSIS (`brew install makensis`), lần đầu tải khung app về `tmp/` (151 MB). Thêm `-- --quick` thì xong trong nửa phút nhưng file nặng hơn, để thử |
 | `npm run drive` | Thử đường gửi quyết định và lỗi về bảng tính trên Drive |
 | `npm run flow:mac` | Đóng app rồi đi thử trong đó, không hiện cửa sổ nào |
 
@@ -169,7 +192,7 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `src/web/panels/` | Những gì nổi trên canvas: hai thanh ở trên, khung mô tả ở dưới, danh sách món và board, phong cách, xuất, yêu cầu chưa xong |
 | `src/web/app/` | Trạng thái, lưu file, nhận ảnh về, và `desk.ts`: các phần của trang nhờ nhau việc gì |
 | `src/web/image/`, `src/web/host/` | Cắt ảnh, nói chuyện với iVisual |
-| `desktop/` | App cho Mac: cửa sổ, menu, nhớ thư mục đang mở, và cách đóng gói |
+| `desktop/` | App cho Mac và Windows: cửa sổ, menu, nhớ thư mục đang mở, và cách đóng gói (`mac.mjs`, `windows.mjs`, bộ cài `setup.nsi`) |
 | `drive/` | Script nhận quyết định và lỗi, dán vào bảng tính trên Google |
 | `dev/` | Trang giả làm iVisual, agent giả, các vòng đi thử `flow*.mjs`, công cụ chụp màn hình |
 

@@ -69,7 +69,7 @@ test('a second double click goes back to the board that runs; after an update th
   // One that was started before the note had a number.
   writeFileSync(note, JSON.stringify({ origin: after.origin, token: after.token }));
   const fourth = start();
-  assert.match(await fourth.said, /Bản cũ của Asset Board vẫn đang chạy\. Hãy đóng cửa sổ Terminal của nó/);
+  assert.match(await fourth.said, /Bản cũ của Asset Board vẫn đang chạy\. Hãy đóng cửa sổ dòng lệnh \(Terminal\) của nó/);
   assert.deepEqual([await fourth.ended, await answers(after)], [1, true]);
   third.child.kill();
   await third.ended;

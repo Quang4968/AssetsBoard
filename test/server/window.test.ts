@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { answer } from '../../dev/fake-agent.mjs';
 import { tilesOf } from '../../src/core/places.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import type { BoardFull } from '../../src/shared/types.ts';
 import { png, serve, sleep, tempFolder, tree, until } from './help.ts';
 import { open } from './window.ts';
@@ -57,7 +58,7 @@ function oldProject(t: TestContext): string {
 
 const LAYOUT = 'asset-board/boards/do-choi/layout.json';
 /** What is in each file, and when it was written. Whoever writes at the moment leaves a mark that goes with him. */
-const snapshot = (project: string) => Object.fromEntries(tree(project).filter((path) => !path.endsWith('/.lock') && !path.endsWith('/'))
+const snapshot = (project: string) => Object.fromEntries(tree(project).filter((path) => !path.endsWith(`/${LOCK}`) && !path.endsWith('/'))
   .map((path) => [path, `${statSync(join(project, path)).mtimeMs} ${readFileSync(join(project, path)).toString('base64')}`]));
 const saved = (project: string) => (JSON.parse(readFileSync(join(project, LAYOUT), 'utf8')) as BoardFull['layout']).places;
 
@@ -93,7 +94,7 @@ suite('windows', { concurrency: true }, () => {
     const again = await open(t, await serve(t, project));
     await sleep(700);
     assert.deepEqual([again.places(), snapshot(project)], [places(), first]);
-    assert.deepEqual(tree(project).filter((path) => !(path in first)), ['asset-board/.lock'].filter((path) => existsSync(join(project, path))));
+    assert.deepEqual(tree(project).filter((path) => !(path in first)), [`asset-board/${LOCK}`].filter((path) => existsSync(join(project, path))));
   });
 
   test('two windows that move pictures, and one on another server that may only look, all end with the same places', async (t) => {

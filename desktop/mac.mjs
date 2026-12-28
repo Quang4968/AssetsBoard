@@ -1,48 +1,17 @@
 /**
- * Packs Asset Board as an app for macOS, for Macs with an Apple chip: node desktop/build.mjs [--out <folder>] [--app]
- * --out: where the installer goes, otherwise release/. --app: only the app itself, no installer; for dev/flow-app.mjs.
- * Works on a Mac only. The frame is Electron: it is fetched once from its releases on GitHub into tmp/ and checked against the number below.
+ * Packs Asset Board as an app for macOS, for Macs with an Apple chip: node desktop/mac.mjs [--out <folder>] [--app], see parts.mjs.
+ * Works on a Mac only.
  */
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { cpSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { parseArgs } from 'node:util';
+import { join } from 'node:path';
+import { frame, installer, isBare, NAME, out, program, run, version } from './parts.mjs';
 
-const NAME = 'Asset Board';
 const IDENTIFIER = 'local.asset-board';
-const ELECTRON = { version: '45.8.2', sha256: '4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e' };
 /** The languages of the system's own windows, like the one to choose a folder. All others would only make it larger. */
 const LANGUAGES = ['en', 'vi'];
-/** GitHub takes no file of 100 MB or more. */
-const MOST = 100 * 1024 * 1024;
 
-const root = join(import.meta.dirname, '..');
-const { values: options } = parseArgs({ options: { out: { type: 'string' }, app: { type: 'boolean' } } });
-const out = resolve(options.out ?? join(root, 'release'));
 if (process.platform !== 'darwin') { console.error('This works on a Mac only.'); process.exit(1); }
-const run = (command, ...args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-
-async function electron() {
-  const file = `electron-v${ELECTRON.version}-darwin-arm64.zip`;
-  const path = join(root, 'tmp/electron', file);
-  if (!existsSync(path)) {
-    mkdirSync(join(path, '..'), { recursive: true });
-    console.log(`fetching ${file} (116 MB)`);
-    const answer = await fetch(`https://github.com/electron/electron/releases/download/v${ELECTRON.version}/${file}`);
-    if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
-    await pipeline(Readable.fromWeb(answer.body), createWriteStream(`${path}.part`));
-    renameSync(`${path}.part`, path);
-  }
-  const hash = createHash('sha256');
-  await pipeline(createReadStream(path), hash);
-  if (hash.digest('hex') !== ELECTRON.sha256) throw new Error(`${path} is not the file that Electron released. Remove it and start again.`);
-  return path;
-}
 
 /** Changes a list of properties: a text is set, null takes the entry away. */
 function plist(path, entries) {
@@ -56,9 +25,9 @@ const work = mkdtempSync(join(tmpdir(), 'asset-board-app-'));
 const app = join(work, 'stage', `${NAME}.app`);
 const inside = (...parts) => join(app, 'Contents', ...parts);
 
-/** The frame of Electron, with the name, the icon and the languages of this app. */
-async function frame() {
-  run('ditto', '-x', '-k', await electron(), join(work, 'electron'));
+/** The frame of Electron, with the name and the languages of this app. */
+async function dressed() {
+  await frame('darwin-arm64', join(work, 'electron'));
   mkdirSync(join(work, 'stage'));
   renameSync(join(work, 'electron/Electron.app'), app);
   renameSync(inside('MacOS/Electron'), inside('MacOS', NAME));
@@ -95,45 +64,25 @@ function icon() {
   run('iconutil', '-c', 'icns', set, '-o', inside('Resources/icon.icns'));
 }
 
-function program() {
-  const to = inside('Resources/app');
-  mkdirSync(to);
-  run(process.execPath, join(root, 'build.mjs'), '--out', join(to, 'board'));
-  for (const name of ['main.mjs', 'menu.mjs', 'settings.mjs']) cpSync(join(import.meta.dirname, name), join(to, name));
-  writeFileSync(join(to, 'package.json'), JSON.stringify({ name: 'asset-board', productName: NAME, version, type: 'module', main: 'main.mjs' }, null, 2));
-}
-
 function sign() {
   // Nobody vouches for it, but without any signature a Mac with an Apple chip does not start it at all.
   run('codesign', '--force', '--deep', '--sign', '-', app);
   run('codesign', '--verify', '--deep', '--strict', app);
 }
 
-function installer() {
-  const file = join(out, `${NAME.replace(' ', '-')}-${version}-mac.dmg`);
-  symlinkSync('/Applications', join(work, 'stage/Applications'));
-  cpSync(join(import.meta.dirname, 'mo-lan-dau.txt'), join(work, 'stage/Mở lần đầu.txt'));
-  mkdirSync(out, { recursive: true });
-  // The one before stays until this one is whole.
-  const draft = join(out, `.${process.pid}.dmg`);
-  try {
-    run('hdiutil', 'create', '-volname', NAME, '-srcfolder', join(work, 'stage'), '-fs', 'HFS+', '-format', 'ULMO', draft);
-    const { size } = statSync(draft);
-    if (size >= MOST) throw new Error(`The installer has ${size} bytes, and GitHub does not take a file as large as that.`);
-    renameSync(draft, file);
-    console.log(`${file}\n${(size / 1024 / 1024).toFixed(1)} MB`);
-  } finally { rmSync(draft, { force: true }); }
-}
-
 try {
-  await frame();
+  await dressed();
   icon();
-  program();
+  program(inside('Resources'));
   sign();
-  if (options.app) {
+  if (isBare) {
     mkdirSync(out, { recursive: true });
     rmSync(join(out, `${NAME}.app`), { recursive: true, force: true });
     run('ditto', app, join(out, `${NAME}.app`));
     console.log(join(out, `${NAME}.app`));
-  } else installer();
+  } else {
+    symlinkSync('/Applications', join(work, 'stage/Applications'));
+    cpSync(join(import.meta.dirname, 'mo-lan-dau.txt'), join(work, 'stage/Mở lần đầu.txt'));
+    installer('mac.dmg', (draft) => run('hdiutil', 'create', '-volname', NAME, '-srcfolder', join(work, 'stage'), '-fs', 'HFS+', '-format', 'ULMO', draft));
+  }
 } finally { rmSync(work, { recursive: true, force: true }); }

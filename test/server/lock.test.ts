@@ -6,7 +6,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { suite, test, type TestContext } from 'node:test';
-import { createLock, type Lock, type LockTimes } from '../../src/server/lock.ts';
+import { createLock, LOCK, OLD_LOCK, type Lock, type LockTimes } from '../../src/server/lock.ts';
 import { openProject } from '../../src/server/project.ts';
 import { item, later, listen, pageOf, png, serve, sleep, tempFolder, tree, until } from './help.ts';
 
@@ -47,10 +47,10 @@ suite('the lock', { concurrency: true }, () => {
     await first.stop();
     assert.equal((await events.next('writer', 6000)).writer, true);
     await two.create('Bếp');
-    assert.equal(JSON.parse(readFileSync(join(first.project, 'asset-board/.lock'), 'utf8')).pid, process.pid);
+    assert.equal(JSON.parse(readFileSync(join(first.project, 'asset-board', LOCK), 'utf8')).pid, process.pid);
     assert.deepEqual(lines.filter((line) => line.startsWith('lock')), ['lock: held by another server', 'lock: taken by this server']);
     await second.stop();
-    assert.ok(!existsSync(join(first.project, 'asset-board/.lock')));
+    assert.ok(!existsSync(join(first.project, 'asset-board', LOCK)));
   });
 
   test('a picture is for the window that shows its board', async (t) => {
@@ -58,7 +58,7 @@ suite('the lock', { concurrency: true }, () => {
     const before = await serve(t, project);
     for (const name of ['Đồ chơi', 'Bếp']) await pageOf(before).create(name);
     await before.stop();
-    const lock = join(project, 'asset-board/.lock');
+    const lock = join(project, 'asset-board', LOCK);
 
     const left = await serve(t, project);
     await pageOf(left).load('bep');
@@ -89,7 +89,7 @@ suite('the lock', { concurrency: true }, () => {
     const ended = new Promise((done) => { child.once('exit', done); });
     child.kill('SIGKILL');
     await ended;
-    const lock = () => JSON.parse(readFileSync(join(project, 'asset-board/.lock'), 'utf8')) as { pid: number };
+    const lock = () => JSON.parse(readFileSync(join(project, 'asset-board', LOCK), 'utf8')) as { pid: number };
     assert.equal(lock().pid, child.pid, 'the crash left the lock behind');
     await next.create('Bếp');
     assert.equal(lock().pid, process.pid);
@@ -106,13 +106,13 @@ suite('the lock', { concurrency: true }, () => {
     const saved = (await Promise.all(writes)).flatMap((answer, n) => (answer?.status === 200 ? [`m${n}.json`] : []));
     const there = tree(join(project, 'asset-board/boards/do-choi/items'));
     assert.ok(saved.length > 0 && saved.every((name) => there.includes(name)), `${saved.length} saved, ${there.length} there`);
-    assert.deepEqual(tree(project).filter((path) => path.endsWith('.tmp') || path.endsWith('.lock')), []);
+    assert.deepEqual(tree(project).filter((path) => path.endsWith('.tmp')), []);
   });
 
   test('whose lock counts', async (t) => {
     const project = tempFolder(t);
     const page = pageOf(await serve(t, project));
-    const path = join(project, 'asset-board/.lock');
+    const path = join(project, 'asset-board', LOCK);
     mkdirSync(join(project, 'asset-board'));
     const host = hostname();
     const locks: [string, unknown, boolean][] = [
@@ -142,7 +142,7 @@ suite('the lock', { concurrency: true }, () => {
     const short = { refresh: 100, retry: 50, dead: 1000, alone: 1000, ...times };
     const all: Lock[] = told.map((list) => createLock(home, (writer) => list.push(writer), () => {}, short));
     for (const lock of all) later(t, () => lock.release());
-    return { home, path: join(home, '.lock'), told, all };
+    return { home, path: join(home, LOCK), told, all };
   }
 
   test('a lock is renewed while its server lives, and waited for by the others', async (t) => {
@@ -161,6 +161,24 @@ suite('the lock', { concurrency: true }, () => {
     assert.deepEqual([await one!.take(), await two!.take(), existsSync(path)], [false, false, false], 'whoever has stopped takes nothing');
   });
 
+  test('a program from before has the lock under another name, and that counts as long as it lives', async (t) => {
+    const { home, path, told, all: [lock] } = locks(t, 1, { dead: 30_000 });
+    const before = join(home, OLD_LOCK);
+    const note = (time: string) => writeFileSync(before, JSON.stringify({ pid: 1, host: 'may-ban-an', time }));
+    note(ago(0));
+    assert.deepEqual([await lock!.check(), await lock!.take(), existsSync(path)], [false, false, false]);
+    rmSync(before);
+    await until(() => told[0]!.at(-1) === true);
+    assert.deepEqual([await lock!.take(), existsSync(path)], [true, true]);
+    await lock!.release();
+    const other = locks(t, 1).all[0]!;
+    assert.equal(await other.take(), true);
+
+    const { home: left, all: [next] } = locks(t, 1);
+    writeFileSync(join(left, OLD_LOCK), JSON.stringify({ pid: 1, host: 'may-ban-an', time: ago(61_000) }));
+    assert.equal(await next!.take(), true, 'one that was left behind holds nobody up');
+  });
+
   test('of several servers that want a dead lock only one gets it', async (t) => {
     for (let round = 0; round < 10; round++) {
       const { path, all } = locks(t, 6, { retry: 60_000, refresh: 60_000, dead: 60_000 });
@@ -176,7 +194,7 @@ suite('the lock', { concurrency: true }, () => {
 
   test('a window whose page is closed lets another one write after a while, and waits for nothing itself', async (t) => {
     const [folder, ALONE] = [tempFolder(t), 500];
-    const path = join(folder, 'asset-board/.lock');
+    const path = join(folder, 'asset-board', LOCK);
     /** A program with the project open, and the lines of its pages. */
     const program = (page: string) => {
       const times = { refresh: 60, retry: 30, dead: 30_000, alone: ALONE };

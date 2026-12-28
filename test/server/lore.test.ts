@@ -7,7 +7,7 @@ import { deflateRawSync } from 'node:zlib';
 import { LONGEST, MOST } from '../../src/core/lore.ts';
 import { createLores } from '../../src/server/lore.ts';
 import { filesIn } from '../../src/server/zip.ts';
-import { pageOf, serve, tempFolder } from './help.ts';
+import { NO_LINKS, pageOf, serve, tempFolder } from './help.ts';
 
 const skill = (name: string, about = `Về ${name}`, body = `Làm theo ${name}.`, more = '') => `---\nname: ${name}\ndescription: ${about}\n${more}---\n\n${body}\n`;
 /** A home folder with these files, a project in it, and the finder on both. */
@@ -91,7 +91,7 @@ test('a plugin that comes with an account has a number for a name, and that is n
   assert.deepEqual(await it.said(), ['claude skill art/bong', 'claude skill net-vien']);
 });
 
-test('nothing but such texts can be had, whatever a link in the project leads to', async (t) => {
+test('nothing but such texts can be had, whatever a link in the project leads to', { skip: NO_LINKS }, async (t) => {
   const it = machine(t, { '.claude.json': '{"key":"bí mật"}', 'khac/rieng.md': 'bí mật', '.agents/skills/chung/SKILL.md': skill('chung'), 'Game/tidy/AGENTS.md': 'Game xếp đồ.' });
   mkdirSync(join(it.home, '.claude/skills'), { recursive: true });
   const link = (to: string, from: string) => symlinkSync(join(it.home, to), join(it.home, from));
@@ -103,7 +103,7 @@ test('nothing but such texts can be had, whatever a link in the project leads to
   assert.deepEqual(await it.said(), ['*chatgpt notes AGENTS.md', 'claude skill chung', 'shared skill chung'], 'the person may keep a skill in one place for several programs');
 });
 
-test('the licence beside a skill of the project is not read through a link to elsewhere: it may lead to what never ends', async (t) => {
+test('the licence beside a skill of the project is not read through a link to elsewhere: it may lead to what never ends', { skip: NO_LINKS }, async (t) => {
   const it = machine(t, { 'khac/LICENSE.txt': 'All rights reserved.', 'Game/tidy/.claude/skills/a/SKILL.md': skill('a') });
   // Not to a device: without the check this test would fill the memory of the machine.
   symlinkSync(join(it.home, 'khac/LICENSE.txt'), join(it.project, '.claude/skills/a/LICENSE.txt'));
@@ -137,7 +137,7 @@ test('nothing goes along until it is chosen, and then as it is at that moment', 
   if (process.platform !== 'win32') for (const name of readdirSync(it.folder)) assert.equal(statSync(join(it.folder, name)).mode & 0o077, 0, 'nobody else on this machine reads it');
 });
 
-test('a skill brings the texts it points to, and none from outside of its folder', async (t) => {
+test('a skill brings the texts it points to, and none from outside of its folder', { skip: NO_LINKS }, async (t) => {
   const it = machine(t, {
     '.claude/skills/a/SKILL.md': skill('a', 'x', 'Xem references/mau.md và [nét](references/net.md), references/xa.md, scripts/run.py.'),
     '.claude/skills/a/references/mau.md': '---\nname: mau\n---\nMàu pastel.', '.claude/skills/a/references/net.md': 'Viền nâu đỏ.', '.claude/skills/a/scripts/run.py': 'print()', 'secret.md': 'bí mật',

@@ -1,26 +1,29 @@
 /**
  * Asset Board as an app of its own: one window with the page, and in this process the server that reads and writes the files of one folder.
- *   "Asset Board" [--folder <folder>] [--quiet [--codex <program>] [--reports <address>]]
- * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs. Only there: --codex, a stand-in for the
- * Codex of the ChatGPT app, and --reports, one for drive/nhan.gs.
+ *   "Asset Board" [<folder> | --folder <folder>] [--close] [--quiet [--codex <program>]... [--reports=<address>]]
+ * --folder: what to open, otherwise the folder of the last time. In Windows a folder may also be dropped on the icon of the app. --close: the one that runs ends
+ * as if the person had closed it, for setup.nsi. --quiet: no window is seen, for dev/flow-app.mjs. Only there: --codex, a stand-in for the Codex of the ChatGPT
+ * app, once more for each thing that stands before its own arguments, and --reports, one for drive/nhan.gs.
  */
 import { app, BrowserWindow, dialog, nativeTheme, net, powerSaveBlocker, screen, session, shell } from 'electron';
 import { once } from 'node:events';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { startServer } from './board/server/server.js';
-import { offerTextMenu, showMenu } from './menu.mjs';
+import { isMac, offerTextMenu, showMenu } from './menu.mjs';
 import { openSettings } from './settings.mjs';
 
-const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' }, codex: { type: 'string' }, reports: { type: 'string' } }, strict: false, allowPositionals: true });
-// Before the app is ready, or its icon would jump in the Dock.
-if (options.quiet) app.setActivationPolicy('accessory');
+const { values: options, positionals } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, close: { type: 'boolean' }, quiet: { type: 'boolean' }, codex: { type: 'string', multiple: true }, reports: { type: 'string' } }, strict: false, allowPositionals: true });
+const [asked] = [options.folder, positionals[0]].filter((one) => typeof one === 'string').map((one) => resolve(one));
+// Before the app is ready, or its icon would jump in the Dock. Windows does not know this.
+if (options.quiet) app.setActivationPolicy?.('accessory');
 
-/** Where boards are kept until a person chooses another folder. Not in Documents: there macOS asks first, and iCloud may take files away. */
-const HOME = join(app.getPath('home'), 'Asset Board');
+/** Where boards are kept until a person chooses another folder. Not in Documents: there macOS asks first, and iCloud or OneDrive may take files away. */
+const HOME = join(homedir(), 'Asset Board');
 /** ms. What only waits for its turn to be saved is saved by then. */
 const SOON = 700;
 /** ms. A page or a server that has not answered by then has hung. */
@@ -40,7 +43,7 @@ notes.on('error', () => undefined);
 /** The address of the page holds its key, and that is for nobody's eyes. */
 const bare = (text) => text.replace(/#ikame=[\w=-]+/g, '');
 const log = (line) => { notes.write(`${new Date().toISOString()} ${bare(line)}\n`); };
-const logError = (error) => { log(error?.stack ?? String(error)); board?.server.failed('App Mac', error); };
+const logError = (error) => { log(error?.stack ?? String(error)); board?.server.failed(isMac ? 'App Mac' : 'App Windows', error); };
 process.on('uncaughtException', logError);
 process.on('unhandledRejection', logError);
 
@@ -48,12 +51,12 @@ let win = null;
 
 /** Whoever chose the folder of the boards, or one in it, means the folder around them. */
 function folderOf(path) {
-  const [, around] = /^(.*?)\/asset-board(?:\/.*)?$/.exec(path) ?? [];
-  return around && existsSync(join(around, 'asset-board/boards')) ? around : path;
+  const [, around] = /^(.*?[\\/])asset-board(?:[\\/].*)?$/.exec(path) ?? [];
+  return around && existsSync(join(around, 'asset-board/boards')) ? resolve(around) : path;
 }
 
 /** Whoever has this app and nothing else can have pictures drawn: with the ChatGPT of this machine. */
-const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExternal(address); }, ...(options.quiet && options.codex && { program: [options.codex] }) };
+const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExternal(address); }, ...(options.quiet && options.codex && { program: options.codex }) };
 
 /** A folder of this app, and the way of the browser to the web: that one knows the proxy of the system. */
 const ways = (name) => ({ folder: join(app.getPath('userData'), name), fetch: (address, more) => net.fetch(address, more) });
@@ -79,10 +82,10 @@ const stop = ({ server }) => Promise.race([server.stop(), sleep(HUNG)]).catch(lo
  * Whether the page has saved everything. Asked like this it sends at once what only waits for its turn, and says no as long as something is open, like a
  * picture in the edit window.
  */
+const askPage = () => win.webContents.executeJavaScript(`dispatchEvent(new Event('beforeunload', { cancelable: true })) ? 'saved' : 'unsaved'`).catch(() => 'saved');
 async function lookAtPage() {
-  const ask = () => win.webContents.executeJavaScript(`dispatchEvent(new Event('beforeunload', { cancelable: true })) ? 'saved' : 'unsaved'`).catch(() => 'saved');
   for (const end = Date.now() + SOON; ;) {
-    const found = await Promise.race([ask(), sleep(HUNG, 'silent')]);
+    const found = await Promise.race([askPage(), sleep(HUNG, 'silent')]);
     if (found !== 'unsaved' || Date.now() > end) return found;
     await sleep(50);
   }
@@ -102,8 +105,11 @@ const drawing = (count) => ({
 
 async function ask(question, anyway) {
   show();
-  const { response } = await dialog.showMessageBox(win, { type: 'warning', ...question, buttons: ['Quay lại', anyway], defaultId: 0, cancelId: 0 });
-  return response === 1;
+  // Either way the button that changes nothing stands on the right: a Mac begins there, Windows on the left.
+  const buttons = isMac ? ['Quay lại', anyway] : [anyway, 'Quay lại'];
+  const back = buttons.indexOf('Quay lại');
+  const { response } = await dialog.showMessageBox(win, { type: 'warning', ...question, buttons, defaultId: back, cancelId: back, noLink: true });
+  return response !== back;
 }
 
 /** Asks before something is lost. `anyway`: the button that goes on all the same. `stops`: the server ends as well, and with it whatever ChatGPT still draws. */
@@ -132,7 +138,7 @@ const open = (path) => inTurn(async () => {
   if (folder === board.folder) { show(); return; }
   let next;
   try { next = await start(folder); } catch (error) {
-    await dialog.showMessageBox(win, { type: 'warning', message: 'Không mở được thư mục này', detail: `${folder}\n\n${error.message}`, buttons: ['Đóng'] });
+    await dialog.showMessageBox(win, { type: 'warning', message: 'Không mở được thư mục này', detail: `${folder}\n\n${error.message}`, buttons: ['Đóng'], noLink: true });
     settings.forget(folder);
     refresh();
     return;
@@ -145,17 +151,19 @@ const open = (path) => inTurn(async () => {
     await stop(next);
     throw error;
   }
+  // The side button of a mouse goes back without asking, here to a page whose server is about to stop.
+  win.webContents.navigationHistory.clear();
   refresh();
   await stop(before);
 });
 
+/** What it is for, in the words of either system: a Mac shows the message, Windows the title. */
+const CHOOSING = { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Mở', message: ASK_FOLDER, title: ASK_FOLDER };
 let isChoosing = false;
 async function choose() {
   if (isChoosing) return;
   isChoosing = true;
-  const { filePaths: [path] } = await dialog.showOpenDialog(win, {
-    properties: ['openDirectory', 'createDirectory'], defaultPath: board.folder, buttonLabel: 'Mở', message: ASK_FOLDER,
-  }).finally(() => { isChoosing = false; });
+  const { filePaths: [path] } = await dialog.showOpenDialog(win, { ...CHOOSING, defaultPath: board.folder }).finally(() => { isChoosing = false; });
   if (path) await open(path);
 }
 
@@ -166,7 +174,10 @@ const reload = () => inTurn(async () => { if (await mayLeave('Vẫn tải lại'
  * have gone. The screen goes dark as ever.
  */
 let awake = null;
+/** Whether something is open in the page that is not saved, as of a moment ago: when Windows shuts down it wants the answer at once, see makeWindow. */
+let isUnsaved = false;
 setInterval(() => {
+  if (!isMac && win && !isLeaving) void askPage().then((found) => { isUnsaved = found === 'unsaved'; });
   const isDrawing = board?.server.isDrawing() ?? false;
   if (isDrawing && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
   else if (!isDrawing && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
@@ -176,7 +187,8 @@ setInterval(() => {
 function refresh() {
   const { folder } = board;
   settings.open(folder);
-  win.setTitle(folder === HOME ? app.name : `${basename(folder)} – ${app.name}`);
+  // A whole disk, like D:\, has no name of its own.
+  win.setTitle(folder === HOME ? app.name : `${basename(folder) || folder} – ${app.name}`);
   win.setRepresentedFilename(folder);
   showMenu({ folder, home: HOME, recent: settings.recent(), open, choose, reload, reveal: () => { void shell.openPath(folder); }, tells: board.server.tells });
 }
@@ -186,6 +198,7 @@ function show() {
   return win;
 }
 
+const keepPlace = () => settings.keepWindow({ bounds: win.getNormalBounds(), isMaximized: win.isMaximized() });
 /** As it was the last time, unless that screen is gone. */
 function lastPlace() {
   const { bounds, isMaximized } = settings.window() ?? {};
@@ -203,6 +216,8 @@ function makeWindow() {
   });
   // Both show it at once, so they wait until there is something to see.
   win.once('ready-to-show', () => { if (isMaximized && !options.quiet) win.maximize(); show(); });
+  // Windows draws no window that was never shown, so there it is shown and nothing of it can be seen or clicked.
+  if (options.quiet && !isMac) { win.setOpacity(0); win.setIgnoreMouseEvents(true); win.setSkipTaskbar(true); win.showInactive(); }
   const { webContents } = win;
   win.on('page-title-updated', (event) => event.preventDefault());
   win.on('close', (event) => { if (!isLeaving) { event.preventDefault(); void end(); } });
@@ -213,6 +228,13 @@ function makeWindow() {
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   webContents.on('render-process-gone', (_event, { reason }) => { log(`the page is gone: ${reason}`); if (isLeaving) return; board.server.failed('Trang tự đóng', reason); webContents.reload(); });
   offerTextMenu(webContents);
+  if (isMac) return;
+  // Alt alone would take the keyboard away to the menu bar. Here it is held while a picture is moved or painted, and some people switch Unikey with it.
+  webContents.on('before-input-event', (_event, { key }) => webContents.setIgnoreMenuShortcuts(key === 'Alt'));
+  // Windows asks before it shuts down, signs out or restarts for an update, and after a yes the app is ended at once: nothing can be saved or asked then. After
+  // a no it names the app and lets the person decide. Whoever goes back finds the question of the app. What is saved already stays in any case.
+  win.on('query-session-end', (event) => { if (!isLeaving && (board.server.drawing() || isUnsaved)) { event.preventDefault(); void end(); } });
+  win.on('session-end', keepPlace);
 }
 
 let [isLeaving, hasEnded] = [false, false];
@@ -222,7 +244,7 @@ let ending = null;
 const end = () => (ending ??= inTurn(async () => {
   if (isLeaving || !(await mayLeave('Vẫn đóng'))) return;
   isLeaving = true;
-  settings.keepWindow({ bounds: win.getNormalBounds(), isMaximized: win.isMaximized() });
+  keepPlace();
   const closed = once(win, 'closed');
   win.close();
   await Promise.race([closed, sleep(HUNG).then(() => { if (!win.isDestroyed()) win.destroy(); })]);
@@ -238,14 +260,14 @@ app.on('window-all-closed', () => undefined);
 
 /** The folder that was asked for or the last one. When it cannot be opened, e.g. because its disk is not there, the person chooses. */
 async function startSomewhere() {
-  for (let folder = typeof options.folder === 'string' ? folderOf(options.folder) : settings.recent()[0] ?? HOME; ;) {
+  for (let folder = asked ? folderOf(asked) : settings.recent()[0] ?? HOME; ;) {
     try { return await start(folder); } catch (error) {
       log(error.message);
       const ways = ['Chọn thư mục khác…', ...(folder === HOME ? [] : ['Mở thư mục Asset Board']), 'Thoát'];
       const { response } = await dialog.showMessageBox({ type: 'warning', message: 'Không mở được thư mục này', detail: `${folder}\n\n${error.message}`, buttons: ways, defaultId: 0, cancelId: ways.length - 1 });
       if (response === ways.length - 1) return null;
       if (response) { folder = HOME; continue; }
-      const { filePaths: [path] } = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Mở', message: ASK_FOLDER });
+      const { filePaths: [path] } = await dialog.showOpenDialog(CHOOSING);
       if (path) folder = folderOf(path);
     }
   }
@@ -263,8 +285,17 @@ async function run() {
   await win.loadURL(board.server.address()).catch((error) => { if (!isLeaving) throw error; });
 }
 
-app.on('second-instance', () => { if (win) show(); });
-app.on('activate', () => { if (win) show(); });
+/** On Windows every double click starts the app once more, and that one hands over what it was to open and ends. */
+app.on('second-instance', (_event, _line, _from, more) => {
+  // The window is closed and the server stops: the next one begins as soon as this one is gone.
+  if (more?.close) app.quit(); else if (isLeaving) app.relaunch(); else if (win && more?.folder) void open(more.folder); else if (win) show();
+});
+app.on('activate', () => { if (win && !isLeaving) show(); });
 // Not awaited here: Electron is not ready before this file has come to its end.
-if (!app.requestSingleInstanceLock()) app.exit();
-else run().catch((error) => { logError(error); dialog.showErrorBox(`${app.name} không mở được`, bare(error.message)); app.exit(1); });
+if (!app.requestSingleInstanceLock({ folder: asked, close: options.close }) || options.close) app.exit();
+else run().catch(async (error) => {
+  logError(error);
+  // Not showErrorBox: on Windows that one has "Error" for a title.
+  await dialog.showMessageBox({ type: 'error', message: `${app.name} không mở được`, detail: bare(error.message), buttons: ['Đóng'], noLink: true });
+  app.exit(1);
+});

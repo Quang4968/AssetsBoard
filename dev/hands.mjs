@@ -2,6 +2,7 @@
 // words, and takes, moves and drops pictures on the canvas. Whatever cannot be done says why.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { SLOW } from './look.mjs';
 
 export const COMMAND = process.platform === 'darwin' ? 'meta' : 'ctrl';
 
@@ -100,7 +101,7 @@ export function hands(page) {
   const eye = (what, ...rest) => page.eval(`eyes.${what}(${rest.map((one) => JSON.stringify(one) ?? 'undefined').join()})`);
   /** Asks until the answer is good and stays the same: what still moves, because something beside it came or went, is taken where it comes to rest. */
   async function rest(get, isGood, fail, ms = 5000) {
-    for (let before = '', end = Date.now() + ms; ;) {
+    for (let before = '', end = Date.now() + ms * SLOW; ;) {
       const now = await get();
       const text = JSON.stringify(now);
       if (isGood(now) && text === before) return now;

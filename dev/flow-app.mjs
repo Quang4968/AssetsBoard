@@ -1,7 +1,7 @@
 // The packed app the way a person has it: its very first start, a whole job, the menu, another folder, quitting in the middle of something, and
 // the starts after that. Looks at the files on the disk and at the log of the app.
-//   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app> [--shots <folder>] [--keep] [--go-on]
-// On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, so no skill or note of a real person is
+//   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app, on Windows of Asset Board.exe> [--shots <folder>] [--keep] [--go-on]
+// Nobody sees it: its window stays hidden, it has a home folder and settings of its own, so no skill or note of a real person is
 // ever read, and whatever it would ask a person or put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, Gemini is
 // played here, and the sheet of whoever makes this app is dev/fake-drive.mjs.
 import { spawn } from 'node:child_process';
@@ -11,29 +11,31 @@ import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
 import { fakeDrive } from './fake-drive.mjs';
 import { COMMAND } from './hands.mjs';
-import { connect, launch } from './look.mjs';
-import { begin, check, files, packed, same, table } from './walk.mjs';
+import { connect, launch, SLOW } from './look.mjs';
+import { begin, check, files, LOCK, packed, same, table } from './walk.mjs';
 
-if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
+if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app or .exe> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
 
 /** ms, three times what all of it takes on a busy machine. An app that hangs answers nothing any more, and nobody would hear that it failed. */
-const LIMIT = 90_000;
+const LIMIT = 90_000 * SLOW;
 setTimeout(() => { console.error(`✗ app: not at its end after ${LIMIT / 1000} s`); process.exit(1); }, LIMIT).unref();
 
 const NAME = 'Asset Board';
+const isWindows = process.platform === 'win32';
 const w = await begin('app');
 const [home, data] = ['home', 'data'].map((name) => join(w.work, name));
 for (const folder of [home, data]) mkdirSync(folder);
 /** The folder the app makes for itself, and the one of a game. Each has a board with pictures. */
 const [own, game] = [join(home, NAME), w.project];
 const [toys, kitchen] = ['do-choi', 'nha-bep'];
-const UNSAVED = ['asks', 'Còn thay đổi chưa lưu', 'Quay lại', 'Vẫn đóng'];
+/** A question with two ways out. Windows has them the other way round, see ask() in desktop/main.mjs. */
+const asks = (question) => ['asks', question, ...(isWindows ? ['Vẫn đóng', 'Quay lại'] : ['Quay lại', 'Vẫn đóng'])];
+const UNSAVED = asks('Còn thay đổi chưa lưu');
 
-/** The app starts it like the Codex of the ChatGPT app, as a program without anything before its arguments. */
-const [scenario, codex] = ['scenario.json', 'codex'].map((name) => join(w.work, name));
+const scenario = join(w.work, 'scenario.json');
+const codex = [process.execPath, join(import.meta.dirname, 'fake-codex.mjs'), scenario];
 const behave = (how) => writeFileSync(scenario, JSON.stringify(how));
 behave({});
-writeFileSync(codex, `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'fake-codex.mjs')}' '${scenario}' "$@"\n`, { mode: 0o755 });
 
 const drive = await fakeDrive();
 /** What has come into the sheet so far, as "Việc: Món". */
@@ -101,9 +103,10 @@ async function noted(want, what) {
 
 /** Starts the app. `answers`: what the person says when it asks, one after the other: the words on a button, or a folder. */
 async function start(...answers) {
-  // The system looks for the home folder under one of the two names, Node under the other.
-  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', '--codex', codex, '--reports', drive.address, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
-    { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } });
+  // With `=`: Electron on Windows ends at once when a plain word stands behind an address, for that may be an attack.
+  const child = spawn(isWindows ? packed : join(packed, 'Contents/MacOS', NAME), ['--quiet', ...codex.flatMap((one) => ['--codex', one]), `--reports=${drive.address}`, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
+    // A Mac looks for the home folder under one of the first two names, Node under the other. Windows calls it by the third.
+    { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home } });
   // A walk that breaks on its way leaves no app behind.
   process.once('exit', () => child.kill('SIGKILL'));
   const gone = new Promise((done) => { child.on('exit', (code, signal) => done(signal ?? code)); });
@@ -120,10 +123,11 @@ async function start(...answers) {
     return result.value;
   }
   // It waits before its first line, so that the stand-ins are there before it can ask anything.
-  const waits = new Promise((done) => { main.waiting.set('Debugger.paused', done); });
+  let waits = false;
+  main.waiting.set('Debugger.paused', () => { waits = true; });
   await main.send('Debugger.enable');
   await main.send('Runtime.runIfWaitingForDebugger');
-  await waits;
+  await w.until(() => waits, 'the app to wait before its first line');
   const isSet = inside(standIn, notes, answers, web);
   await main.send('Debugger.disable');
   await isSet;
@@ -154,7 +158,7 @@ async function start(...answers) {
     /** Lets go of the main process. It does not end as long as somebody is on its line. */
     leave: () => main.close(),
     /** The code it ended with. */
-    ended: () => Promise.race([gone, new Promise((done) => { setTimeout(done, 8000, 'none, it still runs'); })]),
+    ended: () => Promise.race([gone, new Promise((done) => { setTimeout(done, 8000 * SLOW, 'none, it still runs'); })]),
   };
 }
 
@@ -177,7 +181,7 @@ async function end(how) {
   same(await app.ended(), 0, 'the code that the app ended with');
   await w.close(page);
   same(troubles(), [], 'what is in the log beside the ordinary lines');
-  check(!existsSync(w.home('.lock')), 'the folder is still locked');
+  check(!existsSync(w.home(LOCK)), 'the folder is still locked');
 }
 
 // ---------------------------------------------------------------- the folder and the page
@@ -270,7 +274,7 @@ await w.step('the whole job in it: a board, a list, a request, the pictures of C
   await page.press('Xuất vào thư mục', '.export-card');
   await w.becomes(() => w.exported(toys), ['501-1.png', 'tong-quan-do-choi.png'], 'the exported files');
   await page.press('Mở', '.export-card');
-  await noted([['opens', realpathSync(w.home('exports', toys))]], 'what comes up in Finder');
+  await noted([['opens', realpathSync.native(w.home('exports', toys))]], 'what comes up in Finder');
   await page.key('Escape');
   await page.gone('.export-card');
 });
@@ -329,7 +333,8 @@ await w.step('Gemini writes with a key and ChatGPT with a skill, and both lie in
   await w.becomes(words, 'gấu bông đeo nơ, tròn và bóng', 'the words of ChatGPT');
   check(readFileSync(`${scenario}.log`, 'utf8').includes('Bo tròn mọi góc.'), 'the skill did not go along');
 
-  same([files(join(data, 'writers')), statSync(join(data, 'writers/keys.json')).mode & 0o777], [['keys.json', 'lore'], 0o600], 'the folder for keys, and who may read them');
+  // Windows has no such numbers: there the folder that everything of the app lies in is for this person alone.
+  same([files(join(data, 'writers')), isWindows || (statSync(join(data, 'writers/keys.json')).mode & 0o777) === 0o600], [['keys.json', 'lore', 'ways.json'], true], 'the folder for keys, and that only this person may read them');
   const inside = readdirSync(home, { recursive: true }).map((name) => join(home, name)).filter((path) => statSync(path).isFile());
   for (const path of [...inside, join(data, 'asset-board.log')]) check(!readFileSync(path, 'latin1').includes(KEY), `the key stands in ${path}`);
   await page.selectAll();
@@ -352,7 +357,7 @@ await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and n
 
   await page.eval('window.isOld = true');
   const lines = await app.lines();
-  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', 'Hiện thư mục đang mở trong Finder', 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt', 'Dữ liệu gửi về nhóm làm app…'],
+  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', `Hiện thư mục đang mở trong ${isWindows ? 'File Explorer' : 'Finder'}`, 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt', 'Dữ liệu gửi về nhóm làm app…'],
     'the lines that can be used');
   for (const path of lines) await app.pick(...path);
   await noted([['asks for a folder, first', own], ['opens', own], ['full screen', true]], 'what they ask and open');
@@ -363,13 +368,13 @@ await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and n
 
 await w.step('another folder by the menu: title, page and files are those of that one, and the server of the first has stopped', async () => {
   const origin = await page.eval('location.origin');
-  check(existsSync(w.home('.lock')), 'the first folder was not locked');
+  check(existsSync(w.home(LOCK)), 'the first folder was not locked');
   await app.answer(game);
   await app.pick('Tệp', 'Mở thư mục khác…');
   await shows(game);
   await noted([['asks for a folder, first', own]], 'what the app asked');
   await w.until(() => fetch(origin).then(() => false, () => true), 'the end of the first server');
-  await w.until(() => !existsSync(join(own, 'asset-board/.lock')), 'the first folder to be free for others');
+  await w.until(() => !existsSync(join(own, 'asset-board', LOCK)), 'the first folder to be free for others');
   // Of two boards the page would open the first one of the list. The other one is to be remembered.
   await newBoard('Bàn học');
   await newBoard('Nhà bếp');
@@ -378,7 +383,7 @@ await w.step('another folder by the menu: title, page and files are those of tha
 });
 
 await w.step('"Mở gần đây" leads back, and choosing the folder asset-board means the one around it', async () => {
-  await app.pick('Tệp', 'Mở gần đây', `~/${NAME}`);
+  await app.pick('Tệp', 'Mở gần đây', isWindows ? own : `~/${NAME}`);
   await shows(own, 'Đồ chơi', 4);
   await app.answer(join(game, 'asset-board'));
   await app.pick('Tệp', 'Mở thư mục khác…');
@@ -395,8 +400,9 @@ let [place, seen] = [];
 
 await w.step('quitting in the middle of an edit asks: "Quay lại" leaves everything as it was, "Vẫn đóng" ends the app', async () => {
   await app.inside(({ BrowserWindow, screen }) => {
-    const { workArea: { x, y } } = screen.getPrimaryDisplay();
-    BrowserWindow.getAllWindows()[0].setBounds({ x: x + 70, y: y + 50, width: 1100, height: 740 });
+    const { workArea: { x, y, width, height } } = screen.getPrimaryDisplay();
+    // Windows makes no window that is larger than the screen, and the one of a machine of GitHub is small.
+    BrowserWindow.getAllWindows()[0].setBounds({ x: x + 70, y: y + 50, width: Math.min(1100, width - 90), height: Math.min(740, height - 60) });
   });
   place = await app.bounds();
   const [cup] = w.variants(kitchen);
@@ -443,7 +449,8 @@ await w.step('the next start: the same folder, the same board, the window where 
 });
 
 await w.step('the folder is gone: the app asks, and opens "Asset Board" when the person wants that', async () => {
-  renameSync(game, `${game} cũ`);
+  // On Windows a folder is held for a moment longer than the program that had it open.
+  await w.until(() => { try { renameSync(game, `${game} cũ`); return true; } catch { return false; } }, 'the folder to be free');
   await open(`Mở thư mục ${NAME}`);
   await noted([['asks', 'Không mở được thư mục này', 'Chọn thư mục khác…', `Mở thư mục ${NAME}`, 'Thoát']], 'what the app asked');
   await shows(own, 'Đồ chơi', 4);
@@ -463,7 +470,7 @@ await w.step('quitting while ChatGPT draws asks, and what was not drawn can be d
   await page.type('đèn lồng');
   await page.press('Vẽ bằng ChatGPT', '.prompt');
   await w.until(async () => (await page.texts('.working')).join() === 'ChatGPT đang vẽ, còn 2 ảnh', 'the line that says so');
-  const DRAWING = ['asks', 'ChatGPT đang vẽ, còn 2 ảnh', 'Quay lại', 'Vẫn đóng'];
+  const DRAWING = asks('ChatGPT đang vẽ, còn 2 ảnh');
   await app.answer('Quay lại');
   await app.inside(quit);
   await noted([DRAWING], 'what the app asked');
@@ -511,7 +518,7 @@ await w.step('what was decided has come into the sheet, and nothing of whose mac
   await w.until(() => told().includes('Xuất ảnh') && told().filter((what) => what === 'Mở app').length > 2, 'the rows of the first hours');
   const [rows, words] = [told(), JSON.stringify([drive.rows('Quyết định'), drive.rows('Lỗi')])];
   for (const what of ['Nhờ vẽ: Gấu bông và Thỏ', 'Chốt ảnh: Gấu bông', 'Bỏ chốt: Gấu bông', 'Tạo board', 'Ảnh về: Gấu bông và Thỏ']) check(rows.includes(what), `not told: ${what}`);
-  check(!/lan@example|\/Users\/|\/private\/|\/var\//.test(words), 'an address or a path has got into the sheet');
+  check(!/lan@example|\/Users\/|\/private\/|\/var\/|[A-Z]:\\/.test(words), 'an address or a path has got into the sheet');
   same(new Set(drive.rows('Quyết định').map((row) => row['Máy'])).size, 1, 'machines');
   await app.pick('Trợ giúp', 'Dữ liệu gửi về nhóm làm app…');
   await page.press('Ngừng gửi', 'dialog');

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import type { HostStart } from '../../src/shared/types.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import { startServer } from '../../src/server/server.ts';
 import { item, later, listen, pageOf, tempFolder, until } from './help.ts';
 
@@ -41,7 +42,7 @@ suite('the command line', { concurrency: true }, () => {
       assert.deepEqual(Object.keys(start), ['token']);
       assert.match((await fetch(`${origin}/web/index.html`)).headers.get('content-security-policy')!, /frame-ancestors vscode-webview: vscode-file:$/);
       await page.create('Đồ chơi');
-      assert.ok(existsSync(join(project, 'asset-board/.lock')));
+      assert.ok(existsSync(join(project, 'asset-board', LOCK)));
 
       // The page is closed together with the server: its last change still comes through.
       const events = await listen(t, { origin, token: start.token } as Parameters<typeof listen>[1]);
@@ -52,7 +53,7 @@ suite('the command line', { concurrency: true }, () => {
       await page.ok('PUT', '/api/boards/do-choi/items', [item('Gấu', { id: 'gau' })]);
       assert.equal(await ended, 0);
       assert.ok(existsSync(join(project, 'asset-board/boards/do-choi/items/gau.json')));
-      assert.ok(!existsSync(join(project, 'asset-board/.lock')));
+      assert.ok(!existsSync(join(project, 'asset-board', LOCK)));
       assert.equal(said.out.trim().split('\n').length, 1);
       assert.ok(!said.err.includes(start.token));
     }
@@ -67,7 +68,7 @@ suite('the command line', { concurrency: true }, () => {
     withParent.child.stdin!.end();
     alone.child.stdin!.end();
     assert.equal(await withParent.ended, 0);
-    assert.ok(!existsSync(join(bound, 'asset-board/.lock')));
+    assert.ok(!existsSync(join(bound, 'asset-board', LOCK)));
     assert.equal((await page.project()).writer, true, 'without the option it stays');
   });
 

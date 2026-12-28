@@ -9,7 +9,7 @@ import { again } from './words.ts';
 
 export function stripsPanel({ store, act }: Desk): Panel {
   const reading = h('div', { class: 'strip', role: 'status' }, icon('eye'),
-    h('p', null, h('strong', null, 'Chỉ xem.'), ' Asset Board khác đang mở project này. Đóng nó, cả cửa sổ Terminal đã mở nó, để sửa ở đây.'));
+    h('p', null, h('strong', null, 'Chỉ xem.'), ' Asset Board khác đang mở project này. Đóng nó, kể cả cửa sổ dòng lệnh (Terminal) nếu có, để sửa ở đây.'));
   const away = h('div', { class: 'strip bad', role: 'alert' }, icon('alert'),
     h('p', null, h('strong', null, 'Mất kết nối với Asset Board'), ' nên ảnh mới chưa vào được. Mở lại Asset Board, trang này sẽ tự nối lại.'));
   const title = h('strong');

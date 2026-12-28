@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
-import { git, pageOf, png, serve, tempFolder } from './help.ts';
+import { git, NO_LINKS, pageOf, png, serve, tempFolder } from './help.ts';
 
 /** A board, and what is in its folder of single files. */
 async function start(t: TestContext, options: Parameters<typeof serve>[2] = {}) {
@@ -69,7 +69,7 @@ suite('single files', { concurrency: true }, () => {
     await page.create('Bếp');
     await page.ok('PUT', address('a.png', 'bep'), png(4, 4, 50));
     assert.equal(await save('a.png', 10), 'a.png', 'each board has a folder of its own');
-    if (process.platform === 'win32') return;
+    if (NO_LINKS) return;
     // A link to elsewhere is no place for them.
     const outside = tempFolder(t);
     await page.create('Kho');

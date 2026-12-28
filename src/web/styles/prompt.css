@@ -1,5 +1,5 @@
 /* Fields with marks, see panels/marks.ts: the copy behind must break its lines exactly as the field does. */
-.marks { display: grid; max-height: 114px; padding: 0; overflow: auto; overscroll-behavior: contain; }
+.marks { display: grid; max-height: 114px; padding: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* The frame around the field is itself no field, so it counts as read only. */
 .field.marks { color: var(--text); }
 .marks:focus-within { border-color: var(--focus); }

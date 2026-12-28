@@ -107,12 +107,17 @@ act('the edge of an area goes along with the picture, and is drawn anew only for
     const [at, , wide] = await lies();
     near([await line()], [at + wide / 3], `at ${zoom} it lies on the edge`, 5);
   }
-  await see('drawn === 1', 'it is sharp again');
+  await see('drawn > 0', 'it is sharp again');
   await page.sleep(200);
-  assert.equal(await js('drawn'), 1, 'once is enough');
+  // From here a slow machine has come to rest between two of these zooms, and from inside the page it cannot.
+  const before = await js<number>('drawn');
+  await js('await (async () => { for (const zoom of [2.6, 2.2, 1.8]) { table.zoomTo(zoom); await new Promise(requestAnimationFrame); } })()');
+  await see(`drawn > ${before}`, 'it is sharp once more');
+  await page.sleep(200);
+  assert.equal(await js('drawn'), before + 1, 'once is enough');
   await js('work.step({ area: third() })');
   await frame();
-  assert.equal(await js('drawn'), 2);
+  assert.equal(await js('drawn'), before + 2);
   await js('work.step({ area: null })');
   await frame();
   assert.equal(await js(`document.querySelector('.edit-edge').hidden`), true);

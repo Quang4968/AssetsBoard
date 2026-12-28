@@ -39,7 +39,11 @@ danh, chỉ đăng nhập tài khoản sở hữu thư mục: với nhiều tài
    npm run mac
    ```
 
-   Lệnh này tạo file `release/Asset-Board-<số bản>-mac.dmg`. Đổi đường dẫn tải trong [README.md](../README.md) sang file mới rồi mới phát cho mọi người: bản cũ
+   ```bash
+   npm run windows
+   ```
+
+   Hai lệnh này tạo `Asset-Board-<số bản>-mac.dmg` và `Asset-Board-<số bản>-windows.exe` trong `release/`. Đổi đường dẫn tải trong [README.md](../README.md) sang file mới rồi mới phát cho mọi người: bản cũ
    không hỏi và không gửi gì.
 
 Để trống `reports.address` thì app không ghi, không gửi và không hỏi gì.

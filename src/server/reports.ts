@@ -64,7 +64,9 @@ export function createReports({ address, folder, version, project, hide, log, fe
   const waiting = join(folder, 'waiting');
   const session = newLetters(6);
   // Electron knows the number that people know. Node only has the one of the core below it.
-  const system = `${SYSTEMS[process.platform] ?? process.platform} ${(process as { getSystemVersion?(): string }).getSystemVersion?.() ?? release()}`;
+  const number = (process as { getSystemVersion?(): string }).getSystemVersion?.() ?? release();
+  // Windows 11 calls itself 10.0 as well: only the last part tells.
+  const system = `${SYSTEMS[process.platform] ?? process.platform} ${process.platform === 'win32' && Number(number.split('.')[2]) >= 22_000 ? `11 (${number})` : number}`;
   const inTurn = createQueue();
   const often = new Map<string, number>();
   /** What was told already, by whichever window, see Report.once. */
@@ -196,7 +198,7 @@ export function createReports({ address, folder, version, project, hide, log, fe
         rows = [];
         cut.abort();
         cut = new AbortController();
-        await inTurn(() => rm(waiting, { recursive: true, force: true }));
+        await inTurn(() => rm(waiting, { recursive: true, force: true, maxRetries: 5 }));
       }
       write(next);
       if (isOn) soon(times.keep);

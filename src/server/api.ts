@@ -2,7 +2,7 @@
 import { readBoard, readItem, readLayout, readRequest, readStyle } from '../core/files.ts';
 import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
-import type { Keyed, Report, Terms, Writer } from '../shared/types.ts';
+import type { Keyed, LocalStep, Report, Terms, Writer } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
 import { BRING_LIMIT, type Lores } from './lore.ts';
@@ -35,6 +35,7 @@ type Route = [method: string, path: string, run: (call: Call, first: string, sec
 const OTHER_VERSION = 'Trang này và máy chủ của nó khác phiên bản. Hãy đóng Asset Board rồi mở lại.';
 const noFile = () => new Refusal(404, 'Không thấy file này nữa.');
 const DOWNLOAD = 'https://chatgpt.com/download/';
+const STEPS: readonly LocalStep[] = ['get', 'signIn', 'join', 'open'];
 
 const list = (json: unknown): unknown[] => { if (Array.isArray(json)) return json; throw broken(); };
 const name = (value: unknown): string => { if (typeof value === 'string' && isSafeName(value)) return value; throw broken(); };
@@ -119,12 +120,20 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
     }],
     ['GET', 'writers', () => mine().writers.list()],
     ['PUT', 'writers/:', async (call, id) => {
-      const { key } = Object(await call.json()) as { key?: unknown };
-      if (key !== null && typeof key !== 'string') throw broken();
-      await mine().writers.keep(keyed(id), key);
+      const { key, way } = Object(await call.json()) as { key?: unknown; way?: unknown };
+      if (way === 'here' || way === 'key') await mine().writers.use(keyed(id), way);
+      else if (key === null || typeof key === 'string') await mine().writers.keep(keyed(id), key);
+      else throw broken();
       return mine().writers.list();
     }],
     ['POST', 'writers/:/page', async (_, id) => { mine(); openAddress(KEY_PAGES[keyed(id)]); }],
+    ['GET', 'writers/:/here', (_, id) => mine().writers.local(keyed(id)).look()],
+    ['POST', 'writers/:/here', async (call, id) => {
+      const { step } = Object(await call.json()) as { step?: unknown };
+      const known = STEPS.find((one) => one === step);
+      if (!known) throw broken();
+      return mine().writers.local(keyed(id)).step(known);
+    }],
     ['GET', 'lore', () => mine().lores.list()],
     ['GET', 'lore/:', async (_, id) => ({ text: await mine().lores.read(id) })],
     ['PUT', 'lore/on', async (call) => {

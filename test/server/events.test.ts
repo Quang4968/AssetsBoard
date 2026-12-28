@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { appendFileSync, closeSync, mkdirSync, openSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
@@ -9,6 +9,7 @@ import { newStyle } from '../../src/core/board.ts';
 import { createDisk } from '../../src/server/disk.ts';
 import { createEvents } from '../../src/server/events.ts';
 import { createInbox } from '../../src/server/inbox.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import { isComplete, pictureType } from '../../src/server/pictures.ts';
 import { createWatch } from '../../src/server/watch.ts';
 import type { InboxFile, ServerEvent } from '../../src/shared/types.ts';
@@ -209,9 +210,26 @@ suite('events', { concurrency: true }, () => {
     watch.stop();
     const before = { ...count };
     watch.open();
-    writeFileSync(join(home, '.lock'), '');
+    writeFileSync(join(home, LOCK), '');
     await sleep(150);
     assert.deepEqual(count, before, 'after the end it is silent');
+  });
+
+  test('a folder that is deleted while it is watched is looked for quietly, and watched again when it is back', async (t) => {
+    const home = join(tempFolder(t), 'asset-board');
+    mkdirSync(home);
+    let locks = 0;
+    const watch = createWatch(home, { inbox() {}, files() {}, lock: () => { locks++; } }, () => {}, 50);
+    later(t, () => watch.stop());
+    watch.open();
+    await sleep(200);
+    rmSync(home, { recursive: true, maxRetries: 5 });
+    await sleep(300);
+    const before = locks;
+    await sleep(300);
+    assert.ok(locks - before < 5, `${locks - before} looks at a folder that is not there`);
+    mkdirSync(home);
+    await until(() => locks > before);
   });
 
   test('how a whole picture is told from half of one', () => {

@@ -63,7 +63,7 @@ async function retire(old) {
     try { process.kill(old.pid); } catch { /* it has just ended by itself */ }
     for (let n = 0; n < 50; n++) { if (!(await isRunning(old))) return; await new Promise((done) => { setTimeout(done, 100); }); }
   }
-  console.error('Bản cũ của Asset Board vẫn đang chạy. Hãy đóng cửa sổ Terminal của nó và tab đang mở board, rồi mở lại file này.');
+  console.error('Bản cũ của Asset Board vẫn đang chạy. Hãy đóng cửa sổ dòng lệnh (Terminal) của nó và tab đang mở board, rồi mở lại file này.');
   process.exit(1);
 }
 
@@ -75,8 +75,8 @@ const { startServer } = await import(pathToFileURL(join(here, 'dist/server/serve
 const log = options.includes('--verbose') ? (line) => console.log(line) : undefined;
 // A page of a program from before that knows nothing of updates: it would go on as it is, so it gets no entry any more.
 const token = last?.stamp ? last.token : undefined;
-// Nobody has tried it on Windows yet. Here people are used to iVisual: whoever wants ChatGPT to draw chooses it in the box.
-const chatgpt = process.platform === 'darwin' ? { openAddress: openThing } : undefined;
+// Here people are used to iVisual: whoever wants ChatGPT to draw chooses it in the box. Its app is there for these two systems only.
+const chatgpt = ['darwin', 'win32'].includes(process.platform) ? { openAddress: openThing } : undefined;
 /**
  * The folder that the app for Mac has too: whoever was asked there, whether something may be told to the makers of this app, is not asked again, and a key for
  * Gemini or Claude counts in both.

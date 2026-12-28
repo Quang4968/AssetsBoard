@@ -1,6 +1,6 @@
 {
   "name": "asset-board",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
@@ -13,7 +13,8 @@
     "flow": "node build.mjs --dev && node dev/flow.mjs && node dev/flow-more.mjs && node dev/flow-windows.mjs && node dev/flow-hand.mjs && node dev/flow-chatgpt.mjs && node dev/flow-writing.mjs",
     "dev": "node build.mjs --dev && node dev/shell.mjs",
     "drive": "node dev/drive.mjs",
-    "mac": "node desktop/build.mjs",
-    "flow:mac": "node desktop/build.mjs --app --out tmp/app && node dev/flow-app.mjs \"tmp/app/Asset Board.app\""
+    "mac": "node desktop/mac.mjs",
+    "windows": "node desktop/windows.mjs",
+    "flow:mac": "node desktop/mac.mjs --app --out tmp/app && node dev/flow-app.mjs \"tmp/app/Asset Board.app\""
   }
 }

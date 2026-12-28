@@ -20,9 +20,11 @@ export async function each<T, R>(list: readonly T[], run: (value: T) => Promise<
 }
 
 const HELD = ['EPERM', 'EBUSY', 'EACCES'];
-/** On Windows a file may be held for a moment, by a virus scanner, a preview or whoever replaces it: then it is tried again, for up to a second. */
-export async function patiently<T>(run: () => Promise<T>, windows = process.platform === 'win32'): Promise<T> {
-  for (const end = Date.now() + 1000; ;) {
+/** ms. A new file is held the longest, and a whole folder with it, by a scanner or by OneDrive that sends it off. To read one there is no need to wait so long. */
+export const SLOW = 5000;
+/** On Windows a file may be held for a moment, by a virus scanner, a preview or whoever replaces it: then it is tried again, for up to a second or `ms`. */
+export async function patiently<T>(run: () => Promise<T>, ms = 1000, windows = process.platform === 'win32'): Promise<T> {
+  for (const end = Date.now() + ms; ;) {
     try { return await run(); } catch (error) { if (!windows || !HELD.includes(codeOf(error)) || Date.now() > end) throw error; }
     await sleep(50);
   }

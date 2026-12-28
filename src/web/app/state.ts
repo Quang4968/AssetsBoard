@@ -5,7 +5,7 @@ import { coming, isNeeded } from '../../core/request.ts';
 import type { AppState, BoardFull, Id, Notice, NoticeMore, Project, Request, StyleSet, ViewState } from '../../shared/types.ts';
 import { ApiError, isSilent } from './api.ts';
 
-export const READ_ONLY = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Đóng nó, cả cửa sổ Terminal đã mở nó, để sửa ở đây.';
+export const READ_ONLY = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Đóng nó, kể cả cửa sổ dòng lệnh (Terminal) nếu có, để sửa ở đây.';
 export const NO_BOARD = 'Chưa mở board nào. Hãy tạo hoặc mở một board trước.';
 const SHOWN = 5000;
 /** With a button that takes something back it stays a little longer. */
@@ -50,7 +50,7 @@ export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots' | 
 
 export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tastes: Tastes): State {
   let state: AppState = {
-    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, writers: null, lore: null, left: [], working: null, notices: [],
+    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, writers: null, lore: null, locals: {}, left: [], working: null, notices: [],
     view: { filter: 'all', search: '', chosen: [], ...tastes, rejected: false, left: null, right: null, item: null, pasting: null },
   };
   const listeners = new Set<(state: AppState) => void>();

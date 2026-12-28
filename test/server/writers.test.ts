@@ -46,19 +46,19 @@ const words = (text: string, pictures: string[] = []): Wish => ({ kind: 'words',
 
 test('a key is tried before it is kept, and never leaves the server again', async (t) => {
   const m = await machine(t, ({ key }) => (key === KEY ? { json: { models: [] } } : { status: 401, json: { error: { code: 'authentication', message: 'bad key' } } }));
-  assert.deepEqual(await m.page.ok('GET', '/api/writers'), [{ id: 'gemini', key: null }, { id: 'claude', key: null }]);
+  assert.deepEqual(await m.page.ok('GET', '/api/writers'), [{ id: 'gemini', way: null, key: null }, { id: 'claude', way: null, key: null }]);
   const no = await m.keep('gemini', 'AIza-somebody-elses-key-0123456789');
   assert.deepEqual([no.status, no.json.error], [502, 'Google không nhận khoá Gemini này. Chép lại khoá trong Google AI Studio, hoặc tạo khoá mới. Khoá vừa tạo thì đợi một phút rồi thử lại.']);
   const sent = m.calls.length;
   assert.match((await m.keep('gemini', 'chép nhầm một đoạn văn')).json.error, /không giống một khoá/);
   for (const [id, key] of [['gemini', CLAUDE_KEY], ['claude', KEY], ['claude', 'sk-proj-of-openai-0123456789']] as const) assert.match((await m.keep(id, key)).json.error, /khoá của hãng khác/);
   assert.equal(m.calls.length, sent, 'what else was on the clipboard goes nowhere, least of all a key to another company');
-  assert.deepEqual((await m.keep('gemini', ` ${KEY}\n`)).json, [{ id: 'gemini', key: '6789' }, { id: 'claude', key: null }]);
+  assert.deepEqual((await m.keep('gemini', ` ${KEY}\n`)).json, [{ id: 'gemini', way: 'key', key: '6789' }, { id: 'claude', way: null, key: null }]);
   assert.match(m.calls.at(-1)!.address, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models/);
   const file = join(m.home, 'app/keys.json');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { gemini: KEY });
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o077, 0, 'only this person can read it');
-  assert.deepEqual((await m.keep('gemini', null)).json[0], { id: 'gemini', key: null });
+  assert.deepEqual((await m.keep('gemini', null)).json[0], { id: 'gemini', way: null, key: null });
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {});
   assert.equal((await m.keep('chatgpt', KEY)).status, 400);
 });

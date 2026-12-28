@@ -9,6 +9,7 @@ import { suite, test, type TestContext } from 'node:test';
 import { newBoard, newStyle } from '../../src/core/board.ts';
 import { writeJson } from '../../src/core/files.ts';
 import { sidesOf } from '../../src/server/json.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import type { Layout, Request, Shot } from '../../src/shared/types.ts';
 import { conflict, item, layout, listen, pageOf, request, serve, sleep, tempFolder, until, variant } from './help.ts';
 
@@ -129,10 +130,10 @@ suite('conflicts', { concurrency: true }, () => {
     const said: string[] = [];
     const server = await serve(t, project, { log: (line) => said.push(line) });
     await until(() => isClean(project), 2000);
-    assert.ok(existsSync(join(project, 'asset-board/.lock')), 'whoever writes has the lock');
+    assert.ok(existsSync(join(project, 'asset-board', LOCK)), 'whoever writes has the lock');
     await server.stop();
     assert.deepEqual(said.filter((line) => line.startsWith('joined')).sort(), paths.map((path) => `joined both versions of ${path.slice(12)}`).sort());
-    assert.ok(!existsSync(join(project, 'asset-board/.lock')) && existsSync(join(project, 'asset-board/.gitignore')));
+    assert.ok(!existsSync(join(project, 'asset-board', LOCK)) && existsSync(join(project, 'asset-board/.gitignore')));
   });
 
   test('a window that may only look shows both and leaves the writing to the other one', async (t) => {
@@ -140,7 +141,7 @@ suite('conflicts', { concurrency: true }, () => {
     write(project, Object.values(base).map((one) => writeJson(one)));
     mkdirSync(join(project, 'asset-board/boards'), { recursive: true });
     // Somebody on another machine has the lock and does not mend anything.
-    writeFileSync(join(project, 'asset-board/.lock'), JSON.stringify({ pid: 1, host: 'may-ban-an', time: new Date().toISOString() }));
+    writeFileSync(join(project, 'asset-board', LOCK), JSON.stringify({ pid: 1, host: 'may-ban-an', time: new Date().toISOString() }));
     const page = pageOf(await serve(t, project));
     const texts = left(t);
     write(project, texts);
@@ -148,7 +149,7 @@ suite('conflicts', { concurrency: true }, () => {
     assert.deepEqual([row!.variants.length, problems, read(project)], [6, [], texts]);
     assert.equal((await page.call('PUT', '/api/boards/do-choi/items', [row])).status, 423);
     // As soon as it may write, what it has read is as good as the file.
-    writeFileSync(join(project, 'asset-board/.lock'), JSON.stringify({ pid: 1, host: 'may-ban-an', time: '2026-01-01T00:00:00.000Z' }));
+    writeFileSync(join(project, 'asset-board', LOCK), JSON.stringify({ pid: 1, host: 'may-ban-an', time: '2026-01-01T00:00:00.000Z' }));
     await page.ok('PUT', '/api/boards/do-choi/items', [{ ...row!, note: 'cả hai' }]);
     assert.equal(readFileSync(join(project, paths[1]!), 'utf8'), writeJson({ ...row!, note: 'cả hai' }));
   });

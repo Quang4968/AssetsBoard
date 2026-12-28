@@ -41,8 +41,8 @@ function stepFor(painter: Painter | null, work: Work): Step {
   const { does, free } = WORDS[work];
   const others = work === 'write' ? OTHERS : '';
   switch (painter?.state) {
-    case 'missing': return { title: `Cần app ChatGPT để ${does}`, text: 'Tải app ChatGPT về, mở lên và đăng nhập. Xong thì quay lại đây, Asset Board tự nhận ra.', button: ['Tải app ChatGPT', 'app'] };
-    case 'old': return { title: `App ChatGPT trên máy này chưa ${does} giúp được`, text: 'Có thể nó là bản cũ. Mở app ChatGPT để nó tự cập nhật, hoặc tải bản mới.', button: ['Tải bản mới', 'app'] };
+    case 'missing': return { title: `Cần app ChatGPT để ${does}`, text: 'Tải app ChatGPT về, mở lên và đăng nhập. Máy đòi quyền quản trị mà bạn không có thì nhờ người quản lý máy cài giúp. Xong thì quay lại đây, Asset Board tự nhận ra.', button: ['Tải app ChatGPT', 'app'] };
+    case 'old': return { title: `App ChatGPT trên máy này chưa ${does} giúp được`, text: 'Mở app ChatGPT để nó tự cập nhật. Trên máy chỉ có ChatGPT Classic thì bấm nút dưới để tải app ChatGPT mới.', button: ['Tải bản mới', 'app'] };
     case 'out': return { title: 'ChatGPT chưa đăng nhập', text: 'Bấm nút dưới, trình duyệt mở trang đăng nhập của ChatGPT. Xong thì quay lại đây.', button: ['Đăng nhập ChatGPT', 'signIn'] };
     case 'signing': return { title: 'Đang chờ bạn đăng nhập', text: 'Đăng nhập ở trang vừa mở trong trình duyệt. Xong thì quay lại đây.', button: ['Mở lại trang đăng nhập', 'signIn'], isBusy: true };
     case 'offline': return { title: 'Chưa nối được với ChatGPT', text: 'Kiểm tra mạng và VPN. Có mạng lại là Asset Board tự nhận ra.', isBusy: true };

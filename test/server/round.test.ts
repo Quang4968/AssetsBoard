@@ -7,6 +7,7 @@ import { answer } from '../../dev/fake-agent.mjs';
 import { newStyle } from '../../src/core/board.ts';
 import { writeJson } from '../../src/core/files.ts';
 import { between } from '../../src/core/rank.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import type { Item, Variant } from '../../src/shared/types.ts';
 import { git, item, layout, listen, pageOf, png, request, serve, tempFolder, tree, variant } from './help.ts';
 
@@ -125,7 +126,7 @@ suite('a round', { concurrency: true }, () => {
     for (const name of ['1-1.png', 'tong-quan-do-choi.png']) await page.ok('PUT', `/api/boards/do-choi/exports/${name}`, png());
     await answer(project);
     await page.ok('DELETE', '/api/boards/do-choi/items', ['xe']);
-    assert.ok(existsSync(join(project, 'asset-board/.lock')));
+    assert.ok(existsSync(join(project, 'asset-board', LOCK)));
     assert.deepEqual(git(project, 'status', '--porcelain', '-uall').trim().split('\n').map((line) => line.slice(3)).sort(), [
       'asset-board/.gitignore',
       'asset-board/boards/do-choi/do-choi.assetboard',

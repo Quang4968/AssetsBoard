@@ -7,9 +7,8 @@ import { newBoard } from '../../src/core/board.ts';
 import { writeJson } from '../../src/core/files.ts';
 import { createDisk } from '../../src/server/disk.ts';
 import { isInboxName } from '../../src/server/inbox.ts';
-import { item, pageOf, png, raw, serve, tempFolder, tree } from './help.ts';
+import { item, NO_LINKS, pageOf, png, raw, serve, tempFolder, tree } from './help.ts';
 
-const NO_LINKS = process.platform === 'win32' && 'links need special rights on Windows';
 const SECRET = Buffer.concat([png(), Buffer.from('SECRET')]);
 /** Ways to write "one folder up", names no file may have, and broken signs. */
 const STEPS = [
@@ -36,7 +35,8 @@ suite('paths', { concurrency: true }, () => {
       ...['inbox', 'images', 'exports'].map((folder) => `/api/boards/do-choi/${folder}/${step}`),
       `/api/styles/${step}`, `/api/styles/${step}/refs/a.png`, `/${step}/secret.json`,
     ]);
-    const whole = join(outside, 'secret.png');
+    // A home folder with Vietnamese letters or blanks in its name is no address as it is.
+    const whole = encodeURI(join(outside, 'secret.png'));
     paths.push('http://127.0.0.1/api/project', `//${new URL(server.origin).host}/secret.json`);
     paths.push(`${whole}?k=${readKey}`, `/img${whole}?k=${readKey}`, `/img/${whole}?k=${readKey}`);
     for (const path of paths) {

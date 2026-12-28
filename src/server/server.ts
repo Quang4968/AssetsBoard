@@ -6,9 +6,11 @@ import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { HostStart } from '../shared/types.ts';
+import { createAgy } from './agy.ts';
 import { createApi, isFile } from './api.ts';
 import { createChatGpt } from './chatgpt.ts';
 import type { Program } from './codex.ts';
+import { createDesk } from './desk.ts';
 import { answerTo, broken, codeOf, Refusal } from './errors.ts';
 import { readAddress, readBody, sendBytes, sendJson, type Address } from './http.ts';
 import { JSON_LIMIT } from './json.ts';
@@ -102,10 +104,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const places = [[folder, 'dự án:'], [dist, 'app:'], [homedir(), '~']] as [string, string][];
   const hide = (text: string) => createHider([...places, ...names.map((name): [string, string] => [`http://${name}`, 'trang:'])])(keys.hide(text));
   const to = options.reports?.address ?? told?.address;
-  const reports = options.reports && to ? createReports({ ...options.reports, address: to, version, project: folder === homedir() ? 'thư mục nhà' : basename(folder), hide, log }) : undefined;
+  const reports = options.reports && to ? createReports({ ...options.reports, address: to, version, project: folder === homedir() ? 'thư mục nhà' : basename(folder) || folder, hide, log }) : undefined;
   const { writers } = options;
-  const writing = writers && { writers: createWriters(writers, project.chatgpt), lores: createLores(folder, { ...writers, folder: join(writers.folder, 'lore') }) };
-  const api = createApi(project, options.openFolder, chatgpt?.openAddress ?? writers?.openAddress, reports, writing);
+  const openAddress = chatgpt?.openAddress ?? writers?.openAddress ?? (() => {});
+  const claude = writers && createDesk({ ...writers, openAddress, log });
+  const gemini = writers && createAgy({ fetch, ...writers, folder: join(writers.folder, 'agy'), openAddress, log, program: writers.agy });
+  const writing = writers && { writers: createWriters(writers, project.chatgpt, { claude: claude!, gemini: gemini! }), lores: createLores(folder, { ...writers, folder: join(writers.folder, 'lore') }) };
+  const api = createApi(project, options.openFolder, openAddress, reports, writing);
 
   let names: string[] = [];
   let ending = false;
@@ -122,6 +127,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const address = readAddress(request.url);
     const [area, ...rest] = address.parts;
     if (area === 'api') { await answerCall(request, response, { ...address, parts: rest }); return; }
+    if (area === 'claude' && claude) { await claude.answer(request, response, { ...address, parts: rest }); return; }
     if (request.method !== 'GET') throw new Refusal(405, NOT_HERE);
     if (area === 'img') { await sendPicture(request, response, { ...address, parts: rest }); return; }
     if (!area) { response.writeHead(302, { location: PAGE }).end(); return; }
@@ -193,6 +199,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   names = [`127.0.0.1:${port}`, `localhost:${port}`];
   const origin = `http://${names[0]}`;
   log(`serving ${folder} on ${origin}`);
+  // Without it the Claude app only does not find the board.
+  await claude?.open(port).catch((error: unknown) => log(`claude: ${error}`));
 
   let stopping: Promise<void> | null = null;
   return {
@@ -212,7 +220,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         ending = true;
         const closed = new Promise<void>((done) => { server.close(() => done()); });
         try { await project.stop(); } finally {
-          await reports?.stop();
+          await Promise.allSettled([reports?.stop(), writing?.writers.stop()]);
           // Answers on their way get a moment, then every line is cut.
           const idle = setInterval(() => server.closeIdleConnections(), 20);
           const cut = setTimeout(() => server.closeAllConnections(), 500);

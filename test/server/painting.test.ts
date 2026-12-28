@@ -6,10 +6,11 @@ import { suite, test, type TestContext } from 'node:test';
 import { AT_ONCE } from '../../src/shared/types.ts';
 import type { BoardFull, Painter, Pays, Request, Shot, Terms } from '../../src/shared/types.ts';
 import type { ChatGpt } from '../../src/server/chatgpt.ts';
+import { LOCK } from '../../src/server/lock.ts';
 import { createPainting, type Parts } from '../../src/server/painting.ts';
 import { openProject } from '../../src/server/project.ts';
 import { noPicture } from '../../src/server/trouble.ts';
-import { asked, codex, item, later, listen, pageOf, png, request, serve, sleep, tempFolder, until, variant } from './help.ts';
+import { asked, codex, item, later, listen, NO_LINKS, pageOf, png, request, serve, sleep, tempFolder, until, variant } from './help.ts';
 
 /** What the person agrees to: the account that the stand-in has, unless it is told otherwise. */
 const terms = (pays: Pays = 'plan', who = 'lan@example.test plus -'): Terms => ({ who, pays });
@@ -81,11 +82,11 @@ suite('drawing', { concurrency: true }, () => {
     await until(() => it.inbox().length === 1);
     const [{ params }] = asked(it.path).filter(({ method }) => method === 'turn/start') as [{ params: any }, ...unknown[]];
     const { referenced_image_paths: files } = JSON.parse(params.input[0].text.slice(params.input[0].text.indexOf('{'), params.input[0].text.lastIndexOf('}') + 1));
-    const home = realpathSync(join(it.server.project, 'asset-board'));
-    assert.deepEqual(files, [join(home, 'styles/mem/refs/a.png'), join(home, 'boards', it.slug, 'images/v1.png')]);
+    const home = realpathSync.native(join(it.server.project, 'asset-board'));
+    assert.deepEqual(files, [join(home, 'styles/mem/refs/a.png'), join(home, 'boards', it.slug, 'images/v1.png')].map((path) => path.replaceAll('\\', '/')));
   });
 
-  test('a picture that is missing, or a link to elsewhere, never gets to ChatGPT', { skip: process.platform === 'win32' && 'links need special rights on Windows' }, async (t) => {
+  test('a picture that is missing, or a link to elsewhere, never gets to ChatGPT', { skip: NO_LINKS }, async (t) => {
     const it = await board(t);
     const refs = join(it.server.project, 'asset-board/styles/mem/refs');
     await it.page.ok('PUT', '/api/styles/mem/refs/a.png', png());
@@ -593,7 +594,7 @@ suite('one project, two servers', { concurrency: true }, () => {
     const wanted = request('R001kqvm', ['gau'], { by: 'chatgpt', shots: Array.from({ length: count }, (_, n) => shot('R001kqvm', n + 1)) });
     await one.project.changeThing('one', `boards/${slug}`, () => one.project.boards.saveRequest('one', slug, wanted, 'để đọc'));
     await one.project.painting!.draw(slug, ['R001kqvm'], terms('plan', 'a'));
-    return { ...one, folder, slug, lock: join(folder, 'asset-board/.lock') };
+    return { ...one, folder, slug, lock: join(folder, 'asset-board', LOCK) };
   }
 
   test('whoever draws keeps the project, also while nobody looks at it', async (t) => {

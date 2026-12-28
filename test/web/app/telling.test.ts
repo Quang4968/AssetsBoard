@@ -183,7 +183,7 @@ test('whoever closes the window that asks who shall draw has decided something, 
 test('who writes, for how many items and with how much lent to them is told, and none of the words', async () => {
   const disk = board();
   disk.painter = painter();
-  disk.writers = [{ id: 'chatgpt', key: null }, { id: 'gemini', key: 'gKz7' }];
+  disk.writers = [{ id: 'chatgpt', way: 'here', key: null }, { id: 'gemini', way: 'key', key: 'gKz7' }];
   disk.lore = [lore('bi-mat', { isOn: true })];
   const { store, told } = await heard(disk);
   const never = new AbortController().signal;
@@ -200,7 +200,7 @@ test('who writes, for how many items and with how much lent to them is told, and
 
 test('writing that fails is an error, and writing that was stopped is not a window that was closed', async () => {
   const disk = board();
-  disk.writers = [{ id: 'gemini', key: 'gKz7' }];
+  disk.writers = [{ id: 'gemini', way: 'key', key: 'gKz7' }];
   const { store, told } = await heard(disk);
   const wish: Wish = { kind: 'words', words: 'rồng con', pictures: [], together: false };
   disk.before = (call) => { if (call.startsWith('write')) throw new ApiError(502, 'Gemini đang quá tải.'); };

@@ -1,0 +1,13 @@
+/* A contrast theme of Windows puts its own few colours in place of all others and takes every shadow away. What is chosen or pressed shows by them, and a colour
+   that stands for itself stays. */
+@media (forced-colors: active) {
+  .btn { border: 1px solid ButtonBorder; }
+  .btn:disabled { border-color: GrayText; }
+  :is([aria-pressed='true'], [aria-selected='true'], [aria-expanded='true']) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tile { outline: calc(1px * var(--inv)) solid GrayText; outline-offset: calc(-1px * var(--inv)); }
+  .tile.hovered { outline-color: CanvasText; }
+  .tile:is(.chosen, .receiving) { outline: calc(3px * var(--inv)) solid Highlight; outline-offset: calc(-3px * var(--inv)); }
+  .tile-name, .tile-foot { border-color: Canvas; }
+  .tile-tick { z-index: 1; }
+  .tile-tick, .tile-doubt, .edit-behind button, .edit-grounds button, .edit-swatches button, .area-row i { forced-color-adjust: none; }
+}

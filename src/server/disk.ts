@@ -3,12 +3,14 @@
  * file name, and links are followed before anything is opened, so nothing outside that folder can be reached.
  */
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { realpath as looked } from 'node:fs';
+import { lstat, mkdir, readFile, readdir, realpath as told, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
+import { promisify } from 'node:util';
 import { isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
-import { codeOf, isMissing, Refusal } from './errors.ts';
-import { each, patiently } from './tasks.ts';
+import { codeOf, isMissing, Refusal, shut } from './errors.ts';
+import { each, patiently, SLOW } from './tasks.ts';
 
 /**
  * Paths in the request texts are those of one machine, and the overview is drawn anew with every export: two people would
@@ -54,6 +56,9 @@ export interface Disk {
   trash(parts: string[]): Promise<void>;
 }
 
+/** On some drives of Windows, like those of a cloud other than OneDrive, the system cannot say where a file really is. Then Node looks for links by itself. */
+const realpath = (path: string): Promise<string> => told(path).catch((error: unknown) => { if (['UNKNOWN', 'EISDIR'].includes(codeOf(error))) return promisify(looked)(path); throw error; });
+
 /** `wrote` hears of every file this server writes, and with null of everything it moved away. */
 export function createDisk(project: string, wrote: (path: string, mark: Mark | null) => void): Disk {
   const home = join(project, HOME);
@@ -82,10 +87,11 @@ export function createDisk(project: string, wrote: (path: string, mark: Mark | n
   async function put(path: string, data: string | Uint8Array): Promise<Mark> {
     const draft = join(path, '..', `.${randomBytes(6).toString('hex')}.tmp`);
     try {
-      await writeFile(draft, data, { flag: 'wx' });
+      // After a power cut Windows may know the new name and have nothing in the file yet. A picture is large, and can be drawn or brought once more.
+      await writeFile(draft, data, { flag: 'wx', flush: process.platform === 'win32' && typeof data === 'string' });
       // Before the move: afterwards somebody else may have changed the file already.
       const { size, mtimeMs } = await stat(draft);
-      await patiently(() => rename(draft, path));
+      await patiently(() => rename(draft, path), SLOW);
       return { size, modified: mtimeMs };
     } catch (error) { await rm(draft, { force: true }); throw error; }
   }
@@ -119,7 +125,7 @@ export function createDisk(project: string, wrote: (path: string, mark: Mark | n
   return {
     home, find, list,
     async open() {
-      try { await mkdir(home); return; } catch (error) { if (codeOf(error) !== 'EEXIST') throw error; }
+      try { await mkdir(home); return; } catch (error) { if (process.platform === 'win32' && isMissing(error) && await exists(project)) throw shut(); if (codeOf(error) !== 'EEXIST') throw error; }
       if ((await stat(home)).isDirectory()) return;
       throw new Refusal(409, 'Project đã có một file tên asset-board nên không tạo được thư mục cùng tên. Hãy đổi tên file đó rồi thử lại.');
     },
@@ -166,7 +172,7 @@ export function createDisk(project: string, wrote: (path: string, mark: Mark | n
       const time = stamp(new Date());
       let to = join(bin, `${time}-${names.at(-1)}`);
       for (let n = 2; await exists(to); n++) to = join(bin, `${time}-${n}-${names.at(-1)}`);
-      await patiently(() => rename(from, to));
+      await patiently(() => rename(from, to), SLOW);
       wrote(names.join('/'), null);
     },
   };

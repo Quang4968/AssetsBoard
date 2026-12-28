@@ -18,8 +18,13 @@ const AGAIN = 'Hãy thử lại; vẫn lỗi thì đóng Asset Board rồi mở 
 const HELD = 'Không mở được file trong thư mục asset-board: phần mềm khác đang dùng file, hoặc máy không cho quyền. '
   + 'Hãy đóng phần mềm đó rồi thử lại.';
 const FULL = 'Ổ đĩa đã đầy nên chưa lưu được. Hãy xoá bớt file trên máy rồi thử lại.';
+/** What Windows says of a disk, a network or a cloud that does not answer. It has no word of its own for most of that. */
+const AWAY = 'Ổ đĩa hoặc ổ mạng chứa project không trả lời. Kiểm tra ổ đĩa, kết nối mạng hoặc OneDrive rồi thử lại.';
+/** With its guard against ransomware on, Windows says "no such file" to a program it does not know, in a folder that is there. */
+export const shut = () => new Refusal(403, 'Windows đang chặn Asset Board lưu vào thư mục này (Controlled folder access). Cho phép Asset Board trong Windows Security, hoặc mở project ở thư mục khác.');
 const DISK: Record<string, string> = {
   EACCES: HELD, EPERM: HELD, EBUSY: HELD, ENOSPC: FULL, EDQUOT: FULL,
+  UNKNOWN: AWAY, ETIMEDOUT: AWAY, ECONNRESET: AWAY, ENETUNREACH: AWAY, EHOSTUNREACH: AWAY,
   EROFS: 'Project này nằm ở nơi chỉ cho xem nên không lưu được. Hãy mở bản project nằm trên máy.',
   ENOENT: 'Không thấy thư mục của project nữa, có thể nó vừa bị đổi tên hoặc chuyển chỗ. Hãy mở lại project.',
 };

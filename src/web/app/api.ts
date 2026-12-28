@@ -1,6 +1,6 @@
 /** The page's only way to the server. */
 import { newId } from '../../core/ids.ts';
-import type { Api, BoardFull, InboxFile, Lore, Painter, Project, ServerEvent, Writer, Written } from '../../shared/types.ts';
+import type { Api, BoardFull, InboxFile, Local, Lore, Painter, Project, ServerEvent, Writer, Written } from '../../shared/types.ts';
 
 /** Something was refused, by the server or before it was asked. `message` is a sentence for the person. status 0: the server did not answer. */
 export class ApiError extends Error {
@@ -140,6 +140,9 @@ export function createApi(token: string): Connection {
     writers: () => get<Writer[]>('writers'),
     keepKey: async (id, key) => read<Writer[]>((await call('PUT', ['writers', id], { key })).json()),
     openKeyPage: (id) => send('POST', ['writers', id, 'page']),
+    useWay: async (id, way) => read<Writer[]>((await call('PUT', ['writers', id], { way })).json()),
+    local: (id) => get<Local>('writers', id, 'here'),
+    stepTo: async (id, step) => read<Local>((await call('POST', ['writers', id, 'here'], { step })).json()),
     lore: () => get<Lore[]>('lore'),
     readLore: async (id) => (await get<{ text: string }>('lore', id)).text,
     lend: (ids) => send('PUT', ['lore', 'on'], { ids }),

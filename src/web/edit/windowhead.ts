@@ -1,6 +1,6 @@
 /** The head of the window: which picture it is, the way back to how it was, undo and redo. */
 import { h, icon, iconButton } from '../app/dom.ts';
-import { both, command } from '../app/shortcuts.ts';
+import { command, REDO } from '../app/shortcuts.ts';
 
 interface Acts {
   /** Shows the picture as it was when the window opened, as long as it is on. */
@@ -27,7 +27,7 @@ export function windowHead(title: string, { peek, undo, redo, leave }: Acts): He
     onkeyup: (event: KeyboardEvent) => { if (held(event)) peek(false); },
   }, icon('eye'), h('span', { class: 'edit-words' }, 'Giữ để xem ảnh gốc'));
   const back = iconButton('undo', `Hoàn tác (${command('Z')})`, undo, { disabled: true });
-  const forth = iconButton('redo', `Làm lại (${both('Z')})`, redo, { disabled: true });
+  const forth = iconButton('redo', `Làm lại (${REDO})`, redo, { disabled: true });
   return {
     el: h('header', { class: 'edit-head' }, h('h2', { class: 'title cut grow' }, title), eye, h('span', { class: 'sep' }), back, forth, iconButton('close', 'Đóng (Esc)', leave)),
     update(can) { eye.disabled = !can; back.disabled = !can?.undo; forth.disabled = !can?.redo; },

@@ -7,9 +7,8 @@ import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { createKeys } from '../../src/server/keys.ts';
 import { startServer } from '../../src/server/server.ts';
-import { pageOf, png, raw, serve, tempFolder } from './help.ts';
+import { NO_LINKS, pageOf, png, raw, serve, tempFolder } from './help.ts';
 
-const NO_LINKS = process.platform === 'win32' && 'links need special rights on Windows';
 const CSP = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
   + "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ";
 
@@ -82,7 +81,7 @@ suite('access', { concurrency: true }, () => {
 
   test('only the page is served from the build', async (t) => {
     const folder = dist(t);
-    if (process.platform !== 'win32') {
+    if (!NO_LINKS) {
       symlinkSync(join(folder, 'server/server.js'), join(folder, 'web/linked.js'));
       symlinkSync(join(folder, 'server'), join(folder, 'web/linked'));
     }
@@ -205,7 +204,7 @@ suite('access', { concurrency: true }, () => {
       assert.equal(await status(`asset-board/${path}`), 404, path);
     }
     const programs = ['exports/evil.app', 'exports/evil.app/Contents'];
-    if (process.platform !== 'win32') {
+    if (!NO_LINKS) {
       // Git brings links as well, and their names say nothing.
       symlinkSync(join(exports, 'evil.app'), join(exports, 'nha-bep'));
       symlinkSync(join(exports, 'do-choi'), join(exports, 'vuon'));
@@ -216,7 +215,7 @@ suite('access', { concurrency: true }, () => {
     assert.equal(opened.length, 0);
     const right = ['asset-board/exports/do-choi', 'asset-board'];
     for (const path of right) await page.ok('POST', '/api/open', { path });
-    assert.deepEqual(opened, right.map((path) => join(realpathSync(server.project), path)));
+    assert.deepEqual(opened, right.map((path) => join(realpathSync.native(server.project), path)));
   });
 
   test('a folder that lives elsewhere is opened there, unless it is a program', { skip: NO_LINKS }, async (t) => {

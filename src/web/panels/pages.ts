@@ -48,7 +48,7 @@ function failurePage(store: Store) {
 }
 
 const FIRST = 'Mỗi board giữ một bộ món, ví dụ Đồ chơi hay Nhà bếp: dán danh sách món, tạo ảnh, chốt bản đẹp rồi xuất ra thư mục.';
-const ELSEWHERE = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Tạo board ở đó, hoặc đóng nó, cả cửa sổ Terminal đã mở nó, rồi tạo ở đây.';
+const ELSEWHERE = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Tạo board ở đó, hoặc đóng nó, kể cả cửa sổ dòng lệnh (Terminal) nếu có, rồi tạo ở đây.';
 
 function startPage(store: Store) {
   const heading = h('h1');

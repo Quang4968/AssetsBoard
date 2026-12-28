@@ -5,7 +5,7 @@ import { tally } from '../../core/tally.ts';
 import type { AppState, BoardFull, Store } from '../../shared/types.ts';
 import { h, icon, iconButton, setText, type IconName } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
-import { both, command } from '../app/shortcuts.ts';
+import { command, REDO } from '../app/shortcuts.ts';
 import { arrangeMenu } from '../canvas/menus.ts';
 import { openHelp } from './help.ts';
 import type { Panel } from './kit.ts';
@@ -48,7 +48,7 @@ function toolsBar(desk: Desk): Panel {
   const { store } = desk;
   const tool = (mark: IconName, name: string, key: string, act: () => void) => iconButton(mark, name, act, { title: `${name} (${key})` });
   const undo = tool('undo', 'Hoàn tác', command('Z'), () => store.undo());
-  const redo = tool('redo', 'Làm lại', both('Z'), () => store.redo());
+  const redo = tool('redo', 'Làm lại', REDO, () => store.redo());
   const fit = tool('fit', 'Xem hết', 'F', () => desk.canvas.fit());
   const percent = h('button', { type: 'button', class: 'icon-btn percent', title: `Cỡ 100% (${command('0')})`, onclick: () => desk.canvas.zoomTo(1) });
   const arrange = iconButton('flow', 'Tự xếp', () => arrangeMenu(desk, arrange), { title: 'Tự xếp (A)', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });

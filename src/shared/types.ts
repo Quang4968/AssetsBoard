@@ -323,13 +323,40 @@ export interface Painter {
   /** Why nothing new is begun for now, as a sentence. It goes on by itself. */
   waits: string | null;
 }
-/** An AI that can write what a picture is drawn from. chatgpt: the one that draws as well, as Painter says. The others are asked with a key of the person's own. */
+/** An AI that can write what a picture is drawn from. chatgpt: the one that draws as well, as Painter says. */
 export interface Writer {
   id: 'chatgpt' | 'gemini' | 'claude';
+  /**
+   * How it is asked. here: the one on this machine writes, with the account of the person, and no key is needed, see Local. key: over the web, with a key of the
+   * person's own. Null: nobody has said yet which of the two. ChatGPT is always the one here.
+   */
+  way: 'here' | 'key' | null;
   /** The end of the key, to tell it from another one. Null when there is none, and for ChatGPT. */
   key: string | null;
 }
 export type Keyed = Exclude<Writer['id'], 'chatgpt'>;
+/**
+ * Gemini or Claude on this machine, as far as the server knows. Gemini answers through the Antigravity CLI of Google, which the server starts by itself. Claude answers in
+ * the Claude app: Anthropic wants no other program to ask with the account of a person, so the person sends the question there, and Claude fetches it from the board
+ * through a connector and brings the words back.
+ */
+export interface Local {
+  /**
+   * looking: nobody has asked yet. missing: the program is not here. getting: it is being fetched, `done` percent of it. old: it is there, but too old. out: nobody is
+   * signed in. signing: the page to sign in is open in the browser. apart: the Claude app is here and has no connector to the board. asleep: it has one, but is not
+   * running. offline: its maker cannot be reached. spent: nothing is left of the plan until `back`. ready: it writes.
+   */
+  state: 'looking' | 'missing' | 'getting' | 'old' | 'out' | 'signing' | 'apart' | 'asleep' | 'offline' | 'spent' | 'ready';
+  done: number | null;
+  back: string | null;
+  /** Of what is being asked through the Claude app. sent: the person still has to send the sentence there. read: Claude has fetched the question and is at it. */
+  asked: 'sent' | 'read' | null;
+}
+/**
+ * What the person has the server do about it. get: fetches the program, or opens the page where the app can be got. signIn: opens the page to sign in. join: hands the
+ * connector to the Claude app, which asks the person whether they want it. open: brings the Claude app up once more, with the sentence for what is being asked.
+ */
+export type LocalStep = 'get' | 'signIn' | 'join' | 'open';
 /** words: better words in place of those that were typed, about these pictures or about something new. `area`: see Ask. notes: what each of these items looks like. */
 export type Wish = { kind: 'words'; words: string; pictures: Id[]; together: boolean; area?: string | null } | { kind: 'notes'; items: Id[] };
 /** What came of it. `lent`: how many skills and notes went along. */
@@ -392,8 +419,10 @@ export type ServerEvent =
  * POST   /api/boards/:slug/draw              {requests, terms}         -> Painter  (has ChatGPT draw what these requests wait for)
  * POST   /api/boards/:slug/write             {by, wish, terms}         -> Written  (this one and all below only where Project.writes is true)
  * GET    /api/writers                                                  -> Writer[]
- * PUT    /api/writers/:id                    {key}                     -> Writer[]  (tries the key first; null forgets the one that is there)
+ * PUT    /api/writers/:id                    {key} or {way}            -> Writer[]  (tries the key first; null forgets the one that is there)
  * POST   /api/writers/:id/page                                         (opens the page where its keys are made, in the person's browser)
+ * GET    /api/writers/:id/here                                         -> Local, asked anew
+ * POST   /api/writers/:id/here               {step}                    -> Local
  * GET    /api/lore                                                     -> Lore[]
  * GET    /api/lore/:id                                                 -> {text}, just what goes along of it
  * PUT    /api/lore/on                        {ids}
@@ -453,6 +482,9 @@ export interface Api {
   keepKey(id: Keyed, key: string | null): Promise<Writer[]>;
   /** Opens the page where keys for this AI are made, in the person's browser. */
   openKeyPage(id: Keyed): Promise<void>;
+  useWay(id: Keyed, way: 'here' | 'key'): Promise<Writer[]>;
+  local(id: Keyed): Promise<Local>;
+  stepTo(id: Keyed, step: LocalStep): Promise<Local>;
   lore(): Promise<Lore[]>;
   readLore(id: Id): Promise<string>;
   /** These and no others go along from now on. */
@@ -623,6 +655,8 @@ export interface AppState {
   /** The AIs that can write what is drawn, and what of this machine can be lent to them. Null until somebody has asked, see Store.lookAtWriters. */
   writers: Writer[] | null;
   lore: Lore[] | null;
+  /** Those of them that are on this machine, as they were when somebody last looked. */
+  locals: Partial<Record<Keyed, Local>>;
   /** Requests that ChatGPT was asked for and does not draw any more, e.g. because Asset Board was closed meanwhile. */
   left: Id[];
   /** What the module is doing in the background, e.g. taking in pictures. */
@@ -753,6 +787,11 @@ export interface Store {
   /** Tries this key and keeps it on this machine; null: the one that is there is forgotten. */
   keepKey(id: Keyed, key: string | null): Promise<void>;
   openKeyPage(id: Keyed): Promise<void>;
+  /** From now on this one is asked in this way. */
+  useWay(id: Keyed, way: 'here' | 'key'): Promise<void>;
+  /** Asks anew how the one on this machine is, or takes a step with it. `locals` tells. */
+  lookAtLocal(id: Keyed): Promise<void>;
+  stepTo(id: Keyed, step: LocalStep): Promise<void>;
   /** What goes along of a skill or of notes, word for word. */
   readLore(id: Id): Promise<string>;
   /** These and no others go along from now on. */

@@ -35,7 +35,7 @@ if (existsSync(out) && readdirSync(out).length && !isBuild(out)) {
   console.error(`${out} is not an earlier build of asset-board, so it is not emptied. Choose another folder.`);
   process.exit(1);
 }
-rmSync(out, { recursive: true, force: true });
+rmSync(out, { recursive: true, force: true, maxRetries: 5 });
 // First, so that a build that breaks off halfway is still known as one.
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'package.json'), `${JSON.stringify({ name: 'asset-board', version, private: true, type: 'module', engines: { node: '>=22' }, reports }, null, 2)}\n`);

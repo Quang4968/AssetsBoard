@@ -1,5 +1,5 @@
 /**
- * One writer per project. `asset-board/.lock` says who it is; every other server may only look. Nothing is written before
+ * One writer per project. A file in `asset-board/` says who it is; every other server may only look. Nothing is written before
  * the first change: until then a server just watches whether somebody else has taken the lock. A server that nobody looks at
  * any more gives it back, for the person may have gone on in another window.
  */
@@ -8,8 +8,13 @@ import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createQueue } from '../core/queue.ts';
-import { codeOf, isMissing, Refusal } from './errors.ts';
+import { codeOf, isMissing, Refusal, shut } from './errors.ts';
 import { patiently } from './tasks.ts';
+
+/** The file. OneDrive passes over whatever ends like this, and Git as well, see disk.ts. */
+export const LOCK = '.dang-mo.tmp';
+/** Its name up to 0.3.0. OneDrive takes no file that is called so, and complains about it for ever. */
+export const OLD_LOCK = '.lock';
 
 /** `alone`: after so long without a page or a change the lock is given back. */
 export interface LockTimes { refresh: number; retry: number; dead: number; alone: number }
@@ -34,8 +39,8 @@ export interface Lock {
 export function createLock(
   home: string, changed: (writer: boolean) => void, log: (line: string) => void, times = TIMES, visited: (ms: number) => boolean = () => true,
 ): Lock {
-  const path = join(home, '.lock');
-  const draft = join(home, '.lock.tmp');
+  const path = join(home, LOCK);
+  const draft = join(home, '.sap-mo.tmp');
   const me = randomBytes(8).toString('hex');
   const turn = createQueue();
   let owner: Owner = 'nobody';
@@ -45,7 +50,7 @@ export function createLock(
   let machine: string | null = null;
 
   /** A lock is dead when its process is gone from this machine, or when nobody has renewed it for a while. */
-  async function look(): Promise<Owner> {
+  async function ownerOf(path: string): Promise<Owner> {
     let note: Partial<Note>; let time: number;
     try {
       note = read(await patiently(() => readFile(path, 'utf8')));
@@ -59,12 +64,17 @@ export function createLock(
     return 'other';
   }
 
+  async function look(): Promise<Owner> {
+    const owner = await ownerOf(path);
+    return owner === 'nobody' ? ownerOf(join(home, OLD_LOCK)) : owner;
+  }
+
   /** Writes the lock while it is `mine` to write. Only one server at a time can make the draft, so two never take over the same dead lock. */
   async function put(mine: Owner[]): Promise<boolean> {
     const note: Note = { pid: process.pid, host: hostname(), time: new Date().toISOString(), server: me };
-    try { await writeFile(draft, `${JSON.stringify(note)}\n`, { flag: 'wx' }); }
+    try { await patiently(() => writeFile(draft, `${JSON.stringify(note)}\n`, { flag: 'wx' })); }
     catch (error) {
-      if (isMissing(error)) return false;
+      if (isMissing(error)) { if (process.platform === 'win32' && await stat(home).then(() => true, () => false)) throw shut(); return false; }
       if (codeOf(error) !== 'EEXIST') throw error;
       const { mtimeMs } = await stat(draft).catch(() => ({ mtimeMs: Date.now() }));
       if (Date.now() - mtimeMs > times.dead) await rm(draft, { force: true });

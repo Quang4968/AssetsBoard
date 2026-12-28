@@ -1,5 +1,5 @@
 // What the walks share: an empty project, the real server, pages in a headless Chrome, and what the files on the disk say.
-//   <Asset Board.app> the packed app, only for flow-app.mjs
+//   <Asset Board.app> the packed app, or the Asset Board.exe of an installed one, only for flow-app.mjs
 //   --dist <folder>   the build to walk through, with its dev pages or without (dist/)
 //   --shots <folder>  a picture of the page after each step
 //   --keep            leaves the project where it is
@@ -10,14 +10,16 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { EYES, hands } from './hands.mjs';
-import { launch } from './look.mjs';
+import { launch, SLOW } from './look.mjs';
+
+export { LOCK } from '../src/server/lock.ts';
 
 const [text, flag] = [{ type: 'string' }, { type: 'boolean' }];
 const { values: options, positionals: [app] } = parseArgs({ allowPositionals: true, options: { dist: text, shots: text, keep: flag, 'go-on': flag } });
 /** The packed app that was named, if any. It brings its own build along. */
 export const packed = app && resolve(app);
-const dist = resolve(options.dist ?? (packed ? join(packed, 'Contents/Resources/app/board') : join(import.meta.dirname, '../dist')));
-if (!existsSync(join(dist, 'server/server.js'))) { console.error(`nothing is built in ${dist}, run: node ${packed ? 'desktop/build.mjs --app --out <folder>' : 'build.mjs'}`); process.exit(2); }
+const dist = resolve(options.dist ?? (packed ? join(packed, packed.endsWith('.exe') ? '../resources/app/board' : 'Contents/Resources/app/board') : join(import.meta.dirname, '../dist')));
+if (!existsSync(join(dist, 'server/server.js'))) { console.error(`nothing is built in ${dist}, run: node ${packed ? 'desktop/mac.mjs --app --out <folder>' : 'build.mjs'}`); process.exit(2); }
 const { startServer } = await import(pathToFileURL(join(dist, 'server/server.js')).href);
 
 export const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -93,7 +95,7 @@ export async function begin(name) {
 
     /** Waits for something, and returns it. */
     async until(is, what, ms = 8000) {
-      for (const end = Date.now() + ms; ;) {
+      for (const end = Date.now() + ms * SLOW; ;) {
         const value = await is();
         if (value) return value;
         if (Date.now() > end) throw new Error(`waited in vain for: ${what}`);
@@ -132,14 +134,14 @@ export async function begin(name) {
         if (!options['go-on']) await w.end();
         return;
       }
-      if (options.shots) await pages.at(-1)?.shot(file());
+      if (options.shots) await pages.at(-1)?.shot(file()).catch(({ message }) => console.log(`  ${message}`));
       console.log(`✓ ${at}. ${what} (${Date.now() - start} ms)`);
     },
     async end() {
       for (const page of pages) if (page.errors.length) failures += complain(page);
       for (const page of pages) await page.close();
       for (const server of servers) await server.stop();
-      if (failures || options.keep) console.log(`files kept in ${work}`); else rmSync(work, { recursive: true, force: true });
+      if (failures || options.keep) console.log(`files kept in ${work}`); else rmSync(work, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 });
       console.log(failures ? `${name}: ${failures} thing(s) went wrong` : `${name}: all of it works`);
       process.exit(failures ? 1 : 0);
     },

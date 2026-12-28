@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, parse, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { newId } from '../core/ids.ts';
 import { cut, headOf, isClosed, linksIn, LONGEST, MOST } from '../core/lore.ts';
 import { createQueue } from '../core/queue.ts';
@@ -50,9 +50,9 @@ interface Found extends Pick<Lore, 'from' | 'kind' | 'of' | 'isHere'> { path: st
 
 /** Claude calls the folder for a project by its path, with a dash for every sign that is none of these. A disk may give the sign and its accent apart: here they are one. */
 const dashed = (path: string): string => path.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
-/** A longer name is cut there, and something of its own is put behind it. */
+/** A longer name is cut there, and something of its own is put behind it. On Windows the letter of the drive is a small one now and a capital then. */
 const CUT = 200;
-const isNamed = (folder: string, path: string): boolean => (path.length > CUT ? folder.startsWith(`${path.slice(0, CUT)}-`) : folder === path);
+const isNamed = (folder: string, path: string): boolean => (path.length > CUT ? folder.toLowerCase().startsWith(`${path.slice(0, CUT)}-`.toLowerCase()) : folder.toLowerCase() === path.toLowerCase());
 
 /** A folder that Git has checked out beside the main one: Claude keeps the notes under the main one. Null for any other. */
 async function mainOf(project: string): Promise<string | null> {
@@ -67,6 +67,9 @@ async function mainOf(project: string): Promise<string | null> {
   }
   return null;
 }
+
+/** Also when the folder is a whole drive, whose path ends with the sign already. */
+const isIn = (path: string, folder: string): boolean => { const way = relative(folder, path); return way !== '' && !isAbsolute(way) && way.split(sep)[0] !== '..'; };
 
 /** Where the programs keep such texts. A star stands for any name. */
 function placesFor(project: string, home: string, claude: string, codex: string, own: string): Place[] {
@@ -141,9 +144,9 @@ export function createLores(project: string, { folder, home: given }: LoreOption
   async function textAt(path: string, end: RegExp): Promise<{ whole: string; changed: number } | null> {
     const [real, root] = await Promise.all([path, project].map((one) => realpath(one).catch(() => null)));
     // A link may well lead to another folder of the person. But others work on the project as well, and what they put there shall not fetch anything from outside of it.
-    if (!real || !end.test(real) || (path.startsWith(project + sep) && !real.startsWith(root + sep))) return null;
+    if (!real || !end.test(real) || (isIn(path, project) && !(root && isIn(real, root)))) return null;
     const mark = await stat(real).catch(() => null);
-    return mark?.isFile() && mark.size <= LARGE ? { whole: await readFile(real, 'utf8').catch(() => ''), changed: mark.mtimeMs } : null;
+    return mark?.isFile() && mark.size <= LARGE ? { whole: await readFile(real).then((data) => wordsIn(data), () => ''), changed: mark.mtimeMs } : null;
   }
 
   /** What goes along of a file, and what it says of itself. Null when it is not there, says nothing, or may not be given to others. */
@@ -191,7 +194,7 @@ export function createLores(project: string, { folder, home: given }: LoreOption
         const key = from === 'own' ? id : `${from} ${kind} ${of} ${isHere} ${kind === 'skill' ? name : path}`;
         const other = seen.get(key);
         if (other && (other.isOn || (!isOn && other.changed >= changed))) continue;
-        const place = path.startsWith(home + sep) ? `~${path.slice(home.length)}` : path;
+        const place = path.startsWith(home + sep) ? `~${path.slice(home.length).replaceAll(sep, '/')}` : path;
         seen.set(key, { id, from, kind, name, about, of, isHere, place, size: text.length, isCut, isOn, changed });
       }
       return [...seen.values()].map(({ changed: _, ...one }) => one);
@@ -279,9 +282,12 @@ function readBrought(name: string, data: Buffer): Brought {
 const SHUT = 'Không mở được file nén này. Giải nén rồi thêm file SKILL.md hoặc file .md bên trong.';
 const KEPT = 'Giấy phép của skill này không cho dùng ở chương trình khác nên không thêm được.';
 
+/** Older programs on Windows write two bytes for each letter, and say so with the first two. */
+const wordsIn = (data: Buffer, fatal = false): string => new TextDecoder(data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : 'utf-8', { fatal }).decode(data);
+
 function textOf(data: Buffer): string {
   try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+    const text = wordsIn(data, true);
     if (!text.includes('\0')) return text;
   } catch { /* no text */ }
   throw new Refusal(415, NO_TEXT);

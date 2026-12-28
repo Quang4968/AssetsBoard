@@ -1,12 +1,15 @@
 /** How letters look: on the table at every zoom, and in the picture when it is saved. */
 import type { Frame, Pixels } from '../../shared/types.ts';
+import { isMac } from '../app/shortcuts.ts';
 import { crop, join } from '../image/pixels.ts';
 import { lay } from './lay.ts';
 import type { Look, Point, Words } from './look.ts';
 
 type Pen = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-const fontOf = (size: number): string => `800 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+/** The letters of Windows have every Vietnamese one in this weight. In the next heavier one some could come from another font, and the mix would stay in the picture. */
+const WEIGHT = isMac ? 800 : 700;
+const fontOf = (size: number): string => `${WEIGHT} ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
 /** So wide is the line around the letters, for a size of 1. Half of it lies outside of them. */
 const OUTLINE = 0.2;
 /** Px that letters reach at most out of the box the browser tells for them. */

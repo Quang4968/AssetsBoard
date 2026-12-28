@@ -139,7 +139,7 @@ suite('versions', { concurrency: true }, () => {
     assert.deepEqual((await two.load('do-choi')).layout.places, { v1: [1, 2] });
   });
 
-  test('an answer counts when it has arrived, and what the page wrote meanwhile is newer', async (t) => {
+  test('an answer counts when it has arrived, and what the page wrote meanwhile is newer', { skip: process.platform === 'win32' && 'Windows takes in a whole answer at once, however slowly it is read' }, async (t) => {
     const { server, one, gau, xe, home } = await start(t);
     // More than the lines between two programs hold, so the answer waits for whoever reads it.
     for (let n = 0; n < 5; n++) writeFileSync(home('boards/do-choi/items', `to${n}.json`), writeJson(item('Tờ', { id: `to${n}`, note: 'x'.repeat(4_000_000) })));

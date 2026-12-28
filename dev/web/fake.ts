@@ -119,7 +119,7 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   if (state) disk.painter = painter({ state, back: new Date(Date.now() + 90 * 60_000).toISOString() });
 
   if (keys !== null) {
-    disk.writers = (['chatgpt', 'gemini', 'claude'] as const).filter((id) => id !== 'chatgpt' || state).map((id) => ({ id, key: keys.split(',').includes(id) ? `${id[0]}Kz7` : null }));
+    disk.writers = (['chatgpt', 'gemini', 'claude'] as const).filter((id) => id !== 'chatgpt' || state).map((id) => { const key = keys.split(',').includes(id) ? `${id[0]}Kz7` : null; return { id, way: id === 'chatgpt' ? 'here' : key ? 'key' : null, key }; });
     disk.lore = [
       lore('ve-do-choi', { name: 'Vẽ đồ chơi mềm', about: 'Cách tả thú bông, vải, len và đường may để ảnh trông mềm và ấm.', isHere: true, isOn: true, text: 'Tả chất vải trước, rồi tới đường may.\nMàu ấm, ít bão hoà.' }),
       lore('tidy', { kind: 'notes', name: 'Ghi nhớ của project', about: 'Người chơi nhìn món ở cỡ rất nhỏ, nên mỗi món cần một nét dễ nhận ra.', isHere: true, of: 'game', place: '~/.claude/projects/game/memory/nho.md', size: 340 }),

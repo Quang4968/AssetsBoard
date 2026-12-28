@@ -6,7 +6,7 @@ import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
 import { COMMAND } from './hands.mjs';
-import { begin, check, files, json, same, table } from './walk.mjs';
+import { begin, check, files, json, LOCK, same, table } from './walk.mjs';
 
 const w = await begin('windows');
 const slug = 'nha-bep';
@@ -183,7 +183,7 @@ await w.step('two people with a copy each ask at the same time, and Git joins th
   git(w.work, 'init', '-q', '--bare', '-b', 'main', 'chung.git');
   git(w.work, 'clone', '-q', 'chung.git', 'an');
   // Without the lock of the server that has the folder open.
-  cpSync(w.home(), join(ours, 'asset-board'), { recursive: true, filter: (path) => !path.endsWith('.lock') });
+  cpSync(w.home(), join(ours, 'asset-board'), { recursive: true, filter: (path) => !path.endsWith(LOCK) });
   commit(ours);
   git(ours, 'push', '-q', 'origin', 'HEAD:main');
   git(w.work, 'clone', '-q', '-b', 'main', 'chung.git', 'binh');

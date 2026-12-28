@@ -9,7 +9,7 @@
 .items-head, .items-foot { flex: none; padding: 0 10px 8px; }
 .items-head .chips { margin-top: 8px; }
 .items-foot { padding: 6px 10px 10px; }
-.item-scroll { position: relative; flex: 0 1 auto; min-height: 0; padding: 2px 6px; overflow: auto; overscroll-behavior: contain; }
+.item-scroll { position: relative; flex: 0 1 auto; min-height: 0; padding: 2px 6px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .item-row { position: relative; content-visibility: auto; height: 42px; border-radius: 7px; }
 .item-row:hover { background: var(--hover); }
 .item-row.on { background: var(--on); }

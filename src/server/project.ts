@@ -170,7 +170,7 @@ export function openProject(
         for (const id of await styles.ids()) await changes.track(`styles/${id}`).catch(failed);
         return [await give(reader, 'styles/', styles.list), await boards.summaries()] as const;
       });
-      return { root: folder.split(sep).join('/'), name: basename(folder), boards: list, styles: sets, writer: await lock.check(), ...about, paints: painting !== null };
+      return { root: folder.split(sep).join('/'), name: basename(folder) || folder, boards: list, styles: sets, writer: await lock.check(), ...about, paints: painting !== null };
     },
     load: (reader, slug) => queue(async () => {
       await changes.track(`boards/${slug}`);

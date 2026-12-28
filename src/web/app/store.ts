@@ -72,6 +72,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
     addTouchedUp: told(versions.addTouchedUp), keepArea: told(versions.keepArea), savePngs: told(versions.savePngs), saveFile: told(versions.saveFile),
 
     lookAtWriters: told(writing.lookAtWriters), write: told(writing.write), editNotes: writing.editNotes, keepKey: told(writing.keepKey), openKeyPage: told(api.openKeyPage),
+    useWay: told(writing.useWay), lookAtLocal: told(writing.lookAtLocal), stepTo: told(writing.stepTo),
     readLore: told(api.readLore), lend: told(writing.lend), bringLore: told(writing.bringLore), dropLore: told(writing.dropLore),
 
     setUnsaved: saving.hold,

@@ -8,8 +8,8 @@ cần Node 22 trở lên.
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
 560 × 420 px.
 
-Server và tin nhắn đã chạy thử trong webview của VS Code 1.151 trên macOS với bản trước. Màn hình canvas chưa chạy thử ở đó, trong
-iVisual và trên Windows.
+Server và tin nhắn đã chạy thử trong webview của VS Code 1.151 trên macOS với bản trước. Màn hình canvas chưa chạy thử ở đó và trong
+iVisual. Trên Windows, cả server và canvas đã chạy thử trong app Asset Board.
 
 ## Việc cần làm
 
@@ -135,7 +135,7 @@ hiện lý do đó và nút **Thử lại**.
 
 ## Nhờ ChatGPT vẽ
 
-App Asset Board cho Mac không có iVisual nên nhờ app ChatGPT trên cùng máy vẽ, bằng tài khoản người dùng đăng nhập ở đó. Việc này tắt sẵn,
+App Asset Board cho Mac và Windows không có iVisual nên nhờ app ChatGPT trên cùng máy vẽ, bằng tài khoản người dùng đăng nhập ở đó. Việc này tắt sẵn,
 chỉ bật khi gọi `startServer({ chatgpt: { openAddress } })`; `node dist/server/main.js` không có tuỳ chọn này. Khi bật, server làm thêm những
 việc sau:
 
@@ -155,7 +155,7 @@ Mở cùng một thư mục ở app Asset Board và ở iVisual thì yêu cầu 
 
 ## Nhờ AI viết mô tả
 
-App Asset Board cho Mac và `mo-board.mjs` cho người dùng nhờ ChatGPT, Gemini hoặc Claude viết câu mô tả từ ý ngắn, xem [nho-ai-viet.md](nho-ai-viet.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer`
+App Asset Board cho Mac, Windows và `mo-board.mjs` cho người dùng nhờ ChatGPT, Gemini hoặc Claude viết câu mô tả từ ý ngắn, xem [nho-ai-viet.md](nho-ai-viet.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer`
 với `writers`; `node dist/server/main.js` không có tuỳ chọn này. Tắt thì trang không hiện gì về nó (`Project.writes` là `false`) và các lời gọi trả về 404.
 
 ```js
@@ -183,7 +183,7 @@ await startServer({
 
 ## Gửi quyết định và lỗi
 
-App Asset Board cho Mac và `mo-board.mjs` gửi được những gì người dùng quyết định và lỗi họ gặp về một bảng tính Google, xem
+App Asset Board cho Mac, Windows và `mo-board.mjs` gửi được những gì người dùng quyết định và lỗi họ gặp về một bảng tính Google, xem
 [gui-ve-drive.md](gui-ve-drive.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer({ reports: { folder } })` và bản build có địa chỉ nhận trong
 `package.json`, hoặc truyền thẳng `reports: { address, folder }`. `node dist/server/main.js` không có tuỳ chọn này.
 

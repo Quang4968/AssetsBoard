@@ -49,7 +49,9 @@ const BY_TOOL = /^\W*image generation failed\b/i;
 const NOT_FOR_YOU = /not supported when using codex|\bmodel\b.{0,80}\b(?:is not supported|does not exist|do(?:es)? not have access)/i;
 const NOT_LET_IN = /\b401\b|unauthori[sz]ed|authentication/i;
 /** A path, an address or an e-mail. A reason is written into the request, and with that it goes into Git. */
-const PRIVATE = /(^|[\s"'`(])(\/|~\/|[a-z]:\\)\S|https?:\/\/|\S@\S/i;
+const PRIVATE = /(^|[\s"'`(])(\/|~\/|[a-z]:[\\/])\S|https?:\/\/|\S@\S/i;
+/** `inside` takes the backslashes out, and with them what tells a path on Windows. */
+const ON_WINDOWS = /(^|[^a-z])[a-z]:\\|\\{2,}[\w.-]+\\+[^\\"nrt]/i;
 
 export const isOffline = (words: string): boolean => NO_LINE.test(words);
 export const isNotLetIn = (words: string): boolean => NOT_LET_IN.test(words);
@@ -81,7 +83,7 @@ export function noPicture(error: TurnError | null | undefined, said: string, { t
   if (/^(http|response)/.test(kind) || (BY_TOOL.test(said) && isOffline(said))) return offline();
   const words = inside(said) || inside(message);
   if (!words) return new Trouble('ChatGPT dừng lại mà không có ảnh.', 'one', kind || 'nothing');
-  return new Trouble(PRIVATE.test(words) ? 'ChatGPT không vẽ được ảnh này.' : `ChatGPT không vẽ được ảnh này: ${words}`, 'one', kind || 'words');
+  return new Trouble(PRIVATE.test(words) || ON_WINDOWS.test(said) || ON_WINDOWS.test(message) ? 'ChatGPT không vẽ được ảnh này.' : `ChatGPT không vẽ được ảnh này: ${words}`, 'one', kind || 'words');
 }
 
 /** The same when it was only to write something. */

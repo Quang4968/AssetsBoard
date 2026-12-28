@@ -5,7 +5,7 @@ import { withPlaces } from '../../src/core/places.ts';
 import { between, byRank } from '../../src/core/rank.ts';
 import { byNumber } from '../../src/core/request.ts';
 import { FORMAT } from '../../src/shared/types.ts';
-import type { Artist, Board, BoardFull, Id, InboxFile, Item, Layout, Lore, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Terms, Variant, Wish, Writer, Written } from '../../src/shared/types.ts';
+import type { Artist, Board, BoardFull, Id, InboxFile, Item, Keyed, Layout, Local, LocalStep, Lore, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Terms, Variant, Wish, Writer, Written } from '../../src/shared/types.ts';
 import { ApiError, NeverMind, type Connection } from '../../src/web/app/api.ts';
 
 export const NOW = '2026-12-23T09:00:00.000Z';
@@ -23,6 +23,7 @@ export const painter = (patch: Partial<Painter> = {}): Painter =>
   ({ state: 'ready', account: 'lan@example.test', plan: 'plus', company: null, who: 'lan@example.test plus -', pays: 'plan', used: 21, back: null, drawing: [], waits: null, ...patch });
 export const lore = (id: Id, patch: Partial<Lore & { text: string }> = {}): Lore & { text?: string } =>
   ({ id, from: 'claude', kind: 'skill', name: id, about: `Cách dùng ${id}`, of: null, isHere: false, place: `~/.claude/skills/${id}/SKILL.md`, size: 1200, isCut: false, isOn: false, ...patch });
+export const local = (patch: Partial<Local> = {}): Local => ({ state: 'missing', done: null, back: null, asked: null, ...patch });
 export const style = (id: Id, patch: Partial<StyleSet> = {}): StyleSet => ({ format: FORMAT, id, name: id, rules: 'soft', refs: [], ...patch });
 
 interface Folder {
@@ -56,6 +57,9 @@ export interface World {
   /** The AIs that may write, with the ends of their keys. Null: this server has none of it. `lore`: what of this machine can be lent to them, each with its text. */
   writers: Writer[] | null;
   lore: (Lore & { text?: string })[];
+  /** Gemini and Claude on this machine, and what a step makes of them. */
+  locals: Record<Keyed, Local>;
+  step: (id: Keyed, step: LocalStep, now: Local) => Local;
   /** Every wish that came here, and what is made of the next one. */
   wishes: { by: Writer['id']; wish: Wish; terms: Terms | null }[];
   write: (wish: Wish, full: BoardFull) => Written;
@@ -260,7 +264,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         const never = new Promise<never>((_, fail) => { signal.addEventListener('abort', () => fail(new NeverMind())); });
         return Promise.race([never, call(`write ${by} ${wish.kind}`, false, () => {
           const writer = writing().find(({ id }) => id === by);
-          if (by !== 'chatgpt' && !writer?.key) throw new ApiError(409, 'Chưa có khoá để hỏi AI này.');
+          if (by !== 'chatgpt' && !writer?.way) throw new ApiError(409, 'Chưa nối với AI này.');
           if (by === 'chatgpt' && terms?.who !== it.painter?.who) throw new ApiError(409, 'ChatGPT trên máy này vừa đổi sang tài khoản khác.');
           it.wishes.push(structuredClone({ by, wish, terms }));
           return it.write(wish, full(slug));
@@ -270,10 +274,13 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
       keepKey: (id, key) => call(`keepKey ${id}`, false, () => {
         writing();
         if (key !== null && !/^[\w.-]{20,300}$/.test(key.trim())) throw new ApiError(400, 'Đây không giống một khoá. Chép lại khoá rồi dán vào, không kèm chữ nào khác.');
-        it.writers = it.writers!.map((one) => (one.id === id ? { ...one, key: key?.trim().slice(-4) ?? null } : one));
+        it.writers = it.writers!.map((one) => (one.id === id ? { ...one, key: key?.trim().slice(-4) ?? null, way: key ? 'key' : one.way === 'key' ? null : one.way } : one));
         return structuredClone(it.writers);
       }),
       openKeyPage: (id) => call(`openKeyPage ${id}`, false, () => { writing(); }),
+      useWay: (id, way) => call(`useWay ${id} ${way}`, false, () => { it.writers = writing().map((one) => (one.id === id ? { ...one, way: way === 'here' || one.key ? way : null } : one)); return structuredClone(it.writers); }),
+      local: (id) => call(`local ${id}`, false, () => structuredClone(it.locals[id])),
+      stepTo: (id, step) => call(`stepTo ${id} ${step}`, false, () => { it.locals[id] = it.step(id, step, it.locals[id]); return structuredClone(it.locals[id]); }),
       lore: () => call('lore', false, () => { writing(); return it.lore.map(({ text: _, ...one }) => structuredClone(one)); }),
       readLore: (id) => call(`readLore ${id}`, false, () => { const one = it.lore.find((each) => each.id === id); if (!one) throw new ApiError(404, 'Không thấy file này nữa. Có thể nó vừa bị xoá hoặc đổi tên.'); return one.text ?? one.about; }),
       lend: (ids) => call(`lend ${ids.join()}`, false, () => { it.lore = it.lore.map((one) => ({ ...one, isOn: ids.includes(one.id) })); }),
@@ -303,6 +310,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
   const it: World = {
     boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
     writer: true, painter: null, usual: 'chatgpt', reports: null, told: [], writers: null, lore: [], wishes: [],
+    locals: { gemini: local(), claude: local() }, step: (_, step) => local({ state: step === 'get' ? 'getting' : step === 'signIn' ? 'signing' : 'ready' }),
     write: (wish, full) => (wish.kind === 'words' ? { kind: 'words', text: `${wish.words.trim()}, tròn và bóng`, lent: it.lore.filter(({ isOn }) => isOn).length }
       : { kind: 'notes', lent: 0, notes: full.items.filter(({ id }) => wish.items.includes(id)).map(({ id, name, note }) => ({ id, note: `${note || name.toLowerCase()}, tròn và bóng` })) }), greets: true, log: [], before: () => undefined, after: () => undefined, api,
     emit(event) { for (const listen of [...lines.keys()]) listen(event); },

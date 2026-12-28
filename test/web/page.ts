@@ -19,7 +19,7 @@ const { launch } = await import(new URL('../../dev/look.mjs', import.meta.url).h
 export const page = await launch(undefined, { width: 1440, height: 900 }).catch((error: Error) => { console.log(error.message); return null; });
 // A page that is left while something is still to be saved asks whether it may go, and nothing goes on until somebody answers.
 page?.waiting.set('Page.javascriptDialogOpening', () => void page.send('Page.handleJavaScriptDialog', { accept: true }));
-after(async () => { server.kill(); await page?.close(); rmSync(dist, { recursive: true, force: true }); });
+after(async () => { server.kill(); await page?.close(); rmSync(dist, { recursive: true, force: true, maxRetries: 12 }); });
 
 export const js = <T>(code: string): Promise<T> => page.eval(code);
 /** Waits until it is so: much is drawn with the next frame. */

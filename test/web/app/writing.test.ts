@@ -11,14 +11,14 @@ const never = () => new AbortController().signal;
 const board = (): World => {
   const disk = world([{ slug: 'a', items: [item('i1', { note: 'nâu' }), item('i2'), item('i3')] }, { slug: 'b' }]);
   disk.painter = painter();
-  disk.writers = [{ id: 'chatgpt', key: null }, { id: 'gemini', key: 'gKz7' }, { id: 'claude', key: null }];
+  disk.writers = [{ id: 'chatgpt', way: 'here', key: null }, { id: 'gemini', way: 'key', key: 'gKz7' }, { id: 'claude', way: null, key: null }];
   disk.lore = [lore('one', { isOn: true, text: 'Vải len.' }), lore('two')];
   return disk;
 };
 
 test('who writes: whoever the person has said, else one there is a key for, else ChatGPT where it can be asked', () => {
   const who = (writer: Writer['id'] | null, ...writers: Writer[]) => writerOf({ writers, view: { writer } } as unknown as AppState);
-  const [chatgpt, gemini, claude]: Writer[] = [{ id: 'chatgpt', key: null }, { id: 'gemini', key: null }, { id: 'claude', key: 'x' }];
+  const [chatgpt, gemini, claude]: Writer[] = [{ id: 'chatgpt', way: 'here', key: null }, { id: 'gemini', way: null, key: null }, { id: 'claude', way: 'key', key: 'x' }];
   assert.deepEqual([who(null, chatgpt!, gemini!, claude!), who('gemini', chatgpt!, gemini!, claude!), who(null, chatgpt!, gemini!), who(null, gemini!)], ['claude', 'gemini', 'chatgpt', 'gemini']);
   assert.equal(who('chatgpt', gemini!, claude!), 'claude', 'one that is not to be asked here');
   assert.equal(writerOf({ writers: null, view: { writer: null } } as unknown as AppState), 'gemini');
@@ -39,7 +39,7 @@ test('what is written is about the board as it is now, and changes nothing by it
   assert.deepEqual([disk.boards.get('a')!.items.get('i1')!.name, disk.wishes], ['Gấu', [{ by: 'gemini', wish, terms: null }]], 'it is saved before anybody writes');
   await store.write('chatgpt', wish, terms, never());
   assert.deepEqual(disk.wishes[1]!.terms, terms);
-  await assert.rejects(store.write('claude', wish, null, never()), { name: 'ApiError', message: 'Chưa có khoá để hỏi AI này.' });
+  await assert.rejects(store.write('claude', wish, null, never()), { name: 'ApiError', message: 'Chưa nối với AI này.' });
 });
 
 test('once the person does not want it any more nobody waits for the answer', async () => {

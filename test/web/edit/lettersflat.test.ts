@@ -32,9 +32,10 @@ act('letters are in it in their colour with a white line around them, and everyw
   assert.deepEqual(await flat({ text: 'I' }), { width: 240, height: 160, isSame: false });
   const at = (x: number, y: number) => js<number[]>(`[...made.data.subarray((${y} * 240 + ${x}) * 4, (${y} * 240 + ${x}) * 4 + 4)]`);
   assert.deepEqual(await at(120, 80), [0xc9, 0x57, 0x3c, 255]);
-  const row = await js<string[]>(`Array.from({ length: 30 }, (_, n) => [...made.data.subarray((80 * 240 + 105 + n) * 4, (80 * 240 + 105 + n) * 4 + 3)].join())`);
-  const white = row.filter((one) => one === '255,255,255').length;
-  assert.ok(white >= 5 && white <= 9, `4 px of white on each side: ${row.join(' ')}`);
+  // Every other colour here has a part of 60 or less. In one font the letter begins between two px and in another it does not, so parts of a px count as well.
+  const row = await js<number[]>(`Array.from({ length: 30 }, (_, n) => Math.min(...made.data.subarray((80 * 240 + 105 + n) * 4, (80 * 240 + 105 + n) * 4 + 3)))`);
+  const white = row.reduce((sum, least) => sum + Math.max(0, least - 60) / 195, 0);
+  assert.ok(Math.abs(white - 8) < 1, `${white} px, not 4 of white on each side: ${row}`);
   const [left, top, right, bottom] = await boxOfInk(0, 0);
   assert.ok(left! > 100 && right! < 140 && top! > 45 && bottom! < 115, `${[left, top, right, bottom]}`);
   assert.equal(await js(`stage.first.picture.data.every((one, i) => one === stage.work.now().picture.data[i])`), true, 'the picture on the table is not touched');
@@ -95,7 +96,8 @@ act('on the table they are as sharp as the screen at every zoom', async () => {
       const { data } = document.querySelector('.edit-over').getContext('2d').getImageData(x, y, 20 * ${scale}, 1);
       return [...data].filter((red, i) => i % 4 === 0 && data[i + 3] === 255 && red > 8 && red < 247).length;
     })()`);
-    assert.ok(blurred <= 3, `${blurred} px at ${scale}`);
+    // At each side of the letter one px on a Mac and two on Windows.
+    assert.ok(blurred <= 4, `${blurred} px at ${scale}`);
   }
 });
 

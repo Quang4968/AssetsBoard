@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer, drawShot } from './fake-agent.mjs';
 import { COMMAND } from './hands.mjs';
-import { begin, check, files, json, longest, near, same, table } from './walk.mjs';
+import { begin, check, files, json, LOCK, longest, near, same, table } from './walk.mjs';
 
 const w = await begin('job');
 const slug = 'do-choi';
@@ -293,7 +293,7 @@ await w.step('the same canvas after closing and opening the app, in dark', async
   const seen = async () => (await page.tiles()).map(({ id, state, at }) => [id, state, at]).sort();
   const before = await seen();
   await server.stop();
-  check(!existsSync(w.home('.lock')), 'the project is still locked');
+  check(!existsSync(w.home(LOCK)), 'the project is still locked');
   server = await w.serve();
   await page.go(server.address({ theme: 'dark' }));
   await w.becomes(page.loaded, 16, 'pictures on the canvas');

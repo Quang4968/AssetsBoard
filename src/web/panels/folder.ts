@@ -18,7 +18,7 @@ export function folderLine({ store }: Desk): { el: HTMLElement; update(folder: s
       const { can, project } = store.get();
       const opens = can.reveal || Boolean(project?.opens);
       const next = `${project?.root}/${folder}`;
-      const typed = /^[A-Za-z]:/.test(next) ? next.replaceAll('/', '\\') : next;
+      const typed = /^(?:[A-Za-z]:|\/\/)/.test(next) ? next.replaceAll('/', '\\') : next;
       if (typed !== whole) { whole = typed; relative = folder; setText(label, 'Chép đường dẫn'); }
       setText(path, opens ? relative : whole);
       path.title = whole;

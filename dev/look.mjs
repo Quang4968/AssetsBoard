@@ -12,6 +12,11 @@ const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/Ma
 const MODS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+/** A machine of GitHub has two slow cores: everything waited for may take longer there. */
+export const SLOW = process.env.CI ? 4 : 1;
+
+/** ms. Nobody waits longer for one answer. A window that nobody sees may never draw the picture it is asked for. */
+const PATIENCE = 60_000;
 
 /** The debugging line of a program, by the address it gives out. `waiting`: event name -> listener. */
 export async function connect(address) {
@@ -21,14 +26,18 @@ export async function connect(address) {
   const pending = new Map(); const waiting = new Map();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    if (message.id) { const { done, fail } = pending.get(message.id); pending.delete(message.id); return message.error ? fail(new Error(message.error.message)) : done(message.result); }
+    if (message.id) { const { done, fail } = pending.get(message.id) ?? {}; pending.delete(message.id); return message.error ? fail?.(new Error(message.error.message)) : done?.(message.result); }
     waiting.get(message.method)?.(message.params);
   };
   // Whoever still waits for an answer hears that none will come.
   socket.onclose = () => { for (const { fail } of pending.values()) fail(new Error('the program is gone')); pending.clear(); };
   const send = (method, params = {}, sessionId) => new Promise((done, fail) => {
     if (socket.readyState !== WebSocket.OPEN) { fail(new Error(`${method}: the program is gone`)); return; }
-    const id = ++last; pending.set(id, { done, fail }); socket.send(JSON.stringify({ id, method, params, sessionId }));
+    const id = ++last;
+    const late = setTimeout(() => { pending.delete(id); fail(new Error(`${method}: no answer`)); }, PATIENCE);
+    const over = (then) => (value) => { clearTimeout(late); then(value); };
+    pending.set(id, { done: over(done), fail: over(fail) });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
   return { send, waiting, close: () => socket.close() };
 }
@@ -48,7 +57,7 @@ async function startChrome() {
   });
   return {
     address,
-    async end() { const ended = new Promise((done) => chrome.on('exit', done)); chrome.kill(); await Promise.race([ended, new Promise((done) => { setTimeout(done, 3000).unref(); })]); chrome.stderr.destroy(); rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); },
+    async end() { const ended = new Promise((done) => chrome.on('exit', done)); chrome.kill(); await Promise.race([ended, new Promise((done) => { setTimeout(done, 3000).unref(); })]); chrome.stderr.destroy(); rmSync(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 100 }); },
   };
 }
 
@@ -76,7 +85,8 @@ export async function launch(url, { width = 1280, height = 800, scale = 1, dark 
   const page = {
     errors, sleep, send, waiting,
     size: (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false }),
-    theme: (isDark) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: isDark ? 'dark' : 'light' }] }),
+    /** Things also move on a machine that has that switched off, like the ones of GitHub. */
+    theme: (isDark) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: isDark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'no-preference' }] }),
     async go(to) { const loaded = new Promise((done) => waiting.set('Page.loadEventFired', done)); await send('Page.navigate', { url: to }); await loaded; await sleep(150); },
     /** Runs an expression in the page (await allowed) and returns its value. */
     async eval(code) {
@@ -85,7 +95,7 @@ export async function launch(url, { width = 1280, height = 800, scale = 1, dark 
       return result.value;
     },
     /** Waits until the expression is truthy. */
-    async until(code, ms = 5000) { const end = Date.now() + ms; for (;;) { const value = await page.eval(code); if (value) return value; if (Date.now() > end) throw new Error(`timed out: ${code}`); await sleep(50); } },
+    async until(code, ms = 5000) { const end = Date.now() + ms * SLOW; for (;;) { const value = await page.eval(code); if (value) return value; if (Date.now() > end) throw new Error(`timed out: ${code}`); await sleep(50); } },
     async shot(path, clip) { const { data } = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip: { scale: 1, ...clip } }) }); writeFileSync(path, Buffer.from(data, 'base64')); return path; },
     async move(x, y, o = {}) { await mouse('mouseMoved', x, y, { modifiers: mods(o.mods), buttons: o.buttons ?? 0 }); },
     /** At a point, or in the middle of the first element a selector finds. */
