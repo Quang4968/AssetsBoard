@@ -132,8 +132,11 @@ export function listenToKeys(desk: Desk): void {
    */
   let field: Element | null = null;
   let lost = -Infinity;
-  // Not the field a line is copied from the old way: nobody types there.
-  window.addEventListener('focusin', ({ target }) => { if (isWriting(target) && !(target as HTMLInputElement).readOnly) field = target as Element; });
+  // Not the field a line is copied from the old way: nobody types there. Nor one that only has the keyboard back from a window: what was agreed to there is sent, and
+  // then the box folds by itself.
+  window.addEventListener('focusin', ({ target, relatedTarget }) => {
+    if (isWriting(target) && !(target as HTMLInputElement).readOnly && !(relatedTarget instanceof Element && relatedTarget.closest('dialog'))) field = target as Element;
+  });
   window.addEventListener('pointerdown', ({ target }) => { if (target !== field) field = null; }, { capture: true });
   window.addEventListener('keydown', (event) => {
     const { key, target, timeStamp } = event;

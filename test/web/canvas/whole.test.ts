@@ -1,6 +1,6 @@
 /** The whole board stays in sight beside whatever opens, until somebody moves the view by hand. */
 import assert from 'node:assert/strict';
-import { act, js, open, page, see } from './commands.ts';
+import { act, atRest, js, open, page, see } from './commands.ts';
 
 /** Whether every frame lies in the space that bars, cards and the box leave free. */
 const ALL_SEEN = `(() => {
@@ -25,6 +25,8 @@ act('after F, as after opening the board, the whole of it makes way for a card a
   await see(`${ALL_SEEN} && Math.abs(desk.canvas.scale() - ${large}) < 0.001`, 'as large as before without it');
 
   await page.wheel(700, 400, 0, 200);
+  // It may still be on its way back from the list.
+  await atRest();
   const moved = await js<string>(`document.querySelector('.world').style.transform`);
   await page.key('p');
   await page.sleep(500);

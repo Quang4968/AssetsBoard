@@ -140,7 +140,7 @@ export async function openLine([command, ...before]: Program, version: string, h
   };
   begun(line);
   try {
-    await ask('initialize', { clientInfo: { name: 'asset_board', title: 'Asset Board', version }, capabilities: null });
+    await ask('initialize', { clientInfo: { name: 'asset_board', title: 'Asset Board', version }, capabilities: { experimentalApi: true, requestAttestation: false } });
   } catch (error) { line.end(); throw error; }
   write({ method: 'initialized' });
   return line;

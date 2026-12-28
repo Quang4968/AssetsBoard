@@ -4,6 +4,9 @@ import { TILE } from '../../core/places.ts';
 /** Px on the screen: beside frames smaller than FAR there are no words, in those smaller than TIGHT no buttons, and below those larger than NEAR there is room for a line. */
 const [FAR, TIGHT, NEAR] = [56, 96, 134];
 
+/** From here on there are words beside the frames. */
+export const READABLE = FAR / TILE;
+
 export interface Zoom {
   /** 1 / scale */
   inv(): number;

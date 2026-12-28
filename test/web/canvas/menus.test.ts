@@ -86,7 +86,7 @@ act('the menu of the ground shows, hides and chooses, and has the backdrops', as
   assert.deepEqual(await chosen(), ['v0x0', 'v0x1', 'v3x0', 'v3x1', 'v6x0', 'v9x0'], 'item 5 needs two, its one picture is settled');
   await choose();
   await click(button('Tự xếp'));
-  assert.deepEqual(await menu(), ['Theo món', 'Theo ảnh gốc', 'Gọn tại chỗ', 'Lưới', 'Một hàng', 'Một cột']);
+  assert.deepEqual(await menu(), ['Theo món', 'Theo ảnh gốc', 'Gọn tại chỗ', 'Lưới', 'Một hàng', 'Một cột', 'Tự xếp mỗi khi tạo ảnh', '(Trả ảnh về chỗ trước khi tự xếp)']);
   await pick('Lưới');
   await click(button('Tự xếp'));
   assert.equal(await js(`document.querySelector('.menu [aria-checked="true"]').textContent`), 'Lưới');

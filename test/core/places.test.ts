@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { addVariants } from '../../src/core/board.ts';
 import { arrange, NAME } from '../../src/core/arrange.ts';
 import type { Box } from '../../src/core/box.ts';
-import { frameOf, TILE, tilesOf, withPlaces, withRoomFor, type Tile } from '../../src/core/places.ts';
+import { frameOf, framed, TILE, tilesOf, withPlaces, withRoomFor, type Tile } from '../../src/core/places.ts';
 import { makeRequest, pictureId } from '../../src/core/request.ts';
 import type { Ask, BoardFull, Id, Item, Layout, Request, Shot, Spot, Variant, VariantState } from '../../src/shared/types.ts';
 import { timeOf } from '../speed.ts';
@@ -54,12 +54,11 @@ test('what lies on the canvas: every picture and every one to come, with what it
 test('a board that nobody has put in order looks as if it were ordered by item', () => {
   const redone = [variant('v1'), variant('v2', { parent: 'v1' }), variant('v3', { parent: 'v2' }), variant('v4', { parent: 'v1' })];
   const full = board([item('a', { variants: redone }), item('b', { variants: [variant('w1'), variant('w2')] }), item('c'), item('d', { variants: [variant('x1')] })]);
-  assert.deepEqual(placesOf(full), { v1: [0, 0], v2: [226, 0], v3: [452, 0], v4: [678, 0], w1: [890, 0], w2: [1070, 0], x1: [0, 197] },
-    'versions beside each other, not wherever there is room');
+  assert.deepEqual(placesOf(full), { v1: [0, 0], v4: [226, 0], v2: [434, 0], v3: [660, 0], w1: [894, 0], w2: [1074, 0], x1: [1282, 0] },
+    'what a picture was made into stands to its right, not wherever there is room');
   const many = board(Array.from({ length: 90 }, (_, n) =>
     item(`i${n}`, { variants: [variant(`v${n}`, { height: 100 + n * 5 }), variant(`w${n}`, { parent: `v${n}` })] })));
-  const frames = tilesOf(many).map(({ id, row, version, from, w, h }) => ({ id, group: row, version, from: from[0] ?? null, x: 0, y: 0, w, h }));
-  assert.deepEqual(placesOf(many), Object.fromEntries(arrange('item', frames, true)));
+  assert.deepEqual(placesOf(many), Object.fromEntries(arrange('item', tilesOf(many).map(framed), true)));
   assert.deepEqual([placesOf(board([])), placesOf(board([item('a')]))], [{}, {}]);
 });
 
@@ -70,7 +69,8 @@ test('pictures that were turned down leave no gaps: they come below everything',
   const { a1, b2, c1, c2, c3, ...seen } = full.layout.places;
   const without = (items: Item[]) => items.map((one) => ({ ...one, variants: one.variants.filter(({ id }) => id in seen) }));
   assert.deepEqual(seen, { ...placesOf(board(without(rows()))) }, 'as if they were not there');
-  assert.deepEqual([a1, b2, c1, c2, c3], [[0, 209], [212, 209], [424, 209], [650, 209], [876, 209]]);
+  const lowest = Math.max(...Object.values(seen).map(([, y]) => y + TILE));
+  for (const [, y] of [a1, b2, c1, c2, c3] as Spot[]) assert.ok(y > lowest, `${y} below ${lowest}`);
   assert.deepEqual(withPlaces({ ...full, items: rows() }).layout, full.layout, 'taken back they lie there');
 });
 
@@ -104,7 +104,7 @@ test('more pictures of an item come beside those it has', () => {
 test('new items come below everything, a large batch as wide as a screen', () => {
   const full = board([item('a', { variants: [variant('v1')] }), item('b'), item('c')], { variants: 2 }, [], { v1: [-300, 80], away: [0, 9000] });
   const spots = (at: BoardFull) => tilesOf(at).filter(({ coming }) => coming).map(({ x, y }) => `${x},${y}`);
-  assert.deepEqual(spots(asked(full, { kind: 'items', items: ['b', 'c'] })), ['-300,289', '-120,289', '92,289', '272,289'], 'one that left the board takes no room');
+  assert.deepEqual(spots(asked(full, { kind: 'items', items: ['b', 'c'] })), ['-300,289', '-120,289', '88,289', '268,289'], 'one that left the board takes no room');
   const many = board([item('a', { variants: [variant('v1')] }), ...Array.from({ length: 80 }, (_, n) => item(`i${n}`))], { variants: 2 }, [], { v1: [0, 0] });
   const next = tilesOf(asked(many, { kind: 'items', items: many.items.slice(1).map(({ id }) => id) })).filter(({ coming }) => coming);
   const [w, h] = [Math.max(...next.map((one) => one.x + one.w)), Math.max(...next.map((one) => one.y + one.h)) - Math.min(...next.map(({ y }) => y))];

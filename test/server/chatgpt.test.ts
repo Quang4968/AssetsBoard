@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { createChatGpt, type Drawn, type Options, type Order } from '../../src/server/chatgpt.ts';
-import { clock, noPicture, Trouble } from '../../src/server/trouble.ts';
+import { clock, noPicture, noWords, Trouble } from '../../src/server/trouble.ts';
 import { asked, codex, later, sleep, tempFolder, until } from './help.ts';
 
 function chatgpt(t: TestContext, scenario: object = {}, more: Partial<Options> = {}) {
@@ -41,6 +41,8 @@ suite('the account', { concurrency: true }, () => {
     assert.equal(await state({ limits: 'company' }), 'capped');
     assert.equal(account().back, null, 'it does not come back by itself');
     assert.equal(await state({ start: 'fails' }), 'old');
+    assert.equal(await state({ start: undefined, unplugged: true }), 'offline', 'it cannot say who is signed in without a line: that is no old app');
+    assert.equal(await state({ unplugged: undefined }), 'ready');
   });
 
   test('what a picture costs: the plan, credits that were bought, or money', async (t) => {
@@ -180,6 +182,9 @@ suite('a picture', { concurrency: true }, () => {
     assert.deepEqual({ model, ephemeral, approvalPolicy, sandbox, serviceTier },
       { model: 'gpt-6-luna', ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only', serviceTier: 'default' });
     assert.deepEqual([config.mcp_servers, config.features.shell_tool, config.web_search], [{ node_repl: { enabled: false }, 'my.odd "server"': { enabled: false } }, false, 'disabled']);
+    // Each of them keeps something back, as the real one has shown: notes, skills, helpers, the rights, the folder, their own orders, and a program that would hear of it.
+    assert.deepEqual([config.memories, config.skills, config.agents, config.include_permissions_instructions, config.include_environment_context, config.notify, first('thread/start').params.developerInstructions],
+      [{ use_memories: false }, { include_instructions: false }, { enabled: false }, false, false, [], '']);
     const { input: [{ text }], effort } = first('turn/start').params;
     const args = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     assert.deepEqual([args, effort], [{ prompt: words, referenced_image_paths: ['/du an/ảnh "1".png', '/b.png'], transparent_background: true }, 'low']);
@@ -203,8 +208,8 @@ suite('a picture', { concurrency: true }, () => {
     const said: Record<string, [string, string]> = {};
     for (const way of ways) await draw(order(`món ${way}`), go).then(() => assert.fail(way), (error: Trouble) => { assert.ok(error instanceof Trouble, `${way}: ${error}`); said[way] = [error.message, error.reach]; });
     assert.match(said.refuse![0], /^ChatGPT từ chối vẽ, .*Đổi mô tả rồi vẽ lại\.$/);
-    assert.match(said.spent![0], /^Hết lượt vẽ của ChatGPT, có lại lúc \d+:\d\d/);
-    assert.equal(said.limit![0], 'Hết lượt vẽ của ChatGPT.');
+    assert.match(said.spent![0], /^Hết lượt của ChatGPT, có lại lúc \d+:\d\d/);
+    assert.equal(said.limit![0], 'Hết lượt của ChatGPT.');
     assert.match(said.out![0], /đăng nhập lại/);
     assert.match(said.busy![0], /bận, lát nữa tự vẽ tiếp$/);
     assert.match(said.offline![0], /có mạng lại sẽ tự vẽ tiếp$/);
@@ -303,6 +308,8 @@ suite('a picture', { concurrency: true }, () => {
     const { draw, calls } = chatgpt(t, { barred: ['gpt-6-luna'] });
     assert.ok(isPng(await draw(order('voi'), go)));
     assert.deepEqual(calls('thread/start').map(({ params }) => params.model), ['gpt-6-luna', 'gpt-6.2-sol']);
+    const told = chatgpt(t, { barred: ['gpt-6-luna'], inWords: true });
+    assert.ok(isPng(await told.draw(order('voi'), go)), 'also when that is said in a sentence only');
     const other = chatgpt(t, { models: ['gpt-9-nova', 'gpt-9-comet'] });
     await other.draw(order('voi'), go);
     assert.equal(other.first('thread/start').params.model, 'gpt-9-nova', 'of names nobody knows the usual one');
@@ -321,9 +328,12 @@ suite('a picture', { concurrency: true }, () => {
     assert.equal(calls('thread/start').length, 1);
   });
 
-  test('one that takes too long is not waited for', async (t) => {
-    const { draw } = chatgpt(t, { draw: 'silent' }, { times: { late: 200 } });
-    await assert.rejects(draw(order('voi'), go), /vẽ quá lâu/);
+  test('one that takes too long is not waited for, and words are not waited for as long as a picture', async (t) => {
+    const { draw, write } = chatgpt(t, { draw: 'silent', write: 'silent' }, { times: { late: 400, brief: 100 } });
+    const said: string[] = [];
+    const tell = (error: Error) => { said.push(error.message); };
+    await Promise.all([draw(order('voi'), go).catch(tell), write({ system: 's', text: 'The words of the artist:\nvoi', schema: {}, pictures: [] }, LAN, go).catch(tell)]);
+    assert.match(said.join(' | '), /^ChatGPT viết quá lâu.* \| ChatGPT vẽ quá lâu/);
   });
 
   test('Codex makes way for a fresh one after many pictures, but not while it still draws', async (t) => {
@@ -339,6 +349,12 @@ suite('a picture', { concurrency: true }, () => {
     stop.abort();
     assert.equal(await slow, 'stopped');
     await until(() => !runs(pids[0]!));
+  });
+
+  test('Codex makes way for a fresh one after many answers in words as well: it keeps the pictures that went along with each', async (t) => {
+    const { write, calls } = chatgpt(t, { delay: 1 });
+    for (let n = 0; n < 6; n++) await Promise.all(Array.from({ length: 9 }, () => write({ system: 's', text: 'The words of the artist:\nvoi', schema: {}, pictures: [] }, LAN, go)));
+    assert.equal(new Set(calls('thread/start').map(({ pid }) => pid)).size, 2);
   });
 
   test('with nothing to do Codex ends, and is there again when it is needed', async (t) => {
@@ -373,4 +389,44 @@ test('words of ChatGPT itself are short and without the wrapping of a server', (
   assert.equal(noPicture({ message: 'stream ended' }, '').message, 'ChatGPT không vẽ được ảnh này: stream ended');
   const now = new Date(2026, 11, 26, 14, 0);
   assert.deepEqual([new Date(2026, 11, 26, 18, 5), new Date(2026, 11, 28, 9, 0)].map((at) => clock(at.toISOString(), now)), ['18:05', '9:00 ngày 28/12']);
+});
+
+suite('words', { concurrency: true }, () => {
+  const question = { system: 'Viết ngắn.', text: 'The words of the artist:\nvoi', schema: { type: 'object' }, pictures: [] };
+  const why = (writing: Promise<string>) => writing.then((text) => assert.fail(text), (error: Trouble) => error.message);
+
+  test('the next fitting model writes when the first one may not, however that is said, and never the usual one', async (t) => {
+    const models = ['gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna'];
+    const { write, calls, set } = chatgpt(t, { models, barred: ['gpt-6.1-terra'], inWords: true });
+    const asked = () => calls('thread/start').map(({ params }) => params.model);
+    assert.equal(JSON.parse(await write(question, LAN, go)).text, 'voi, tròn và bóng');
+    assert.deepEqual(asked(), ['gpt-6.1-terra', 'gpt-6-luna']);
+    set({ barred: ['gpt-6.1-terra', 'gpt-6-luna'], inWords: false });
+    assert.equal(await why(write(question, LAN, go)), 'Tài khoản ChatGPT này không có model nào hợp để viết mô tả. Chọn AI khác để viết.');
+    assert.deepEqual(asked().slice(2), ['gpt-6.1-terra', 'gpt-6-luna'], 'the usual one costs eighty times as much');
+    const other = chatgpt(t, { models: ['gpt-6.3-astra'] });
+    assert.match(await why(other.write(question, LAN, go)), /không có model nào hợp/);
+    assert.equal(other.calls('thread/start').length, 0);
+  });
+
+  test('an end without words is told as what it mostly is, a refusal', async (t) => {
+    const { write } = chatgpt(t, { write: 'nothing' });
+    assert.equal(await why(write(question, LAN, go)), 'ChatGPT không viết gì cả, thường vì mô tả có nội dung họ không cho phép. Đổi lời rồi thử lại.');
+    assert.match(noWords({ codexErrorInfo: 'cyberPolicy' }).message, /không cho phép/);
+    assert.doesNotMatch(noWords({ codexErrorInfo: 'policyCapacityUnavailable' }).message, /không cho phép/);
+  });
+
+  test('Codex makes way for a fresh one after many questions as well', async (t) => {
+    const { write, calls } = chatgpt(t, { delay: 1 });
+    for (let n = 0; n < 6; n++) await Promise.all(Array.from({ length: 9 }, () => write(question, LAN, go)));
+    const pids = [...new Set(calls('thread/start').map(({ pid }) => pid as number))];
+    assert.equal(pids.length, 2);
+    await until(() => { try { process.kill(pids[0]!, 0); return false; } catch { return true; } });
+  });
+
+  test('without a line neither a picture nor words blame the app', async (t) => {
+    const { write, draw } = chatgpt(t, { unplugged: true });
+    assert.equal(await why(write(question, LAN, go)), 'Chưa nối được với ChatGPT. Kiểm tra mạng rồi thử lại.');
+    await assert.rejects(draw(order('voi'), go), (error: Trouble) => error.reach === 'wait' && /có mạng lại sẽ tự vẽ tiếp$/.test(error.message));
+  });
 });

@@ -2,7 +2,7 @@
 import { stat } from 'node:fs/promises';
 import { basename, sep } from 'node:path';
 import { createQueue } from '../core/queue.ts';
-import type { BoardFull, Id, Project } from '../shared/types.ts';
+import type { BoardFull, Id, Project, StyleSet } from '../shared/types.ts';
 import { createBoards, type Boards } from './boards.ts';
 import { createChanges, thingOf, type Thing } from './changes.ts';
 import type { ChatGpt } from './chatgpt.ts';
@@ -35,8 +35,12 @@ export interface OpenProject {
   events: Events;
   /** Null when ChatGPT is not to be asked here. */
   painting: Painting | null;
-  summary(reader: Reader): Promise<Omit<Project, 'reports'>>;
+  /** The same one, for words. */
+  chatgpt: ChatGpt | null;
+  summary(reader: Reader): Promise<Omit<Project, 'reports' | 'writes'>>;
   load(reader: Reader, slug: string): Promise<BoardFull>;
+  /** The same for the server itself, with the styles. */
+  read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }>;
   /** Every change goes through here: one at a time, and only while this server has the lock. */
   change<T>(run: () => Promise<T>): Promise<T>;
   /** The same for a change of something pages show: the others hear of it. */
@@ -73,6 +77,7 @@ export function openProject(
     if (mine) events.send({ type: 'inbox', slug, file });
     return mine;
   }, failed);
+  let own: ChatGpt | null = null;
   const painting = chatgpt ? paint(chatgpt) : null;
   // Whoever still draws keeps the project, also while nobody looks at it: another window would have the same pictures drawn, and nobody could stop these.
   const isInUse = (ms: number) => events.recently(ms) || (painting?.pictures() ?? 0) > 0;
@@ -84,11 +89,13 @@ export function openProject(
     lock: () => { lock.check().catch(failed); },
   }, log);
   let stopped: Promise<void> | null = null;
+  function read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }> { return queue(async () => ({ full: await boards.load(slug, new Map()), styles: await styles.list(new Map()) })); }
   function paint(make: NonNullable<typeof chatgpt>): Painting {
     const tell = () => events.send({ type: 'painter', painter: it.painter() });
+    own = make(() => { tell(); it.heard(); });
     const it = createPainting({
-      chatgpt: make(() => { tell(); it.heard(); }), changed: tell, failed, log, why: (error) => answerTo(error).sentence,
-      read: (slug) => queue(async () => ({ full: await boards.load(slug, new Map()), styles: await styles.list(new Map()) })),
+      chatgpt: own, changed: tell, failed, log, why: (error) => answerTo(error).sentence,
+      read,
       inbox: async (slug) => (await disk.list('boards', slug, 'inbox')).map(({ name }) => name),
       find: async (place) => (await disk.find(place))?.path ?? null,
       // Like the agent it needs no lock for that: whoever has it takes the picture in. In turn, or it would make the folder of a board anew that is being removed.
@@ -155,7 +162,7 @@ export function openProject(
   // Git may have been at work while no server ran. One after the other, so that nobody waits for all of them.
   void (async () => { for (const thing of await things()) if (!stopped) await queue(() => readThrough(thing)); })().catch(failed);
   return {
-    disk, boards, styles, inbox, exports, events, painting, change,
+    disk, boards, styles, inbox, exports, events, painting, chatgpt: own, change, read,
     writer: () => lock.check(),
     async summary(reader) {
       const [sets, list] = await queue(async () => {

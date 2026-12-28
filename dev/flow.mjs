@@ -209,7 +209,8 @@ await w.step('a new version of one picture, with a wish', async () => {
   check(await page.arrow(bear.id, fresh.id), 'no arrow runs from the picture to its new version');
   await answer(w.project);
   await w.becomes(() => item('Gấu bông').variants.map(({ parent }) => parent), [null, null, bear.id, bear.id], 'what the pictures come from');
-  await w.becomes(page.loaded, 16, 'pictures on the canvas');
+  // The others have made room for them, and what is far out of sight is not loaded.
+  for (const { id } of item('Gấu bông').variants) await w.becomes(() => page.loaded(`.tile[data-id="${id}"]`), 1, `the picture ${id} on the canvas`);
   check(await page.arrow(bear.id, fresh.id), 'the arrow is gone now that the picture is there');
   await w.becomes(() => files(w.board(slug, 'inbox')), [], 'what is left in the inbox');
 });
@@ -245,6 +246,47 @@ await w.step('pictures moved by hand, one alone and two together, and back', asy
   await lieAt(before, 'after two');
   for (let n = 0; n < 2; n++) await redo();
   await lieAt(together, 'after both are made again');
+});
+
+/** Asks for a new version of a picture. Returns the frames that wait. */
+const askAgain = async (id, wish) => {
+  await page.choose(id);
+  await page.key('r');
+  await page.shown('.prompt[data-open]');
+  await page.type(wish);
+  await page.key('Enter');
+  await page.shown('.tile.waiting');
+  await page.click(...await page.bare());
+  return (await page.inState('waiting')).map(({ id: frame }) => frame);
+};
+const said = async () => (await page.texts('.notice')).join(' | ');
+
+await w.step('asking puts the canvas in order, and one undo gives up the pictures and brings everything back', async () => {
+  const [car, bear] = [versions('Xe đồ chơi')[0], versions('Gấu bông')[0]];
+  const before = w.places(slug);
+  const fresh = await askAgain(car, 'thêm bánh dự phòng');
+  check((await said()).includes('Đã tự xếp lại canvas'), `nobody says that the canvas was put in order: ${await said()}`);
+  await w.until(() => fresh.every((id) => w.places(slug)[id]) && String(w.places(slug)[car]) !== String(before[car]), 'an order with the new frames on the disk');
+  const [source, ...frames] = await Promise.all([car, ...fresh].map((id) => page.tile(id)));
+  check(frames[0].at[1] === source.at[1] && frames.every((one) => one.at[0] > source.at[0] + 100), `the frames do not stand beside their picture: ${JSON.stringify([source, ...frames].map(({ at }) => at))}`);
+  for (const id of [car, ...fresh]) check((await page.eval(`eyes.tile(${JSON.stringify(id)})`)).at, `${id} is out of sight`);
+  await undo();
+  await lieAt(before, 'after the undo');
+  await w.becomes(async () => (await page.inState('waiting')).length, 0, 'waiting frames after the undo');
+  check(!(await said()).includes('Đã tự xếp lại'), 'the notice still offers to put everything back');
+
+  // Whoever does not want that presses the button in the notice: what was asked for still comes.
+  const frame = await askAgain(bear, 'thêm mũ len');
+  await page.press('Trả về chỗ cũ', '.notice');
+  await lieAt(before, 'after "Trả về chỗ cũ"');
+  await w.becomes(() => board().order, 'own', 'how the board is kept in order');
+  same((await page.inState('waiting')).map(({ id }) => id), frame, 'the frames that still wait');
+  await undo();
+  await undo();
+  await w.becomes(async () => (await page.inState('waiting')).length, 0, 'waiting frames after both are taken back');
+  await page.press('Tự xếp', '.top');
+  await page.press('Tự xếp mỗi khi tạo ảnh', '.menu');
+  await w.becomes(() => board().order, 'item', 'how the board is kept in order');
 });
 
 await w.step('the same canvas after closing and opening the app, in dark', async () => {

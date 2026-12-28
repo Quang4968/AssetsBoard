@@ -1,12 +1,12 @@
 /** What lies on the canvas and how large it is there, and places for the pictures that have none yet. */
 import type { BoardFull, Id, Item, Spot, Variant } from '../shared/types.ts';
-import { flow, GAP, LINE, WIDE, wideFor } from './arrange.ts';
+import { arrange, flow, GAP, LINE, WIDE, type Frame } from './arrange.ts';
 import { around, meets, type Box, type Size } from './box.ts';
+import { TILE } from './columns.ts';
 import { coming, shotBehind, type Coming } from './request.ts';
 import { isShown, sourcesOf } from './status.ts';
 
-/** Longest side of a frame, also of the empty one that waits for its picture. */
-export const TILE = 168;
+export { TILE };
 /** Between a frame and the picture in it. */
 export const PAD = 10;
 /** A very flat or thin picture still has a frame that a hand can take. */
@@ -54,6 +54,9 @@ export function tilesOf(full: BoardFull): Tile[] {
   });
 }
 
+/** As it is put in order. */
+export const framed = ({ id, row, version, from, x, y, w, h }: Tile): Frame => ({ id, group: row, version, from: from[0] ?? null, x, y, w, h });
+
 function madeFrom(full: BoardFull, variant: Variant): Id[] {
   const { parent, requestId } = variant;
   return sourcesOf({ from: parent, also: parent && requestId ? shotBehind(full, variant)?.also ?? [] : [] });
@@ -96,11 +99,10 @@ export function withPlaces(full: BoardFull): BoardFull {
     for (const [id, [dx, dy]] of spots) put(id, [x + dx, y + dy]);
   };
 
-  /** Item by item below everything, on lines about as wide as a screen. */
+  /** Below everything, in the order that the whole is put in. */
   const below = (list: Tile[]) => {
-    const blocks = [...Map.groupBy(list, ({ item }) => item).values()].map(inLine);
-    const spots = flow(blocks, known.size ? [ground.left(), ground.bottom() + BELOW] : [0, 0], wideFor(list));
-    for (const [id, at] of spots) put(id, at);
+    const [left, top] = known.size ? [ground.left(), ground.bottom() + BELOW] : [0, 0];
+    for (const [id, [x, y]] of arrange('item', list.map(framed), true)) put(id, [left + x, top + y]);
   };
 
   const lost = [...tiles.values()].filter(({ id }) => !places[id]);

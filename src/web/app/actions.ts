@@ -65,6 +65,12 @@ export function createActions(desk: Desk): Actions {
     else store.notify('done', `Đã chép ${what}. Dán vào chat của iVisual rồi gửi, ảnh sẽ về các ô chờ.`, { asks, ...(left && { offersAll: true }) });
   }
 
+  function showNew(made: Id[], areVersions: boolean): void {
+    if (desk.canvas.makeRoom(made) || desk.crop.isOn()) return;
+    // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
+    if (areVersions) for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);
+  }
+
   return {
     settle(pictures) {
       const open = now();
@@ -199,8 +205,8 @@ export function createActions(desk: Desk): Actions {
         await Promise.resolve();
         if (!now()?.requests.some(({ id, shots }) => id === request && shots.some(({ state }) => state === 'waiting'))) return true;
         const made = coming(now()!).filter((one) => one.request.id === request).map(({ id }) => id);
-        // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
-        if (ask.kind === 'again') for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);
+        // Whatever the canvas makes of it: the request stands, and whoever draws has to hear of it.
+        try { showNew(made, ask.kind === 'again'); } catch (error) { console.error(error); }
         // The request is there now. When its line gets nowhere the person is told that, and asking once more would make another one.
         await hand(line, 'yêu cầu', [request], await terms).catch(fail);
         return true;

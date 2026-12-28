@@ -1,5 +1,5 @@
 /** What the box at the bottom says. */
-import type { Ask, RequestPlan } from '../../shared/types.ts';
+import type { Ask, Lore, RequestPlan, Writer } from '../../shared/types.ts';
 import { minutes } from './words.ts';
 
 const NEW = 'Gõ mô tả, @ để nhắc ảnh, <tên> để tạo nhiều món';
@@ -19,3 +19,14 @@ export function example(chosen: number, together: boolean, isPart = false): stri
 /** "6 món, 12 ảnh, khoảng 2 phút" */
 export const sum = ({ kind }: Ask, plan: RequestPlan): string =>
   `${kind === 'items' ? `${plan.items.length} món, ` : ''}${plan.pictures} ảnh, ${minutes(plan.minutes)}`;
+
+/** How people call the AIs that write. */
+export const WHO: Record<Writer['id'], string> = { chatgpt: 'ChatGPT', gemini: 'Gemini', claude: 'Claude' };
+
+/** What is lent to them: "Kèm 2 skill, ghi nhớ" */
+export function lentWords(lore: readonly Lore[] | null): string {
+  const count = (kind: Lore['kind']) => lore?.filter((one) => one.isOn && one.kind === kind).length ?? 0;
+  const [skills, notes] = [count('skill'), count('notes')];
+  const words = [skills && `${skills} skill`, notes && (notes > 1 ? `${notes} ghi nhớ` : 'ghi nhớ')].filter(Boolean).join(', ');
+  return words ? `Kèm ${words}` : 'Thêm skill, ghi nhớ';
+}

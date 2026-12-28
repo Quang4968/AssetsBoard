@@ -1,12 +1,10 @@
 /** Ways to put pictures in order on the canvas. Works on frames only: who moves them is somebody else's matter. */
-import type { Id, Spot } from '../shared/types.ts';
+import type { Arrangement, Id, Spot } from '../shared/types.ts';
 import type { Box, Size } from './box.ts';
+import { inColumns } from './columns.ts';
 
-/** A frame on the canvas. `group`: its item, counted from the top of the list. `from`: the picture it is a new version of. */
-export interface Frame extends Box { id: Id; group: number; version: number; from: Id | null }
-
-/** item: a line of versions per item. origin: new versions to the right of what they come from. tidy: straightened where they lie. */
-export type Arrangement = 'item' | 'origin' | 'tidy' | 'grid' | 'row' | 'column';
+/** A frame on the canvas. `group`: its item, counted from the top of the list. `from`: the picture it is a new version of. `isNew`: nobody has seen it yet. */
+export interface Frame extends Box { id: Id; group: number; version: number; from: Id | null; isNew?: boolean }
 
 /** Between two frames side by side: strangers, versions, and where an arrow runs between them. */
 export const GAP = 26;
@@ -24,7 +22,7 @@ const widest = (list: Size[]) => Math.max(0, ...list.map(({ w }) => w));
 const tallest = (list: Size[]) => Math.max(0, ...list.map(({ h }) => h));
 
 /** So wide that the whole becomes about as much wider than high as a screen. */
-export function wideFor(list: Size[]): number {
+function wideFor(list: Size[]): number {
   return Math.max(WIDE, Math.sqrt(list.reduce((sum, { w, h }) => sum + (w + APART) * (h + LINE), 0) * 1.7));
 }
 
@@ -62,14 +60,17 @@ function linesOf<T extends Size & { from: Id | null }>(group: T[], wide: number)
   return lines;
 }
 
-/** Where each of these frames goes. `whole`: they are all there is, so they begin at the corner of the canvas and may take its whole width. */
-export function arrange(kind: Arrangement, frames: Frame[], whole: boolean): Map<Id, Spot> {
+/**
+ * Where each of these frames goes. `whole`: they are all there is, so they begin at the corner of the canvas and may take its whole width. `calm`: what is in order
+ * already stays where it is as far as that looks well.
+ */
+export function arrange(kind: Arrangement, frames: Frame[], whole: boolean, calm = false): Map<Id, Spot> {
   if (!frames.length) return new Map();
   const list = frames.toSorted((a, b) => a.group - b.group || a.version - b.version);
   const corner: Spot = [Math.min(...frames.map(({ x }) => x)), Math.min(...frames.map(({ y }) => y))];
   const start: Spot = whole ? [0, 0] : corner;
   switch (kind) {
-    case 'item': return flow([...Map.groupBy(list, ({ group }) => group).values()], start, whole ? wideFor(list) : Infinity);
+    case 'item': return new Map([...inColumns(list, calm)].map(([id, [x, y]]) => [id, [start[0] + x, start[1] + y]]));
     case 'origin': return trees(list, start, whole);
     // They stay where they lie, also when they are all there is.
     case 'tidy': return tidy(list, corner);

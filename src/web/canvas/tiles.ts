@@ -132,7 +132,7 @@ export function createTiles(desk: Desk, ground: Ground, moved: () => void): Laye
   const drawArrows = (near: Box) => {
     areArrowsDue = false;
     const boxAt = (id: Id) => { const entry = entries.get(id); return entry ? boxOf(entry) : null; };
-    arrows.draw(seen?.view.arrows === false ? [] : linksOf(list, boxAt, chosen, near), zoom.inv(), !zoom.isFar());
+    arrows.draw(seen?.view.arrows === false ? [] : linksOf(list, boxAt, chosen, near, (id) => entries.get(id)?.isFirst ?? false), zoom.inv(), !zoom.isFar());
   };
 
   /** Whole pictures for what somebody looks at closely. They stay until they are shown much smaller, or are far away. */
@@ -165,8 +165,10 @@ export function createTiles(desk: Desk, ground: Ground, moved: () => void): Laye
       const { tile } = shown;
       const old = before.get(tile.id);
       if (!old) return [tile.id, { ...shown, view: null, isOn: false }];
-      const spot = moves.spotOf(old.tile);
-      if (spot[0] !== tile.x || spot[1] !== tile.y || moves.isGliding(tile.id)) from.set(tile.id, spot);
+      // One that nobody has seen yet comes out of what it is drawn from, wherever there was room for it first.
+      const begins = old.view ? old : tile.from.map((id) => before.get(id)).find((one) => one?.view);
+      const spot = begins && moves.spotOf(begins.tile);
+      if (spot && (spot[0] !== tile.x || spot[1] !== tile.y || moves.isGliding(tile.id))) from.set(tile.id, spot);
       const isSame = saysTheSame(old, shown) && !isDue(tile.id);
       Object.assign(old, shown);
       if (old.isOn && !isSame) old.view!.update(old);

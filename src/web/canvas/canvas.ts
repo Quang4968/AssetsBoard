@@ -1,8 +1,8 @@
 /** The canvas: puts its parts together, and shows what others ask it to show. */
-import { arrange, type Arrangement, type Frame } from '../../core/arrange.ts';
 import { around, meets, type Box } from '../../core/box.ts';
 import type { AppState, Id } from '../../shared/types.ts';
 import type { CanvasView, Desk } from '../app/desk.ts';
+import { isWindowOpen } from '../app/dom.ts';
 import { recall, remember } from '../app/prefs.ts';
 import { centred, DROP, fitted, NEWS, nextStep, revealed, shownIn, zoomed } from './camera.ts';
 import { listenToClicks } from './clicks.ts';
@@ -12,6 +12,7 @@ import { listenToGestures } from './gestures.ts';
 import { listenToHands } from './hands.ts';
 import { createHint } from './hint.ts';
 import { listenToKeys } from './keys.ts';
+import { createOrder } from './order.ts';
 import type { Camera, Surface, Tiles } from './parts.ts';
 import { createSurface, type Ground } from './surface.ts';
 import { createTiles } from './tiles.ts';
@@ -26,7 +27,6 @@ export function mountCanvas(desk: Desk): void {
   const listeners: ((scale: number) => void)[] = [];
   /** What was shown last. When other parts of the page become free right after, it is shown anew in there; the whole board always. */
   let last: { show(): void; began: number; until: number } | null = null;
-  let kind: Arrangement = 'item';
   let told = 0;
   let slug: string | undefined;
   let resting = 0;
@@ -60,7 +60,7 @@ export function mountCanvas(desk: Desk): void {
   el.append(hint.el);
 
   /** What the person does by hand stays as it is. */
-  const byHand: Ground = { ...ground, go(camera, fly) { last = null; ground.go(camera, fly); } };
+  const byHand: Ground = { ...ground, go(camera, fly) { last = null; ground.go(camera, fly); }, pan(dx, dy) { last = null; ground.pan(dx, dy); } };
   const isHeld = listenToGestures(byHand, () => { if (!crop.isOn()) store.setView({ chosen: [] }); });
   /** While a part is cut out of a picture, presses are for the frame alone. */
   const surface: Surface = { ...byHand, isHeld: () => isHeld() || crop.isOn() };
@@ -96,31 +96,22 @@ export function mountCanvas(desk: Desk): void {
     };
   };
 
+  const fit = () => { if (slug) remember(viewOf(slug), ''); show(whole, true, Infinity); };
+  /** The hand moves the canvas, a part is cut out, a picture is carried, a name is typed, or a window lies over all of it. */
+  let isCarrying = () => false;
+  const isBusy = () => surface.isHeld() || isCarrying() || isWindowOpen() || el.querySelector('.tile-field') !== null;
+  const order = createOrder(desk, { ground, tiles, show, fit, isHeld: isBusy });
+
   const view: CanvasView = {
     // As when a board is opened: until the person moves the view, all of it stays in sight beside a card that opens.
-    fit() { if (slug) remember(viewOf(slug), ''); show(whole, true, Infinity); },
+    fit,
     look: (pictures, most = 1) => show(() => { const box = boxOf(pictures); return box && fitted(box, ground.free(), most); }),
     reveal: (pictures) => show(() => { const box = boxOf(pictures); return box && revealed(ground.aim(), box, ground.free(), NEWS); }),
     zoomTo: (scale) => show(() => zoomed(ground.aim(), scale, middle())),
     zoomBy: (steps) => view.zoomTo(nextStep(ground.aim().scale, steps)),
     scale: () => ground.aim().scale,
     onScale(listen) { listeners.push(listen); },
-    arrange(next) {
-      const all = tiles.list();
-      const { view: { chosen }, project } = store.get();
-      const mine = new Set(chosen);
-      const some = all.filter(({ id }) => mine.has(id));
-      const areSome = some.length > 1;
-      const way = next ?? (areSome ? 'tidy' : kind);
-      const frames = (areSome ? some : all).map(({ id, row, version, from, x, y, w, h }): Frame => ({ id, group: row, version, from: from[0] ?? null, x, y, w, h }));
-      const before = store.get().open;
-      store.place(Object.fromEntries(arrange(way, frames, !areSome && way !== 'tidy')));
-      if (areSome || !project?.writer) return;
-      kind = way;
-      view.fit();
-      if (store.get().open !== before) store.notify('info', `Đã xếp lại ${frames.length} ảnh.`, { undoes: true });
-    },
-    arranged: () => kind,
+    arrange: order.arrange, makeRoom: order.makeRoom, putBack: order.putBack, mayPutBack: order.mayPutBack,
     middle() { const { x, y } = middle(); const { x: left, y: top, scale } = ground.aim(); return [(x - left) / scale, (y - top) / scale]; },
     spotAt: ground.spotAt,
     focus: () => el.focus({ preventScroll: true }),
@@ -128,7 +119,7 @@ export function mountCanvas(desk: Desk): void {
   desk.canvas = view;
   desk.crop = crop;
   listenToClicks(desk, surface, tiles);
-  listenToHands(desk, surface, carried);
+  isCarrying = listenToHands(desk, surface, carried);
   listenToKeys(desk);
   listenToDrops(desk, el);
 
@@ -145,7 +136,8 @@ export function mountCanvas(desk: Desk): void {
     if (at) el.setAttribute('aria-activedescendant', `tile-${at}`); else el.removeAttribute('aria-activedescendant');
     ground.showDots(dots);
     hint.update(state, isEmpty);
-    if (open?.slug === slug) return;
+    const again = order.follow(open);
+    if (open?.slug === slug) { if (again) show(() => again); return; }
     keepView();
     slug = open?.slug;
     if (open) show(lastView(open.slug), false, Infinity);

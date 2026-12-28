@@ -13,7 +13,7 @@ export { called, counts, isDone, isDoubtful, isShown, picks, statusOf, visible, 
 
 export function newBoard(name: string, styleId: Id | null): Board {
   return {
-    format: FORMAT, id: newId(), name: name.trim() || 'Board chưa đặt tên', styleId, variants: DEFAULT_VARIANTS, mode: 'sheet',
+    format: FORMAT, id: newId(), name: name.trim() || 'Board chưa đặt tên', styleId, variants: DEFAULT_VARIANTS, mode: 'sheet', order: 'item',
     template: DEFAULT_TEMPLATE, export: { ...DEFAULT_EXPORT },
   };
 }
@@ -36,6 +36,12 @@ export function edit(full: BoardFull, id: Id, patch: ItemPatch): Change | null {
   const keys = differing(item, next);
   const only = (from: ItemPatch) => Object.fromEntries(keys.map((key) => [key, from[key]])) as ItemPatch;
   return keys.length ? { type: 'edit', id, before: only(item), after: only(next) } : null;
+}
+
+/** What each of these items looks like, all as one step. */
+export function describe(full: BoardFull, notes: { id: Id; note: string }[]): Change | null {
+  const steps = notes.flatMap(({ id, note }) => edit(full, id, { note }) ?? []);
+  return steps.length ? { type: 'all', steps } : null;
 }
 
 /** Numbers inside the limits of the files; what is no value at all is left out. */

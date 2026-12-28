@@ -1,0 +1,511 @@
+/** An AI that writes the words, right in the open box: what the person sees of it, what stays theirs, and that nothing is written or sent twice. */
+import assert from 'node:assert/strict';
+import { act, ASKED, asked, begin, choose, goTo, into, isOpen, isWriting, js, last, page, press, requests, see, text, values, words } from './promptpage.ts';
+
+const ROW = '.prompt-writer';
+const KEYS = 'keys=gemini';
+const MINE = 'gấu bông';
+
+// The windows for a key and for what is lent have tests of their own. Here they only say that they were asked for, and `givesKey` answers.
+await page?.send('Fetch.enable', { patterns: ['keys', 'lore'].map((name) => ({ urlPattern: `*/panels/${name}.js` })) });
+page?.waiting.set('Fetch.requestPaused', async ({ requestId, request: { url } }: { requestId: string; request: { url: string } }) => {
+  const code = (await (await fetch(url)).text()).replace(/export (function|const) (askForKey|openLore)\b/g, '$1 their_$2');
+  const own = url.includes('keys') ? `export const askForKey = async (desk, id) => { (window.askedKeys ??= []).push(id); if (window.givesKey) await desk.store.keepKey(id, 'a-key-for-the-tests-1234'); return Boolean(window.givesKey); };`
+    : 'export const openLore = () => { window.loreOpened = (window.loreOpened ?? 0) + 1; };';
+  await page.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(`${code}\n${own}`).toString('base64') });
+});
+
+const menu = () => page.click('[aria-label="Chọn AI viết"]');
+/** The AI takes its time over every answer from now on, until `answer`. */
+const slow = () => js(`disk.before = (call) => (call.startsWith('write ') ? new Promise((done) => { window.answer = () => { delete window.answer; done(); }; }) : undefined)`);
+const atIt = () => see('window.answer', 'the AI is at it');
+const answer = () => js('answer()');
+const fails = (sentence: string) => js(`disk.before = (call) => { if (call.startsWith('write ')) throw new Error(${JSON.stringify(sentence)}); }`);
+const works = () => js('disk.before = () => undefined');
+const says = async () => (await words(`${ROW} p`)).filter(Boolean);
+const wishes = () => js<{ by: string; wish: { kind: string; words?: string; pictures?: string[]; items?: string[]; together?: boolean } }[]>('disk.wishes');
+const written = () => see(`document.querySelector('#prompt-text').value.endsWith('tròn và bóng')`, 'the new words');
+const isLocked = () => js<boolean>(`document.querySelector('#prompt-text').readOnly`);
+const notes = () => js<string[]>('store.get().open.items.map(({ note }) => note)');
+const first = () => js('store.setView({ writesFirst: true })');
+const copied = (count: number) => see(`copied.length === ${count}`, `request ${count}`);
+const typeNew = async (what = MINE) => { await begin(); await page.type(what); };
+
+act('where no AI may write nothing speaks of it', async () => {
+  await typeNew();
+  assert.deepEqual([await words(ROW), await js(`disk.log.includes('writers')`)], [[], false]);
+});
+
+act('one press and better words stand in the field; the own ones are a press away, and so are those of the AI', async () => {
+  await choose('v1x0');
+  await begin();
+  await page.type('đổi nơ');
+  await slow();
+  await press('Nhờ Gemini viết rõ hơn');
+  await atIt();
+  assert.deepEqual([await says(), await isLocked(), await text()], [['Gemini đang viết…'], true, 'đổi nơ']);
+  await page.key('x');
+  await page.key('Enter');
+  await answer();
+  await written();
+  assert.deepEqual([await says(), await isLocked(), await text(), await isWriting()], [['Gemini đã viết lại.'], false, 'đổi nơ, tròn và bóng', true]);
+  assert.deepEqual((await wishes()).map(({ by, wish }) => [by, wish]), [['gemini', { kind: 'words', words: 'đổi nơ', pictures: ['v1x0'], together: false, area: null }]]);
+  await press('Lấy lại câu của tôi');
+  assert.deepEqual([await text(), await says()], ['đổi nơ', ['Đây là câu của bạn.']]);
+  await press('Dùng câu của Gemini');
+  assert.equal(await text(), 'đổi nơ, tròn và bóng');
+  await page.type('!');
+  assert.deepEqual([await says(), await words(`${ROW} .prompt-ask`)], [[], ['Nhờ Gemini viết rõ hơn']]);
+}, KEYS);
+
+act('asked once more it begins with what the person has said, not with what became of it', async () => {
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  await js(`disk.write = ({ words }) => ({ kind: 'words', text: words + ', bằng len, tròn và bóng', lent: 0 })`);
+  await press('Nhờ Gemini viết bản khác');
+  await see(`document.querySelector('#prompt-text').value.includes('len')`, 'the second version');
+  assert.deepEqual([(await wishes()).map(({ wish }) => wish.words), await text()], [[MINE, MINE], 'gấu bông, bằng len, tròn và bóng']);
+  await press('Lấy lại câu của tôi');
+  assert.equal(await text(), MINE);
+}, KEYS);
+
+act('the own words are still a press away after a look at another board or at the list of items', async () => {
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  await goTo('phong-ngu');
+  await goTo('do-choi');
+  await js('desk.prompt.many()');
+  await page.key('Escape');
+  await begin();
+  assert.deepEqual([await text(), await says()], [`${MINE}, tròn và bóng`, ['Gemini đã viết lại.']]);
+  await press('Lấy lại câu của tôi');
+  assert.equal(await text(), MINE);
+}, KEYS);
+
+act('named pictures, marks with their values, the number of versions and the chosen pictures stay', async () => {
+  await choose('v1x0');
+  await begin();
+  await page.type('giống @Gấu bông 1, nơ <màu>');
+  await into(0);
+  await page.type('đỏ');
+  await press('1 bản');
+  await press('3 bản');
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  assert.equal((await wishes())[0]!.wish.words, 'giống @[v0x0], nơ <màu>');
+  assert.equal(await text(), 'giống @Gấu bông 1, nơ <màu>, tròn và bóng');
+  assert.deepEqual([await values(), (await last())[0]], [['<màu> | >đỏ | '], '3 ảnh, khoảng 3 phút']);
+  await press('Chép yêu cầu');
+  await copied(1);
+  assert.deepEqual((await asked()).map(({ from, wish }) => [from, wish]), Array(3).fill(['v1x0', 'giống @[v0x0], nơ đỏ, tròn và bóng']));
+}, KEYS);
+
+act('stopped, folded, with other pictures or on another board: the words stay as they were typed, and nobody hears of it', async () => {
+  for (const leave of ['Dừng', 'Escape', 'pictures', 'board']) {
+    await choose('v1x0');
+    await js(`desk.prompt.open('')`);
+    await page.type('đổi nơ');
+    await slow();
+    await press('Nhờ Gemini viết rõ hơn');
+    await atIt();
+    if (leave === 'Dừng') await press('Dừng'); else if (leave === 'Escape') await page.key('Escape'); else if (leave === 'pictures') await choose('v2x0'); else { await goTo('phong-ngu'); await goTo('do-choi'); }
+    await answer();
+    if (!await isOpen()) await js('desk.prompt.open()');
+    await page.sleep(80);
+    assert.deepEqual([await text(), await says(), await isLocked(), await js('store.get().notices.length')], ['đổi nơ', [], false, 0], leave);
+  }
+}, KEYS);
+
+act('when it fails the reason stands in the row and the words are there; a key that is not taken can be changed from there', async () => {
+  await typeNew();
+  await fails('Gemini đang quá tải. Đợi một lát rồi thử lại.');
+  await press('Nhờ Gemini viết rõ hơn');
+  await see(`document.querySelector('${ROW} [role=alert]').textContent`, 'the reason');
+  assert.deepEqual([await says(), await text(), await words('.prompt-wrong button')], [['Gemini đang quá tải. Đợi một lát rồi thử lại.'], MINE, []]);
+  await fails('Google không nhận khoá Gemini này. Chép lại khoá trong Google AI Studio, hoặc tạo khoá mới.');
+  await press('Nhờ Gemini viết rõ hơn');
+  await js('window.givesKey = true');
+  await press('Khoá của Gemini…');
+  await see(`!document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason is gone');
+  assert.deepEqual(await js('askedKeys'), ['gemini']);
+  await press('Nhờ Gemini viết rõ hơn');
+  await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason again');
+  await page.key('x');
+  assert.deepEqual(await says(), []);
+}, KEYS);
+
+act('a new item is called after what the person typed, not after what the AI has made of it, unless it became something else', async () => {
+  await js(`disk.write = () => ({ kind: 'words', text: 'Một quả lê vàng căng tròn, cuống nâu ngắn', lent: 0 }); disk.painter = null`);
+  const made = async (change: () => Promise<unknown>) => {
+    await typeNew('lê vàng có lá');
+    await press('Nhờ Gemini viết rõ hơn');
+    await see(`document.getElementById('prompt-text').value.startsWith('Một quả lê')`, 'the words of the AI');
+    await change();
+    const { length } = await js<unknown[]>('store.get().open.items');
+    await js(`document.querySelector('.prompt-go').click()`);
+    await see(`store.get().open.items.length === ${length + 1}`, 'the new item');
+    return js<string>('store.get().open.items.at(-1).name');
+  };
+  assert.equal(await made(async () => {}), 'Lê vàng có lá');
+  assert.equal(await made(() => page.type(', có đốm')), 'Lê vàng có lá', 'a few words more');
+  assert.equal(await made(() => js(`document.getElementById('prompt-text').select()`).then(() => page.type('voi bông'))), 'Voi bông');
+}, KEYS);
+
+act('with a part of the picture outlined the AI hears that only this part is meant', async () => {
+  await js(`{ const { pictures } = disk.boards.get('do-choi'); for (const name of ['vung-k3v9.png', 'vung-k3v9-trong.png']) pictures.set('images/' + name, pictures.get('images/v1x0.png')); }`);
+  await js(`{ store.setView({ chosen: ['v1x0'] }); desk.prompt.openFor({ picture: 'v1x0', file: 'vung-k3v9.png' }); }`);
+  await page.type('nơ đỏ');
+  await press('Nhờ Gemini viết rõ hơn');
+  await see('disk.wishes.length === 1', 'the question');
+  assert.equal((await wishes())[0]!.wish.kind === 'words' && (await js<string>('disk.wishes[0].wish.area')), 'vung-k3v9.png');
+}, KEYS);
+
+act('one without a key says so, and writes only once there is one', async () => {
+  await typeNew();
+  await menu();
+  assert.deepEqual(await words('.menu button'), ['ChatGPT trên máy này', 'Gemini', 'Claude, cần khoá', 'Viết xong vẽ luôn', 'Skill và ghi nhớ dùng kèm…', 'Khoá của Gemini…']);
+  await press('Claude, cần khoá');
+  await see('window.askedKeys?.length === 1', 'the window for the key');
+  assert.deepEqual([await js('store.get().view.writer'), await words(`${ROW} .prompt-ask`)], [null, ['Nhờ Gemini viết rõ hơn']]);
+  await js('window.givesKey = true');
+  await menu();
+  await press('Claude, cần khoá');
+  await see(`store.get().view.writer === 'claude'`, 'Claude writes');
+  await press('Nhờ Claude viết rõ hơn');
+  await written();
+  assert.deepEqual([(await wishes()).map(({ by }) => by), await js('askedKeys')], [['claude'], ['claude', 'claude']]);
+  await menu();
+  await press('ChatGPT trên máy này');
+  await menu();
+  assert.equal((await words('.menu button')).some((line) => line.startsWith('Khoá')), false, 'ChatGPT has no key');
+}, `${KEYS}&painter=ready`);
+
+act('with nobody to ask the press asks for the key first; put away nothing happens', async () => {
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await see('window.askedKeys?.length === 1', 'the window for the key');
+  assert.deepEqual([await text(), await says(), await wishes(), await isLocked()], [MINE, [], [], false]);
+  await js('window.givesKey = true');
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+}, 'keys=');
+
+act('what is lent stands at the right, and opens its window', async () => {
+  await typeNew();
+  assert.deepEqual(await words('.prompt-lent'), ['Kèm 1 skill']);
+  await js(`store.lend(['ve-do-choi', 'mau', 'tidy'])`);
+  await see(`document.querySelector('.prompt-lent').textContent === 'Kèm 2 skill, ghi nhớ'`, 'what is lent');
+  await js('store.lend([])');
+  await press('Thêm skill, ghi nhớ');
+  await menu();
+  await press('Skill và ghi nhớ dùng kèm…');
+  assert.equal(await js('loreOpened'), 2);
+}, KEYS);
+
+act('nothing typed is nothing to write; who can write is asked once, and a failure of that is silent', async () => {
+  await js(`disk.before = (call) => { if (call === 'writers') throw new Error('x'); }`);
+  await begin();
+  const isOff = () => js<boolean>(`document.querySelector('.prompt-ask button').disabled`);
+  assert.deepEqual([await isOff(), await words(`${ROW} .prompt-ask`), await js('store.get().notices.length')], [true, ['Nhờ Gemini viết rõ hơn'], 0]);
+  await works();
+  for (let n = 0; n < 3; n++) { await page.key('Escape'); await begin(); }
+  assert.equal(await js(`disk.log.filter((call) => call === 'writers').length`), 2, 'once more after the failure, and no more');
+  await js('desk.prompt.many()');
+  assert.deepEqual([await isOff(), await words(`${ROW} .prompt-ask`)], [false, ['Nhờ Gemini tả 4 món']]);
+  await page.click('[aria-label="Chọn hết"]');
+  assert.deepEqual([await isOff(), await words(`${ROW} .prompt-ask`)], [true, ['Nhờ Gemini tả món']]);
+}, KEYS);
+
+act('the ticked items of a long list are described part by part, as one step that one press takes back', async () => {
+  const before = await notes();
+  const sentence = await js('store.get().open.board.template');
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await slow();
+  await press('Nhờ Gemini tả 45 món');
+  await atIt();
+  assert.deepEqual(await says(), ['Gemini đang tả, 0/45']);
+  await answer();
+  await atIt();
+  assert.deepEqual([await says(), await notes()], [['Gemini đang tả, 40/45'], before], 'nothing is there before all of it is');
+  await answer();
+  await see(`store.get().notices.at(-1)?.text === 'Gemini đã tả 45 món.'`, 'the notice');
+  assert.ok((await notes()).every((note) => note.endsWith('tròn và bóng')));
+  assert.deepEqual([(await wishes()).map(({ wish }) => wish.items!.length), await text(), await js('store.get().open.board.template')], [[40, 5], sentence, sentence]);
+  await press('Hoàn tác', '.notice button');
+  assert.deepEqual([await notes(), await js('store.get().canUndo')], [before, false]);
+}, `${KEYS}&items=45`);
+
+act('when the notes come back as they were nothing is offered to be taken back', async () => {
+  await js(`disk.write = (_, full) => ({ kind: 'notes', lent: 0, notes: full.items.map(({ id, note }) => ({ id, note })) })`);
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await js(`[...document.querySelectorAll('.prompt-ask button')][0].click()`);
+  await see(`/đã tả/.test(store.get().notices.at(-1)?.text)`, 'the notice');
+  assert.deepEqual([await js('store.get().notices.at(-1).undoes ?? null'), await js('store.get().canUndo')], [null, false]);
+}, `${KEYS}&items=5`);
+
+act('what came before a part failed is kept, and so is a note that was written by hand meanwhile', async () => {
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await slow();
+  await press('Nhờ Gemini tả 45 món');
+  await atIt();
+  await js(`store.editItem('i0', { note: 'của tôi' })`);
+  await answer();
+  await atIt();
+  await fails('Gemini đang quá tải.');
+  await js(`disk.before = () => undefined; disk.write = () => { throw new Error('Gemini đang quá tải.'); }; answer()`);
+  await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason');
+  assert.deepEqual(await says(), ['Mới tả được 40/45 món. Gemini đang quá tải.']);
+  const [own, ...others] = await notes();
+  assert.deepEqual([own, others.filter((note) => note.endsWith('bóng')).length, await js('store.get().notices.at(-1).text')], ['của tôi', 39, 'Gemini đã tả 39 món.']);
+}, `${KEYS}&items=45`);
+
+act('when another window has begun to write meanwhile nobody is told of notes that were not taken', async () => {
+  const before = await notes();
+  await js('desk.prompt.many()');
+  await slow();
+  await press('Nhờ Gemini tả 4 món');
+  await atIt();
+  await js(`disk.writer = false; disk.emit({ type: 'writer', writer: false }); answer()`);
+  await see('store.get().notices.length > 0', 'why not');
+  assert.deepEqual([await notes(), (await js<string[]>('store.get().notices.map(({ text }) => text)')).filter((one) => /đã tả/.test(one))], [before, []]);
+}, KEYS);
+
+act('stopped halfway, the notes that came are kept', async () => {
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await slow();
+  await press('Nhờ Gemini tả 45 món');
+  await atIt();
+  await answer();
+  await atIt();
+  await choose('v1x0');
+  assert.deepEqual(await says(), ['Gemini đang tả, 40/45'], 'a list is about no picture, so another one does not stop it');
+  await press('Dừng');
+  await see(`store.get().notices.at(-1)?.text === 'Gemini đã tả 40 món.'`, 'the notice');
+  assert.deepEqual([await says(), (await notes()).filter((note) => note.endsWith('bóng')).length], [[], 40]);
+}, `${KEYS}&items=45`);
+
+act('written and sent with one Enter: once, however long the key is held, and once more it is only sent', async () => {
+  const before = await requests();
+  await first();
+  await choose('v1x0');
+  await begin();
+  await page.type('đổi nơ');
+  assert.equal((await last())[1], 'Gemini viết, chép yêu cầu');
+  await slow();
+  await page.key('Enter', { hold: true });
+  for (let n = 0; n < 4; n++) await page.key('Enter', { hold: true });
+  await atIt();
+  await page.click('.prompt-go');
+  assert.deepEqual([(await wishes()).length, await requests()], [0, before]);
+  await answer();
+  await copied(1);
+  assert.deepEqual([(await wishes()).length, (await asked()).map(({ wish }) => wish)], [1, Array(2).fill('đổi nơ, tròn và bóng')]);
+  assert.deepEqual([await last(), await says(), await text()], [ASKED, [], 'đổi nơ, tròn và bóng']);
+  await press('Tạo thêm lần nữa');
+  await copied(2);
+  assert.deepEqual([(await wishes()).length, await requests()], [1, before + 2]);
+}, KEYS);
+
+act('what the words are about is changed while the AI still writes: it stops, and nothing is sent that it was not asked about', async () => {
+  const before = await requests();
+  await js(`{ const { pictures } = disk.boards.get('do-choi'); for (const name of ['vung-k3v9.png', 'vung-k3v9-trong.png']) pictures.set('images/' + name, pictures.get('images/v1x0.png')); }`);
+  await first();
+  const outline = () => js(`desk.prompt.openFor({ picture: 'v1x0', file: 'vung-k3v9.png' })`);
+  const ways: [string[], () => Promise<unknown>][] = [[['v1x0', 'v2x0'], () => press('Gộp thành một')], [['v1x0'], outline], [['v1x0'], () => page.click('[aria-label="Bỏ vùng khoanh, vẽ lại cả ảnh"]')]];
+  for (const [n, [chosen, change]] of ways.entries()) {
+    await choose(...chosen);
+    if (n < 2) await js(`desk.prompt.open('')`); else await outline();
+    if (n < 2) await page.type('đổi nơ');
+    await slow();
+    await page.key('Enter');
+    await atIt();
+    await change();
+    await answer();
+    await page.sleep(80);
+    assert.deepEqual([await requests(), await text(), await isLocked(), await says()], [before, 'đổi nơ', false, []], `way ${n + 1}`);
+  }
+}, KEYS);
+
+act('a double click writes and sends once', async () => {
+  const before = await requests();
+  await first();
+  await typeNew();
+  const [x, y] = await js<[number, number]>(`(({ x, y }) => [x + 20, y + 10])(document.querySelector('.prompt-go').getBoundingClientRect())`);
+  await slow();
+  await page.click(x, y, { wait: 0 });
+  await page.click(x, y, { count: 2 });
+  await atIt();
+  await answer();
+  await copied(1);
+  await page.sleep(100);
+  assert.deepEqual([await requests(), (await wishes()).length], [before + 1, 1]);
+  await typeNew();
+  await slow();
+  const [a, b] = await js<[number, number]>(`(({ x, y }) => [x + 20, y + 10])(document.querySelector('.prompt-ask').getBoundingClientRect())`);
+  for (const at of [a, a + 40, a + 80, a + 110]) {
+    await page.click(a, b, { wait: 0 });
+    await atIt();
+    await page.click(at, b, { count: 2 });
+    assert.deepEqual(await says(), ['Gemini đang viết…'], 'the second half does not stop it');
+    await press('Dừng');
+  }
+}, KEYS);
+
+act('words that were written already, and own ones that were taken back, are sent as they stand', async () => {
+  await first();
+  await choose('v1x0');
+  await begin();
+  await page.type('đổi nơ');
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  assert.equal(await requests(), 1, 'the other button only writes');
+  assert.equal((await last())[1], 'Chép yêu cầu');
+  await press('Lấy lại câu của tôi');
+  assert.equal((await last())[1], 'Chép yêu cầu');
+  await page.key('Enter');
+  await copied(1);
+  assert.deepEqual([(await wishes()).length, (await asked())[0]!.wish], [1, 'đổi nơ']);
+  await page.type('!');
+  assert.equal((await last())[1], 'Gemini viết, chép yêu cầu');
+}, KEYS);
+
+act('when nothing could be written nothing is sent, and the own words can go as they are', async () => {
+  const before = await requests();
+  await first();
+  await typeNew();
+  await fails('Gemini đang quá tải.');
+  await page.key('Enter');
+  await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason');
+  assert.deepEqual([await requests(), await text()], [before, MINE]);
+  await press('Vẽ luôn câu của tôi');
+  await copied(1);
+  assert.deepEqual((await asked())[0]!.wish, MINE);
+}, KEYS);
+
+act('of a list only the items without a note are written before it is sent', async () => {
+  await first();
+  await js(`store.editItem('i14', { note: '' })`);
+  await js(`desk.prompt.many(['i14', 'i15'])`);
+  assert.equal((await last())[1], 'Gemini viết, chép yêu cầu');
+  await page.key('Enter');
+  await copied(1);
+  assert.deepEqual([(await wishes()).map(({ wish }) => wish.items), (await notes()).slice(14, 16)], [[['i14']], ['radio cũ, tròn và bóng', 'xanh rêu']]);
+  await js(`desk.prompt.many(['i14', 'i15'])`);
+  assert.equal((await last())[1], 'Chép yêu cầu');
+}, KEYS);
+
+act('a sentence that has no place for a description needs none: nobody writes one before it is sent', async () => {
+  await first();
+  await js(`store.editItem('i14', { note: '' }); store.setBoard({ template: 'cute <tên>' })`);
+  await js(`desk.prompt.many(['i14'])`);
+  assert.equal((await last())[1], 'Chép yêu cầu');
+  await page.key('Enter');
+  await copied(1);
+  assert.deepEqual(await wishes(), []);
+}, KEYS);
+
+act('items that are ticked while the AI writes for the others are described as well before all of it is sent, and those without a tick are not', async () => {
+  await first();
+  await js(`store.editNotes(['i14', 'i15', 'i16'].map((id) => ({ id, note: '' })))`);
+  await js(`desk.prompt.many(['i14', 'i15'])`);
+  await slow();
+  await page.key('Enter');
+  await atIt();
+  await js(`document.querySelector('.many tr[data-id="i16"] input').click()`);
+  await answer();
+  await atIt();
+  assert.deepEqual(await says(), ['Gemini đang tả, 2/3']);
+  await js(`document.querySelector('.many tr[data-id="i15"] input').click()`);
+  await answer();
+  await copied(1);
+  assert.deepEqual((await wishes()).map(({ wish }) => wish.items), [['i14', 'i15'], ['i16']]);
+  assert.deepEqual([await notes().then((all) => all.slice(14, 17).every(Boolean)), (await asked())[0]!.items], [true, ['i14', 'i16']]);
+}, KEYS);
+
+act('so is an item that joins the list only then', async () => {
+  await first();
+  await js(`store.editItem('i14', { note: '' })`);
+  await js('desk.prompt.many()');
+  await slow();
+  await page.key('Enter');
+  await atIt();
+  await js(`store.addItems([{ code: '', name: 'Nến', note: '', wanted: 1, size: null, start: 1 }])`);
+  await answer();
+  await atIt();
+  await answer();
+  await copied(1);
+  assert.deepEqual([(await notes()).at(-1), (await wishes()).length], ['nến, tròn và bóng', 2]);
+}, KEYS);
+
+act('an item that the AI left out is drawn all the same, and it is not asked again and again', async () => {
+  await first();
+  await js(`store.editNotes([{ id: 'i14', note: '' }, { id: 'i15', note: '' }]); disk.write = () => ({ kind: 'notes', lent: 0, notes: [{ id: 'i14', note: 'gỗ' }] })`);
+  await js(`desk.prompt.many(['i14', 'i15'])`);
+  await page.key('Enter');
+  await copied(1);
+  assert.deepEqual([(await wishes()).length, (await asked()).flatMap(({ items }) => items)], [1, ['i14', 'i15', 'i14', 'i15']]);
+}, KEYS);
+
+act('ChatGPT writes only for whoever agrees to the account, and has not to be asked again for the drawing', async () => {
+  await js(`store.setView({ writer: 'chatgpt' })`);
+  await typeNew();
+  await press('Nhờ ChatGPT viết rõ hơn');
+  await see(`document.querySelector('dialog.connect')?.open`, 'the window');
+  assert.deepEqual(await words('dialog.connect button:not(.icon-btn)'), ['Viết bằng tài khoản này']);
+  assert.match((await words('dialog.connect'))[0]!, /ảnh đang chọn, skill và ghi nhớ dùng kèm được gửi tới ChatGPT/);
+  await page.key('Escape');
+  await see(`!document.querySelector('dialog.connect')`, 'it is put away');
+  assert.deepEqual([await wishes(), await says(), await text(), await js('store.get().notices.length')], [[], [], MINE, 0]);
+  await press('Nhờ ChatGPT viết rõ hơn');
+  await press('Viết bằng tài khoản này');
+  await written();
+  assert.deepEqual([await js('disk.wishes[0].terms.pays'), await js('store.get().view.artist')], ['plan', null], 'who draws is another question');
+  await press('Vẽ bằng ChatGPT');
+  await see(`disk.log.some((call) => call.startsWith('draw'))`, 'it is drawn');
+  assert.equal(await js(`document.querySelector('dialog.connect')`), null);
+}, `${KEYS}&painter=ready`);
+
+act('the button says who does what', async () => {
+  await first();
+  await typeNew();
+  const go = async () => (await last())[1];
+  assert.equal(await go(), 'Gemini viết, ChatGPT vẽ');
+  await js(`store.setView({ writer: 'chatgpt' })`);
+  assert.equal(await go(), 'ChatGPT viết rồi vẽ');
+  await js(`store.setView({ artist: 'chat' })`);
+  assert.equal(await go(), 'ChatGPT viết, chép yêu cầu');
+  await menu();
+  await press('Viết xong vẽ luôn');
+  assert.deepEqual([await go(), await js('store.get().view.writesFirst')], ['Chép yêu cầu', false]);
+}, `${KEYS}&painter=ready`);
+
+act('with the keyboard alone: it goes back to the text when the pressed button is gone', async () => {
+  await typeNew();
+  await slow();
+  await page.key('Tab');
+  assert.equal(await js(`document.activeElement.innerText.trim()`), 'Nhờ Gemini viết rõ hơn');
+  await page.key('Enter');
+  await atIt();
+  assert.equal(await isWriting(), true);
+  await answer();
+  await written();
+  assert.equal(await isWriting(), true);
+}, KEYS);
+
+act('whoever makes this app hears that the own words were taken back', async () => {
+  await js(`{ window.heard = []; const { listening } = await import(performance.getEntriesByType('resource').find(({ name }) => name.endsWith('/app/telling.js')).name);
+    listening(store, async (rows) => { heard.push(...rows.map(({ what }) => what)); }, { onBug() {} }, undefined, { soon: 1, typed: 1, sentence: 1 }); }`);
+  await typeNew();
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  await press('Lấy lại câu của tôi');
+  await press('Dùng câu của Gemini');
+  await see(`heard.filter((what) => /câu của/.test(what)).join() === 'Lấy lại câu của mình,Dùng lại câu của AI'`, 'both are told');
+}, `${KEYS}&reports=on`);
+
+act('a page that only looks has nothing written', async () => {
+  await js(`desk.prompt.open(${JSON.stringify(MINE)})`);
+  assert.deepEqual(await js(`[...document.querySelectorAll('.prompt-ask button')].map((one) => one.disabled)`), [true, true]);
+}, `${KEYS}&reading`);

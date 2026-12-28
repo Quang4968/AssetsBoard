@@ -42,8 +42,8 @@ export function listenToGestures(ground: Ground, tapped: () => void): () => bool
       // A trackpad pinch arrives as small steps with ctrl; a notch of a mouse wheel is one large step.
       const speed = event.ctrlKey ? 0.01 : 0.005;
       ground.go(zoom(Math.exp(-Math.max(-STEP, Math.min(STEP, dy * speed))), ground.point(event)));
-    } else if (event.shiftKey && !dx) move(-dy, 0);
-    else move(-dx, -dy);
+    } else if (event.shiftKey && !dx) ground.pan(-dy, 0);
+    else ground.pan(-dx, -dy);
   }, { passive: false });
 
   el.addEventListener('pointerdown', (event) => {

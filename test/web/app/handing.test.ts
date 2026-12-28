@@ -13,11 +13,11 @@ test('a request goes to the chat in one line, and its places are shown', async (
   const { act, disk, store, asked, said, lines, tiles } = await deskOn(board([item('i1', { variants: [variant('v1')] }), item('i2')], [], { variants: 2 }));
   assert.equal(await act.ask({ kind: 'items', items: ['i1', 'i2'] }), true);
   const waiting = (n: number) => tiles().filter(({ coming }) => coming?.request.id === store.get().open!.requests[n]!.id).map(({ id }) => id);
-  assert.deepEqual(asked.splice(0).map(([what, ids]) => [what, (ids as string[]).toSorted()]), [['look', waiting(0).toSorted()]]);
+  assert.deepEqual(asked.splice(0).map(([what, ids]) => [what, (ids as string[]).toSorted()]), [['makeRoom', waiting(0).toSorted()]]);
   assert.match(lines().at(-1)!, /requests\/R001[a-z]{4}\.md/);
   assert.deepEqual(said(), ['Đã đưa yêu cầu vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.']);
   await act.ask({ kind: 'again', pictures: ['v1'], wish: 'màu đỏ', together: false });
-  assert.deepEqual(asked.splice(0), [['reveal', waiting(1)], ['reveal', waiting(1).slice(0, 1)]], 'beside the picture, so only as far as needed');
+  assert.deepEqual(asked.splice(0), [['makeRoom', waiting(1)]], 'everything else goes around them');
   // Pressed twice before it is through, and one that cannot be made.
   assert.deepEqual(await Promise.all([1, 2].map(() => act.ask({ kind: 'new', text: 'gấu trúc' }))), [true, false]);
   assert.equal(store.get().open!.items.length, 3);
@@ -26,6 +26,16 @@ test('a request goes to the chat in one line, and its places are shown', async (
   disk.before = (call) => { if (call.startsWith('saveRequest')) throw new ApiError(500, 'Ổ đĩa đã đầy.'); };
   assert.equal(await act.ask({ kind: 'new', text: 'voi' }), false);
   assert.deepEqual([said().at(-1), store.get().open!.items.length, lines().length], ['Ổ đĩa đã đầy.', 3, 3]);
+});
+
+test('whoever wants everything to stay where it is only sees where the new places are', async () => {
+  const { act, store, asked, tiles } = await deskOn(board([item('i1', { variants: [variant('v1')] }), item('i2')], [], { variants: 2 }));
+  store.setBoard({ order: 'own' });
+  const waiting = (n: number) => tiles().filter(({ coming }) => coming?.request.id === store.get().open!.requests[n]!.id).map(({ id }) => id);
+  await act.ask({ kind: 'items', items: ['i2'] });
+  assert.deepEqual(asked.splice(0), [['look', waiting(0)]]);
+  await act.ask({ kind: 'again', pictures: ['v1'], wish: 'màu đỏ', together: false });
+  assert.deepEqual(asked.splice(0), [['reveal', waiting(1)], ['reveal', waiting(1).slice(0, 1)]], 'beside the picture, so only as far as needed');
 });
 
 test('two different requests at once are both made, the very same one pressed twice is made once', async () => {
@@ -89,7 +99,7 @@ test('a request that is made but does not get to the chat is not made again: the
   browser('HTMLElement', class {});
   browser('document', Object.assign(new EventTarget(), { body: field, createElement: () => field, querySelectorAll: () => [], execCommand: () => false }));
   assert.equal(await act.ask({ kind: 'items', items: ['i1'] }), true, 'the box may be emptied');
-  assert.deepEqual([store.get().open!.requests.length, asked.map(([what]) => what)], [1, ['look']]);
+  assert.deepEqual([store.get().open!.requests.length, asked.map(([what]) => what)], [1, ['makeRoom']]);
   assert.equal(said().length, 1);
   assert.match(said()[0]!, /^Chưa tự chép được\. .*requests\/R001[a-z]{4}\.md/);
 });

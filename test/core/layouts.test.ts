@@ -5,12 +5,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { arrange } from '../../src/core/arrange.ts';
 import { apply, remove, shift } from '../../src/core/board.ts';
+import { meets } from '../../src/core/box.ts';
 import { readLayout, writeJson } from '../../src/core/files.ts';
 import { joinLayout, mergeBoard } from '../../src/core/merge.ts';
-import { tilesOf, withPlaces } from '../../src/core/places.ts';
-import { makeRequest } from '../../src/core/request.ts';
-import type { BoardFull, Id, Layout, Spot } from '../../src/shared/types.ts';
+import { framed, tilesOf, withPlaces } from '../../src/core/places.ts';
+import { byNumber, makeRequest } from '../../src/core/request.ts';
+import type { Board, BoardFull, Id, Layout, Spot } from '../../src/shared/types.ts';
 import { board, chance, item, LATER, NOW, picked, variant } from './sample.ts';
 
 type Places = Layout['places'];
@@ -105,6 +107,76 @@ test('and where it cannot, both sides are joined: every picture has a place, min
   assert.deepEqual(joinLayout(mine, theirs), layout({ a: [9, 9], b1: [5, 5], b2: [6, 6], c: [1, 0], z: [7, 7] }));
   assert.deepEqual(joinLayout(theirs, mine), layout({ a: [8, 8], b1: [5, 5], b2: [6, 6], c: [1, 0], z: [7, 7] }));
   assert.equal(writeJson(joinLayout(mine, layout(base.places))), writeJson(mine));
+});
+
+/** Six items with two pictures each, in order, and `asks`: somebody asks for new versions of a picture, and everything makes room for them. */
+const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => item(id, { variants: [variant(`${id}1`), variant(`${id}2`, { parent: `${id}1` })] }));
+const ordered = withPlaces(board(rows));
+const asks = (full: BoardFull, picture: Id, letters: string, versions = 5): BoardFull => {
+  const made = makeRequest({ ...full, board: { ...full.board, variants: versions } }, { kind: 'again', pictures: [picture], wish: 'x', together: false }, null, LATER);
+  const id = `R001${letters}`;
+  const next = withPlaces({ ...full, requests: [{ ...made, id, shots: made.shots.map((one) => ({ ...one, file: one.file.replace(made.id, id) })) }] });
+  const places = arrange('item', tilesOf(next).map((tile) => ({ ...framed(tile), isNew: tile.coming !== null })), true, true);
+  return { ...next, layout: { ...next.layout, places: Object.fromEntries(places) } };
+};
+/** What the first one finds after a pull. `files`: what became of both layouts. */
+const pulls = (own: BoardFull, other: BoardFull, order: Board['order'] = 'item', files = joinLayout(own.layout, other.layout)): BoardFull => ({
+  ...own, board: { ...own.board, order }, requests: [...own.requests, ...other.requests].sort(byNumber), elsewhere: other.requests.map(({ id }) => id),
+  layout: readLayout(JSON.parse(writeJson(files))),
+});
+/** Where Git joined them by itself: each picture as the one left it who moved it. */
+const joined = (own: BoardFull, other: BoardFull): Layout =>
+  ({ ...own.layout, places: { ...own.layout.places, ...Object.fromEntries(Object.entries(other.layout.places).filter(([id, at]) => String(at) !== String(ordered.layout.places[id]))) } });
+const covers = (full: BoardFull) => { const all = tilesOf(full); return all.flatMap((one, n) => all.slice(n + 1).filter((other) => meets(one, other))).length; };
+const moves = (full: BoardFull, places: Places) => apply(full, shift(full, places)!);
+
+test('of two orders Git makes none: the board is put in order once more, the same on both machines, unless it is one that nobody keeps in order', () => {
+  let count = 0;
+  for (const [mine, theirs] of ['a1', 'b1', 'c2', 'd1', 'f1', 'f2'].flatMap((one, _, all) => all.map((other) => [one, other] as const))) {
+    // The one who asks for a single version often moves next to nothing.
+    const [an, binh] = [asks(ordered, mine, 'anan', 1), asks(ordered, theirs, 'binh')];
+    const files = pulls(an, binh);
+    count += Number(covers(files) > 0);
+    const seen = [mergeBoard(files, files, files), mergeBoard(an, an, files), mergeBoard(binh, binh, pulls(binh, an))];
+    for (const one of seen) {
+      assert.deepEqual([one.layout.places, one.layout.isMixed, covers(one)], [seen[0]!.layout.places, undefined, 0]);
+      assert.equal(mergeBoard(one, one, one).layout, one.layout, 'saved like that it stays');
+    }
+    const own = pulls(an, binh, 'own');
+    const left = mergeBoard(an, { ...an, board: own.board }, own);
+    assert.equal(left.layout.isMixed, undefined);
+    for (const [id, at] of Object.entries(an.layout.places)) if (!id.startsWith('R')) assert.deepEqual(left.layout.places[id], own.layout.places[id] ?? at);
+  }
+  assert.ok(count > 20, `in ${count} some lie on others`);
+});
+
+test('what two people have only moved by hand is not put in order for that', () => {
+  const lies = (places: Places) => layout({ ...ordered.layout.places, ...places });
+  const [an, binh] = [lies({ a1: [900, 900], a2: [1100, 900] }), lies({ a1: [-400, 0], a2: [-200, 0], b1: [5, 700] })];
+  assert.equal(joinLayout(an, binh).isMixed, undefined, 'the same two');
+  const files = pulls(ordered, ordered, 'item', joinLayout(an, binh));
+  assert.equal(mergeBoard(files, files, files), files);
+  assert.equal(joinLayout(asks(ordered, 'a1', 'anan').layout, binh).isMixed, true, 'one of them has asked, and everything made room');
+  const all = (n: number) => layout(Object.fromEntries(Object.keys(ordered.layout.places).map((id, i): [Id, Spot] => [id, [i * n, n]])));
+  assert.equal(joinLayout(all(200), all(300)).isMixed, true, 'each has put all of it in an order of the own');
+});
+
+test('one moves a picture by hand to where the frames of the other one come to stand: neither lies on the other', () => {
+  const an = asks(ordered, 'a1', 'anan', 2);
+  const [frame] = tilesOf(an).filter(({ coming }) => coming);
+  const binh = moves(ordered, { f2: [frame!.x + 100, frame!.y + 90] });
+  const files = pulls(binh, an, 'item', joined(binh, an));
+  assert.ok(!files.layout.isMixed && covers(files) > 0, 'nothing tells that but where they lie');
+  for (const one of [mergeBoard(binh, binh, files), mergeBoard(files, files, files)]) {
+    assert.equal(covers(one), 0);
+    assert.equal(mergeBoard(one, one, one).layout, one.layout, 'saved like that it stays');
+  }
+  const own = pulls(binh, an, 'own', joined(binh, an));
+  assert.deepEqual(mergeBoard(binh, { ...binh, board: own.board }, own).layout.places, own.layout.places, 'on a board that is not kept in order nothing moves');
+  // Laid there by somebody who saw the frame. That page hears of it from another window.
+  const laid = moves(an, { f2: [frame!.x + 100, frame!.y + 90] });
+  const seen = structuredClone(laid);
+  assert.equal(mergeBoard(an, an, seen), seen);
 });
 
 test('whatever two people move and add, Git loses no place', (t) => {

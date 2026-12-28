@@ -2,7 +2,7 @@
  * What a person decided, told from a board before and after a step: what they settled on or turned down, what they asked for, and in which words. For whoever
  * makes this app, see server/reports.ts. Nothing in here changes a board.
  */
-import type { BoardFull, Id, Item, Report, Request, Shot, StyleSet, Variant } from '../shared/types.ts';
+import type { Arrangement, BoardFull, Id, Item, Report, Request, Shot, StyleSet, Variant } from '../shared/types.ts';
 import { askedWith, pictureId, shotBehind } from './request.ts';
 import { listed } from './text.ts';
 import { labelsOf, spoken } from './words.ts';
@@ -116,6 +116,8 @@ function requests(before: BoardFull, after: BoardFull, about: About): Told[] {
   });
 }
 
+const ORDERS: Record<Arrangement, string> = { item: 'theo món', origin: 'theo ảnh gốc', tidy: 'gọn tại chỗ', grid: 'lưới', row: 'một hàng', column: 'một cột' };
+
 /** What holds for the whole board. */
 export function boardChanged({ board: was }: BoardFull, { board: is }: BoardFull, { styles, note }: About): Told[] {
   if (was === is) return [];
@@ -125,6 +127,7 @@ export function boardChanged({ board: was }: BoardFull, { board: is }: BoardFull
     ...(was.template !== is.template ? [row('Sửa câu mô tả chung', { words: is.template })] : []),
     ...(was.mode !== is.mode ? [row('Đổi cách vẽ', { more: is.mode === 'single' ? 'mỗi món một lượt' : 'nhiều món chung một tờ' })] : []),
     ...(was.variants !== is.variants ? [row('Đổi số bản mỗi món', { count: is.variants })] : []),
+    ...(was.order !== is.order ? [row(is.order === 'own' ? 'Tắt tự xếp canvas' : was.order === 'own' ? 'Bật tự xếp canvas' : 'Đổi cách tự xếp canvas', { more: is.order === 'own' ? undefined : ORDERS[is.order] })] : []),
   ];
 }
 

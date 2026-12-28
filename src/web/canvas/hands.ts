@@ -31,7 +31,8 @@ interface Hold {
   drag: Drag | null;
 }
 
-export function listenToHands(desk: Desk, surface: Surface, tiles: Tiles): void {
+/** Returns whether something is in the hand: a press that has not ended yet. */
+export function listenToHands(desk: Desk, surface: Surface, tiles: Tiles): () => boolean {
   const { store } = desk;
   const { el } = surface;
   const showHand = createHand(desk);
@@ -203,4 +204,5 @@ export function listenToHands(desk: Desk, surface: Surface, tiles: Tiles): void 
     const id = near(event, '.tile')?.dataset.id;
     if (id && !adds(event) && !surface.isHeld() && !near(event, `.tile-name, ${CONTROLS}`)) desk.canvas.look([id], CLOSE);
   });
+  return () => hold !== null;
 }

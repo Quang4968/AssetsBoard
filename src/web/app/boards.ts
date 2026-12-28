@@ -215,8 +215,8 @@ export function createBoards({ state, disk, saving, edits, intake, painting, api
       const [first, ...others] = project!.styles;
       await go(() => api.createBoard(name, open ? open.board.styleId : first && !others.length ? first.id : null));
       if (!open) return;
-      const { variants, mode, template, export: preset } = open.board;
-      put({ variants, mode, template: unnamed(template, open), export: preset });
+      const { variants, mode, order, template, export: preset } = open.board;
+      put({ variants, mode, order, template: unnamed(template, open), export: preset });
     },
     async deleteBoard(slug) {
       if (!state.writable()) return;

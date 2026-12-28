@@ -13,6 +13,8 @@ export interface Ground extends Omit<Surface, 'isHeld'> {
   free(): Box;
   /** The point of the page under a point of the window. */
   point(event: { clientX: number; clientY: number }): Point;
+  /** Moves it by so many px. On its way somewhere it still gets there, and so much further: the pictures may be on their way as well. */
+  pan(dx: number, dy: number): void;
   /** Gives up the rest of a way. */
   stay(): void;
   showDots(on: boolean): void;
@@ -97,6 +99,12 @@ export function createSurface(root: HTMLElement, { drawn, room }: Listeners): Gr
     go(next, fly = false) {
       if (fly && page.w && !document.hidden && !isCalm()) flight = { from: camera, to: next, began: performance.now() };
       else { flight = null; camera = next; }
+      ask();
+    },
+    pan(dx, dy) {
+      const by = (one: Camera): Camera => ({ ...one, x: one.x + dx, y: one.y + dy });
+      camera = by(camera);
+      if (flight) flight = { ...flight, from: by(flight.from), to: by(flight.to) };
       ask();
     },
     stay() { flight = null; },

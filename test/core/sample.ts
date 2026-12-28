@@ -21,7 +21,7 @@ export function item(id: Id, patch: Partial<Item> = {}): Item {
 /** The items from top to bottom. `places`: where pictures lie on the canvas; the others have no place yet. */
 export function board(items: Item[], patch: Partial<Board> = {}, requests: Request[] = [], places: Layout['places'] = {}): BoardFull {
   const own: Board = {
-    format: FORMAT, id: 'b1', name: 'Đồ chơi', styleId: null, variants: 3, mode: 'sheet', template: DEFAULT_TEMPLATE, export: { ...DEFAULT_EXPORT }, ...patch,
+    format: FORMAT, id: 'b1', name: 'Đồ chơi', styleId: null, variants: 3, mode: 'sheet', order: 'item', template: DEFAULT_TEMPLATE, export: { ...DEFAULT_EXPORT }, ...patch,
   };
   let last: string | null = null;
   const rows = items.map((one) => { last = one.rank || between(last, null); return { ...one, rank: last }; });

@@ -30,8 +30,6 @@ const folderOf = (slug: string): string => `${HOME}/png/${slug}`;
 export function createVersions({ state, saving, edits, api, pictures, now }: Parts): Versions {
   /** A second one waits for the first, so that it finds the free place beside the picture right. */
   const inTurn = createQueue();
-  /** The one that was begun last. */
-  let last: Promise<Id> | null = null;
   /** The same for a second handful of files, so that what is said of the work is about one of them. */
   const saves = createQueue();
   const found = (id: Id) => {
@@ -64,11 +62,8 @@ export function createVersions({ state, saving, edits, api, pictures, now }: Par
   /** Until it is there an undo is meant for it, and no other board takes the place of this one. */
   async function add(from: Id, make: () => Promise<Cut>, instead: boolean): Promise<Id> {
     const job = inTurn(() => put(from, make, instead));
-    last = job;
     edits.coming(job);
     const id = await state.during(job);
-    // Another one was begun meanwhile: from here on an undo is meant for that one.
-    if (last !== job) edits.coming(last);
     await saving.flush().catch(() => undefined /* the saver tells the person */);
     return id;
   }

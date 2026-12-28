@@ -1,20 +1,20 @@
 /** Last row of the open box: how it is drawn and how often, what that comes to, and the button that sends it. */
-import type { AppState, Ask, RequestPlan, ShotMode } from '../../shared/types.ts';
+import type { AppState, Ask, RequestPlan, ShotMode, Writer } from '../../shared/types.ts';
 import { h, icon, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
 import { wayOf, type Way } from '../app/way.ts';
 import { connect, showAccount } from './connect.ts';
 import { attempt } from './kit.ts';
-import { sum } from './promptwords.ts';
+import { sum, WHO } from './promptwords.ts';
 
 export interface FootRow {
   el: HTMLElement;
   /**
    * `asked`: the person has typed something. `lacks`: a mark has no value yet. `busy`: the request is being written. `sent`: just this was asked
-   * for already.
+   * for already. `first`: the AI that writes before anything is sent. `waits`: an AI is writing.
    */
-  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; lacks: boolean; busy: boolean; sent: boolean }): void;
+  update(state: AppState, ask: Ask, plan: RequestPlan, now: { asked: boolean; lacks: boolean; busy: boolean; sent: boolean; first: Writer['id'] | null; waits: boolean }): void;
 }
 interface Ways {
   send(): void;
@@ -29,6 +29,9 @@ const MODES: Record<ShotMode, [short: string, whole: string]> = {
 const SEND: Record<Way, [first: string, more: string]> = {
   chatgpt: ['Vẽ bằng ChatGPT', 'Vẽ thêm lần nữa'], chat: ['Gửi vào chat', 'Tạo thêm lần nữa'], copy: ['Chép yêu cầu', 'Tạo thêm lần nữa'],
 };
+/** The same where an AI writes first. */
+const WRITTEN: Record<Way, string> = { chatgpt: 'ChatGPT vẽ', chat: 'gửi vào chat', copy: 'chép yêu cầu' };
+const sendFirst = (by: Writer['id'], way: Way): string => (by === way ? 'ChatGPT viết rồi vẽ' : `${WHO[by]} viết, ${WRITTEN[way]}`);
 /** As many versions as the menu offers. The board may have been told more elsewhere. */
 const VERSIONS = [1, 2, 3, 4];
 
@@ -59,7 +62,7 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
   const go = h('button', { type: 'button', class: 'btn big main prompt-go', onclick: ({ detail }: MouseEvent) => { if (detail < 2) send(); } });
   return {
     el: h('div', { class: 'prompt-foot' }, mode.el, versions.el, artist.el, words, go),
-    update(state, ask, plan, { asked, lacks, busy, sent }) {
+    update(state, ask, plan, { asked, lacks, busy, sent, first, waits }) {
       const { project } = state;
       const writer = project?.writer === true;
       const way = wayOf(state);
@@ -74,8 +77,8 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
       setText(words, asked ? plan.problem ?? (sent ? 'Đã yêu cầu rồi, ảnh sẽ về trên canvas' : sum(ask, plan)) : '');
       // Nothing ticked or filled in yet is no trouble; something that cannot be drawn is.
       words.classList.toggle('warn-text', asked && plan.problem !== null && plan.shots > 0 && !lacks);
-      setText(go, busy ? 'Đang soạn' : SEND[way][sent ? 1 : 0]);
-      go.setAttribute('aria-busy', String(busy));
+      setText(go, busy ? 'Đang soạn' : first ? sendFirst(first, way) : SEND[way][sent ? 1 : 0]);
+      go.setAttribute('aria-busy', String(busy || waits));
       go.disabled = !writer || !asked || plan.problem !== null;
     },
   };

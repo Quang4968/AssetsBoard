@@ -2,7 +2,7 @@
 import { isShown } from '../../core/board.ts';
 import { withPlaces } from '../../core/places.ts';
 import { coming, isNeeded } from '../../core/request.ts';
-import type { AppState, BoardFull, Id, Notice, Project, Request, StyleSet, ViewState } from '../../shared/types.ts';
+import type { AppState, BoardFull, Id, Notice, NoticeMore, Project, Request, StyleSet, ViewState } from '../../shared/types.ts';
 import { ApiError, isSilent } from './api.ts';
 
 export const READ_ONLY = 'Asset Board khác đang mở project này nên ở đây chỉ xem được. Đóng nó, cả cửa sổ Terminal đã mở nó, để sửa ở đây.';
@@ -26,7 +26,7 @@ export interface State {
   /** The same for what belongs to the project and not to a board. */
   writable(): boolean;
   /** A notice with the same text is replaced, so one thing is never told twice. One that offers all requests stays while something waits. */
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void;
+  notify(kind: Notice['kind'], text: string, more?: NoticeMore): void;
   /** Pictures that a person put somewhere on this page: there they stay, whatever place another window finds for them meanwhile. */
   readonly placed: Set<Id>;
   /** Another step was made or taken back, or another board is open: what a notice offers to undo is not the last one any more. */
@@ -46,11 +46,11 @@ export interface State {
   stop(): void;
 }
 
-export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots' | 'artist'>;
+export type Tastes = Pick<ViewState, 'backdrop' | 'names' | 'arrows' | 'dots' | 'artist' | 'writer' | 'writesFirst'>;
 
 export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tastes: Tastes): State {
   let state: AppState = {
-    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, left: [], working: null, notices: [],
+    ready: false, failure: null, theme, can, connected: true, project: null, open: null, canUndo: false, canRedo: false, painter: null, writers: null, lore: null, left: [], working: null, notices: [],
     view: { filter: 'all', search: '', chosen: [], ...tastes, rejected: false, left: null, right: null, item: null, pasting: null },
   };
   const listeners = new Set<(state: AppState) => void>();
@@ -86,14 +86,14 @@ export function createState({ theme, can }: Pick<AppState, 'theme' | 'can'>, tas
   const askedNoMore = (request: Id) => { for (const { id, asks } of state.notices) if (asks?.includes(request)) dismiss(id); };
   const withdraw = (text: string) => { for (const notice of state.notices) if (notice.text === text) dismiss(notice.id); };
 
-  function notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void {
+  function notify(kind: Notice['kind'], text: string, { offersAll, ...more }: NoticeMore = {}): void {
     const id = ++last;
-    const offer = more?.offersAll && isAwaiting(state.open);
+    const offer = offersAll && isAwaiting(state.open);
     withdraw(text);
     // The later one offers the same and more.
     if (offer) for (const notice of state.notices) if (notice.offersAll) dismiss(notice.id);
-    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...(more?.asks && { asks: more.asks }), ...(more?.undoes && { undoes: true }), ...(more?.folder && { folder: more.folder }) }] });
-    if (kind !== 'error' && !offer) timers.set(id, setTimeout(() => dismiss(id), more?.undoes || more?.folder ? SHOWN_LONGER : SHOWN));
+    set({ notices: [...state.notices, { id, kind, text, ...(offer && { offersAll: true }), ...more }] });
+    if (kind !== 'error' && !offer) timers.set(id, setTimeout(() => dismiss(id), Object.keys(more).some((offer) => offer !== 'asks') ? SHOWN_LONGER : SHOWN));
   }
 
   function demand(): BoardFull {

@@ -34,7 +34,8 @@ export function mergeBoard(base: BoardFull, mine: BoardFull, theirs: BoardFull):
   }, theirs.board);
   const items = joinItems(base.items, mine.items, theirs.items, new Set(theirs.requests.map(({ id }) => id)));
   const requests = joinRequests(base.requests, mine.requests, theirs.requests);
-  const layout = known({ ...theirs.layout, places: joinPlaces(base, mine, { ...theirs, items, requests }, mine === theirs) }, theirs.layout);
+  const { isMixed, ...lay } = theirs.layout;
+  const layout = known({ ...lay, places: joinPlaces(base, mine, { ...theirs, board, items, requests }, mine === theirs) }, theirs.layout);
   const isTheirs = board === theirs.board && items === theirs.items && requests === theirs.requests && layout === theirs.layout;
   return isTheirs ? theirs : { ...theirs, board, items, requests, layout };
 }
@@ -146,7 +147,16 @@ export function joinRequest(a: Request, b: Request): Request {
 /** Nothing in this file is a list. */
 export function joinBoard(a: Board, _b: Board): Board { return a; }
 
-export function joinLayout(a: Layout, b: Layout): Layout { return { ...a, places: { ...b.places, ...a.places } }; }
+/**
+ * Whoever asks for pictures has everything put in order around them, and the ids of those begin with that of the request. Without a request on either side most of
+ * the pictures have to lie elsewhere: two people may have moved the same few by hand.
+ */
+export function joinLayout(a: Layout, b: Layout): Layout {
+  const asked = [[a, b], [b, a]].filter(([one, other]) => Object.keys(one!.places).some((id) => id.startsWith('R') && !other!.places[id])).length;
+  const both = Object.keys(a.places).filter((id) => b.places[id]);
+  const isMixed = asked > 1 || both.filter((id) => !same(a.places[id], b.places[id])).length > (asked ? 1 : both.length / 2);
+  return { ...a, places: { ...b.places, ...a.places }, ...(isMixed && { isMixed }) };
+}
 
 export function joinStyle(a: StyleSet, b: StyleSet): StyleSet {
   const refs = new Set([...agreed(a.refs, b.refs), ...[...a.refs, ...b.refs].sort()]);

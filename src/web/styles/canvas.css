@@ -72,7 +72,10 @@
 .tile-name.other, .tile-version { display: none; }
 :is(.world:not(.far) .tile.chosen, .world:not(.far, .nameless) .tile.hovered) .tile-name.other { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; }
 .tile-name.other > b { flex: 1 1 40px; max-width: max-content; }
-.tile-name.other > .tile-version { order: -1; }
+.tile-name.other > .tile-version { order: -1; padding-left: 4px; }
+/* An arrow between two lines may run behind it. */
+.tile-name.other { column-gap: 0; }
+.tile-name.other > * { background: var(--bg); }
 .tile-name.other > b::after { content: ' ·'; }
 .tile-name:not(.other) > .tile-version::before { content: '· '; }
 .tile:is(.hovered, .chosen) .tile-version, .near .tile:is(.hovered, .chosen) .tile-foot { display: block; }

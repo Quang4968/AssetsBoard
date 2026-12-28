@@ -43,6 +43,9 @@ export function fitted(box: Box, free: Box, most = 1, drop = Infinity): Camera {
   return { scale, x: free.x + AIR + right - box.x * scale, y: free.y + AIR + NAME + down - box.y * scale };
 }
 
+/** Whether there is room for all of a box and its names at this size. */
+export const hasRoom = (box: Box, scale: number, free: Box): boolean => box.w * scale <= free.w - 2 * AIR && box.h * scale <= free.h - 2 * AIR - NAME;
+
 /**
  * Moves as little as it takes to show a box with its name in the free space, or as much of it as there is room for. `above`: so much is left
  * free over it as well, when there is room.

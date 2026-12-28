@@ -63,6 +63,18 @@
 /* 3 to 8 lines */
 .prompt .marks { flex: 0 1 auto; min-height: 88px; max-height: 198px; border-radius: var(--r-m); font-size: 15px; }
 .prompt .marks > * { padding: 10px 11px; line-height: 22px; }
+/* Having an AI write, see panels/promptwriter.ts */
+.prompt-writer { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 9px; }
+.prompt-ask { display: inline-flex; flex: none; gap: 1px; }
+.prompt-ask > .btn:first-child { border-radius: var(--r-s) 0 0 var(--r-s); }
+.prompt-ask > .btn:last-child { padding: 3px 5px; border-radius: 0 var(--r-s) var(--r-s) 0; }
+.prompt-ask > .btn[aria-expanded='true'] { background: var(--on); color: var(--on-text); }
+.prompt-ask .icon { width: 14px; height: 14px; }
+.prompt-writer > p:empty { display: none; }
+.prompt-lent { height: 26px; margin-left: auto; color: var(--muted); }
+.prompt-lent:hover { color: var(--text); }
+.prompt-wrong { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.prompt-wrong > p { flex: 1 1 260px; overflow-wrap: anywhere; }
 .prompt-foot { display: flex; flex: none; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 11px; }
 .prompt-pick { display: grid; gap: 3px; }
 .prompt-pick > span { font-size: 11px; }
@@ -142,5 +154,6 @@
   .values-head { display: none; }
   .values-line { padding-block: 8px; }
   .many { min-height: 74px; margin-top: 6px; }
+  .prompt-writer { margin-top: 5px; }
   .prompt-foot { margin-top: 7px; }
 }

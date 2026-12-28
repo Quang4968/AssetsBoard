@@ -72,6 +72,7 @@ export function readBoard(json: unknown): Board {
     styleId: isId(raw.styleId) ? raw.styleId : null,
     variants: whole(raw.variants, LIMITS.variants, DEFAULT_VARIANTS),
     mode: oneOf(raw.mode, ['sheet', 'single'], 'sheet'),
+    order: oneOf(raw.order, ['item', 'origin', 'tidy', 'grid', 'row', 'column', 'own'], 'item'),
     template: filled(raw.template, DEFAULT_TEMPLATE),
     export: readPreset(raw.export),
   };
@@ -177,7 +178,7 @@ export function readLayout(json: unknown): Layout {
   const raw = unpack(json);
   const places = Object.entries(isObject(raw.places) ? raw.places : {})
     .flatMap(([id, at]): [Id, Spot][] => (isId(id) && isSpot(at) ? [[id, [Math.round(at[0]), Math.round(at[1])]]] : []));
-  return { format: FORMAT, id: must(raw.id, isId, 'id của board'), places: Object.fromEntries(places.sort(([a], [b]) => (a < b ? -1 : 1))) };
+  return { format: FORMAT, id: must(raw.id, isId, 'id của board'), places: Object.fromEntries(places.sort(([a], [b]) => (a < b ? -1 : 1))), ...(raw.isMixed === true && { isMixed: true }) };
 }
 
 export function readStyle(json: unknown): StyleSet {
@@ -198,9 +199,9 @@ export function readStyle(json: unknown): StyleSet {
  */
 export function writeJson(value: Board | Item | Layout | Request | StyleSet): string {
   if ('places' in value) {
-    const { format, id, places } = readLayout(value);
+    const { format, id, places, isMixed } = readLayout(value);
     const lines = Object.entries(places).map(([picture, [x, y]]) => `    ${JSON.stringify(picture)}: [${x}, ${y}]`);
-    return `{\n  "format": ${format},\n\n  "id": ${JSON.stringify(id)},\n\n  "places": {${lines.length ? `\n${lines.join(',\n\n')}\n  ` : ''}}\n}\n`;
+    return `{\n  "format": ${format},\n\n  "id": ${JSON.stringify(id)},\n\n  "places": {${lines.length ? `\n${lines.join(',\n\n')}\n  ` : ''}}${isMixed ? ',\n\n  "isMixed": true' : ''}\n}\n`;
   }
   // The readers build their fields in that order.
   const same = 'template' in value ? readBoard(value) : 'shots' in value ? readRequest(value) : 'refs' in value ? readStyle(value) : readItem(value);

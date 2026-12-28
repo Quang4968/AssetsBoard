@@ -77,7 +77,9 @@ await w.step('the next time nothing is asked: a new version of one picture, with
   await page.shown('.prompt[data-open]');
   await page.type('đeo nơ đỏ');
   await page.press('Vẽ bằng ChatGPT', '.prompt');
-  await w.becomes(page.loaded, 18, 'pictures on the canvas');
+  // The others have made room for them, and what is far out of sight is not loaded.
+  const fresh = await w.until(() => { const all = w.variants(slug).filter(({ parent }) => parent === bear.id); return all.length === 2 && all; }, 'the new versions on the disk');
+  for (const { id } of fresh) await w.becomes(() => page.loaded(`.tile[data-id="${id}"]`), 1, `the picture ${id} on the canvas`);
   const { input: [{ text }] } = asked('turn/start').at(-1).params;
   const { referenced_image_paths: sent, prompt } = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
   check(prompt.includes('đeo nơ đỏ') && sent.length === 1 && sent[0].endsWith(`images/${bear.file}`), `what went along: ${text}`);
@@ -104,7 +106,7 @@ await w.step('nothing left: every picture is told so, and the next press says wh
   await page.click(...await page.bare());
   await add(['601', 'Ô', 'xanh'], ['602', 'Mũ', 'rơm']);
   await page.press('Vẽ bằng ChatGPT', '.prompt');
-  const told = async () => (await page.inState('failed')).filter(({ text }) => /Hết lượt vẽ của ChatGPT, có lại lúc \d+:\d\d/.test(text)).length;
+  const told = async () => (await page.inState('failed')).filter(({ text }) => /Hết lượt của ChatGPT, có lại lúc \d+:\d\d/.test(text)).length;
   await w.becomes(told, 4, 'frames that say so');
   const tried = drawings();
   check(tried - before <= 2, `it was tried ${tried - before} times`);

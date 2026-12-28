@@ -1,8 +1,8 @@
 # Gắn Asset Board vào iVisual
 
 Tài liệu cho đội iVisual. Module gồm một trang web tĩnh và một server Node nhỏ chạy trên máy người dùng, cùng khuôn với tab
-Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt` hoặc `reports` (hai mục
-[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ) và [Gửi quyết định và lỗi](#gửi-quyết-định-và-lỗi), mặc định đều tắt). Trang cần Chromium 120 trở lên, server
+Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt`, `writers` hoặc `reports` (ba mục
+[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ), [Nhờ AI viết mô tả](#nhờ-ai-viết-mô-tả) và [Gửi quyết định và lỗi](#gửi-quyết-định-và-lỗi), mặc định đều tắt). Trang cần Chromium 120 trở lên, server
 cần Node 22 trở lên.
 
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
@@ -46,7 +46,7 @@ await board.stop();                              // khi xong
 - `address` có mã truy cập ở phần sau dấu `#`. Không ghi địa chỉ này ra log.
 - Bỏ khung trước rồi mới gọi `stop()` và chờ nó xong. Đừng gọi trong `before-quit`: lúc đó trang còn mở, sửa đổi cuối sẽ mất.
 - Cổng được tính từ đường dẫn dự án nên lần nào cũng giống nhau. Trang nhớ board mở lần cuối, chỗ đang xem của từng board, cách
-  hiện canvas (màu nền, tên món, mũi tên) và ai vẽ theo cổng đó.
+  hiện canvas (màu nền, tên món, mũi tên), ai vẽ và ai viết theo cổng đó.
 - Server dừng đột ngột khi tab còn mở: giữ lại `board.token`, chạy lại với `token` đó, tab đang mở sẽ tự nối lại và lưu nốt phần dở.
   Chạy với mã mới thì tab cũ không lưu được nữa.
 
@@ -140,7 +140,8 @@ chỉ bật khi gọi `startServer({ chatgpt: { openAddress } })`; `node dist/se
 việc sau:
 
 - Chạy chương trình `codex` nằm trong app ChatGPT và nói chuyện với nó qua stdin, stdout. Chương trình đó gọi OpenAI; server thì không.
-- Gửi prompt và ảnh mẫu của những yêu cầu người dùng bấm vẽ. Ảnh nằm ngoài `asset-board/`, kể cả qua liên kết, thì không gửi.
+- Gửi prompt và ảnh mẫu của những yêu cầu người dùng bấm vẽ. Ảnh nằm ngoài `asset-board/`, kể cả qua liên kết, thì không gửi. Codex tự gửi kèm
+  file `AGENTS.md` trong thư mục `~/.codex` của người dùng, chưa có cách nào tắt; ghi nhớ, skill và cài đặt khác của họ thì không gửi.
 - Lấy ảnh vẽ xong ở `~/.codex/generated_images/`, chép vào `inbox/` rồi xoá đúng file đó. Không đụng tới gì khác ngoài dự án.
 - Mở trang đăng nhập hoặc trang tải app bằng `openAddress`. Trang web của board không tự nêu được địa chỉ nào.
 
@@ -151,6 +152,34 @@ dùng cách đăng nhập này, và ghi rõ là chưa bao giờ cho phép với 
 
 Mở cùng một thư mục ở app Asset Board và ở iVisual thì yêu cầu đang do ChatGPT vẽ có `by: "chatgpt"` và file `.md` của nó ghi là không còn gì
 để làm, nên agent không vẽ trùng. Bản module trước 0.2.0 báo file đó là của bản mới hơn và không ghi đè.
+
+## Nhờ AI viết mô tả
+
+App Asset Board cho Mac và `mo-board.mjs` cho người dùng nhờ ChatGPT, Gemini hoặc Claude viết câu mô tả từ ý ngắn, xem [nho-ai-viet.md](nho-ai-viet.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer`
+với `writers`; `node dist/server/main.js` không có tuỳ chọn này. Tắt thì trang không hiện gì về nó (`Project.writes` là `false`) và các lời gọi trả về 404.
+
+```js
+await startServer({
+  project,
+  chatgpt: { openAddress },                       // có thì mới có ChatGPT trong danh sách AI viết
+  writers: { folder: '/thu/muc/rieng/cua/app' },
+});
+```
+
+| Trường của `writers` | Nội dung |
+| --- | --- |
+| `folder` | Bắt buộc. Thư mục riêng của app, ngoài dự án: `keys.json` giữ khoá, `lore/` giữ skill, ghi nhớ người dùng thêm và lựa chọn cho từng dự án |
+| `fetch` | Hàm gọi mạng. Mặc định là `fetch` của Node, không biết proxy của máy. App Electron nên đưa `net.fetch` |
+| `openAddress` | Hàm mở một trang trong trình duyệt của người dùng, ở đây là trang lấy khoá. Mặc định là của `chatgpt` |
+| `home` | Thư mục nhà để tìm skill và ghi nhớ. Mặc định là của người đang dùng máy, kể cả `CLAUDE_CONFIG_DIR` và `CODEX_HOME` nếu có đặt. Chạy thử thì truyền một thư mục tạm, để không đọc gì của họ |
+
+- Server gọi thẳng `generativelanguage.googleapis.com` và `api.anthropic.com` bằng khoá của người dùng. ChatGPT được hỏi qua `codex` như khi vẽ, nên các điều kiện ở
+  mục trên cũng áp dụng ở đây.
+- Khoá được thử trước khi giữ. Trang chỉ nhận lại 4 chữ cuối. File khoá không mã hoá, chỉ đặt quyền cho riêng người dùng máy đó đọc.
+- Không đưa `openAddress` nào thì nút mở trang lấy khoá không mở gì, người dùng phải tự gõ địa chỉ hiện bên cạnh.
+- Server đọc skill và ghi nhớ của Claude, ChatGPT, Gemini trong thư mục nhà để hiện danh sách, và chỉ gửi đi những gì được đánh dấu. Nó không đọc hội thoại, đăng nhập
+  hay cài đặt.
+- Đừng bật trên máy nhiều người dùng chung một tài khoản hệ điều hành: ai mở board cũng dùng khoá, tiền và ghi nhớ của người đó.
 
 ## Gửi quyết định và lỗi
 
@@ -170,9 +199,9 @@ Board tự ghi `asset-board/.gitignore` cho những chỗ không đưa vào Git,
 ```text
 asset-board/
   styles/<bộ>/style.json, refs/        bộ phong cách và ảnh mẫu, dùng chung mọi board
-  boards/<board>/<board>.assetboard    tên board, câu mô tả, cách xuất
+  boards/<board>/<board>.assetboard    tên board, câu mô tả, cách xuất, cách tự xếp canvas
   boards/<board>/items/<món>.json      mỗi món một file, đỡ xung đột khi hai người cùng làm
-  boards/<board>/layout.json           chỗ của từng ảnh và ô chờ trên canvas, không có thì board tự xếp
+  boards/<board>/layout.json           chỗ của từng ảnh và ô chờ trên canvas, mất file thì board tìm chỗ lại từ đầu
   boards/<board>/images/, thumbs/      ảnh đã cắt
   boards/<board>/images/vung-*.png     ảnh có một vùng được khoanh, file đuôi -trong.png cạnh nó là chính vùng đó (không đưa vào Git)
   boards/<board>/requests/             yêu cầu đã gửi (file .md cho agent không đưa vào Git)
@@ -188,8 +217,8 @@ asset-board/
 ## An toàn
 
 - Server chỉ nghe trên `127.0.0.1`, chặn trang web khác gọi vào, và cần mã truy cập cho mọi việc.
-- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board, bật `reports` thì thêm
-  thư mục mà app chỉ cho.
+- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board, bật `reports` hoặc
+  `writers` thì thêm thư mục mà app chỉ cho. Bật `writers` thì đọc thêm skill và ghi chú của các AI trên máy.
 - Công cụ ảnh của iVisual để lại file ẩn cạnh ảnh có thông tin người chia sẻ máy. Board không đọc và không chép file đó.
 
 ## Khi cập nhật module

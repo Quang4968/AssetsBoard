@@ -1,7 +1,9 @@
 // Several boards, and several windows on one project: two pages that change a board at the same time, a second program that may
-// only look, and a window as narrow as a panel at the side.
+// only look, a window as narrow as a panel at the side, and two people who share their work through Git.
 //   npm run flow, or: node build.mjs --dev && node dev/flow-windows.mjs [--dist <folder>] [--shots <folder>] [--keep] [--go-on]
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
 import { COMMAND } from './hands.mjs';
 import { begin, check, files, json, same, table } from './walk.mjs';
@@ -73,6 +75,42 @@ await w.step('two pages move and settle at the same time: both see both, nothing
   same(await seen(second), await seen(page), 'what the second page shows, beside the first one');
 });
 
+await w.step('one page asks and everything is put in order: the other one sees it, each takes back only what it asked for itself', async () => {
+  const [cup, kettle] = ['Cốc', 'Ấm nước'].map((name) => first(name).id);
+  /** The files come to rest, so the pages do not save against each other, and both show what is in them. */
+  const places = async (when) => {
+    const rests = async () => { const was = JSON.stringify(w.places(slug)); await page.sleep(900); return JSON.stringify(w.places(slug)) === was; };
+    await w.until(rests, `files that come to rest ${when}`);
+    // One that was given up keeps its place in the file.
+    const shown = (await page.tiles()).map(({ id }) => id);
+    for (const one of [page, second]) await w.lieAt(one, slug, Object.fromEntries(Object.entries(w.places(slug)).filter(([id]) => shown.includes(id))), when);
+  };
+  const before = w.places(slug);
+  const ask = async (one, id, wish) => {
+    await one.choose(id);
+    await one.key('r');
+    await one.shown('.prompt[data-open]');
+    await one.type(wish);
+    await one.key('Enter');
+    await one.shown('.tile.waiting');
+  };
+  await ask(page, cup, 'thêm quai');
+  await w.becomes(async () => (await second.inState('waiting')).length, 2, 'waiting frames on the second page');
+  await places('after the first page asked');
+  check(!(await second.texts('.notice')).join().includes('tự xếp'), 'the second page offers to put back what it has not moved');
+  await ask(second, kettle, 'thêm nắp');
+  await w.becomes(async () => (await page.inState('waiting')).length, 4, 'waiting frames on the first page');
+  await places('after the second page asked');
+
+  const alone = async (one) => { await one.click(...await one.bare()); await one.key('z', { mods: COMMAND }); };
+  await alone(page);
+  await w.becomes(async () => (await second.inState('waiting')).length, 2, 'waiting frames after the first page has taken back its request');
+  await alone(second);
+  await w.becomes(async () => (await page.inState('waiting')).length, 0, 'waiting frames after the second page has done so as well');
+  await places('after both');
+  same(Object.keys(before).filter((id) => !w.places(slug)[id]), [], 'pictures without a place');
+});
+
 await w.step('another program on the same project may only look, until the first one ends', async () => {
   later = await w.serve({ port: 0 });
   looker = await w.open(later);
@@ -132,9 +170,64 @@ await w.step('a window 560 px wide', async () => {
   await looker.type('thêm hoa văn lá');
   await fits('.prompt');
   await looker.press('Chép yêu cầu', '.prompt');
-  const { shots } = await w.until(() => w.request(slug, 2), 'the request on the disk');
+  const { shots } = await w.until(() => w.request(slug, 4), 'the request on the disk');
   same(shots.map(({ from }) => from), [kettle, kettle], 'what the new pictures come from');
   await fits('.notice');
+});
+
+await w.step('two people with a copy each ask at the same time, and Git joins their work: both see the same order', async () => {
+  const [ours, theirs] = ['an', 'binh'].map((name) => join(w.work, name));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: join(w.work, 'no-settings'), GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (folder, ...words) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.test', ...words], { cwd: folder, encoding: 'utf8', env, stdio: 'pipe' });
+  const commit = (folder) => { git(folder, 'add', '-A', 'asset-board'); git(folder, 'commit', '-q', '-m', 'board'); };
+  git(w.work, 'init', '-q', '--bare', '-b', 'main', 'chung.git');
+  git(w.work, 'clone', '-q', 'chung.git', 'an');
+  // Without the lock of the server that has the folder open.
+  cpSync(w.home(), join(ours, 'asset-board'), { recursive: true, filter: (path) => !path.endsWith('.lock') });
+  commit(ours);
+  git(ours, 'push', '-q', 'origin', 'HEAD:main');
+  git(w.work, 'clone', '-q', '-b', 'main', 'chung.git', 'binh');
+
+  const layout = (folder) => readFileSync(join(folder, 'asset-board/boards', slug, 'layout.json'), 'utf8');
+  const people = [];
+  /** Frames that wait already, two for each of them, and whether something is covered. */
+  const wanted = [(await looker.inState('waiting')).length + 4, false];
+  for (const [folder, name] of [[ours, 'Cốc'], [theirs, 'Nồi']]) {
+    const one = await w.open(await w.serve({ project: folder }));
+    await w.becomes(one.loaded, 8, 'pictures on the canvas of a copy');
+    await one.choose(first(name).id);
+    await one.key('r');
+    await one.shown('.prompt[data-open]');
+    await one.type('viền vàng');
+    await one.key('Enter');
+    await one.shown('.tile.waiting');
+    await one.sleep(900);
+    commit(folder);
+    people.push(one);
+  }
+  const [an, binh] = people;
+  git(ours, 'push', '-q', 'origin', 'HEAD:main');
+  let stopped = false;
+  try { git(theirs, 'pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main'); } catch { stopped = true; }
+  check(stopped, 'Git has joined two orders by itself');
+  const lies = async (one) => {
+    const tiles = await one.tiles();
+    const covers = tiles.some((a, n) => tiles.slice(n + 1).some((b) => a.box.x < b.box.x + b.box.w && b.box.x < a.box.x + a.box.w && a.box.y < b.box.y + b.box.h && b.box.y < a.box.y + a.box.h));
+    return [tiles.filter(({ state }) => state === 'waiting').length, covers];
+  };
+  await binh.click(...await binh.bare());
+  await binh.key('f');
+  await w.becomes(() => lies(binh), wanted, 'frames of both on the canvas of the one who joined them, and whether something is covered');
+  await w.until(() => !/<<<<<<<|isMixed/.test(layout(theirs)), 'a clean file');
+  commit(theirs);
+  git(theirs, 'push', '-q', 'origin', 'HEAD:main');
+  git(ours, 'pull', '-q', '--no-rebase', '--no-edit', 'origin', 'main');
+  await an.click(...await an.bare());
+  await an.key('f');
+  await w.becomes(() => lies(an), wanted, 'the same on the canvas of the other one');
+  await an.sleep(900);
+  same(layout(ours), layout(theirs), 'the places on both machines');
+  same([ours, theirs].map((folder) => git(folder, 'status', '--porcelain')), ['', ''], 'what is still to commit');
 });
 
 await w.end();

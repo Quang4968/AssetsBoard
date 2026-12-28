@@ -197,6 +197,24 @@ test('an undo while the request is being written is meant for it, and not for th
   assert.deepEqual([names(at)[0], at.shots(), at.texts(), can(at)], ['Gấu 1', ['cancelled'], [GIVEN_UP], [true, true]]);
 });
 
+test('of two that were asked for in a row an undo takes back the later one, also while only the first one is there', async () => {
+  const at = await open(two());
+  const { store, disk } = at;
+  const first = store.makeRequest(of('i1'));
+  let go = () => {};
+  disk.before = (name) => (name.startsWith('saveRequest R002') ? new Promise<void>((done) => { go = done; }) : undefined);
+  const second = store.makeRequest(of('i2'));
+  await first;
+  await settle();
+  store.undo();
+  assert.deepEqual(at.shots(), ['waiting'], 'the first one is not meant');
+  disk.before = () => undefined;
+  go();
+  await second;
+  await settle();
+  assert.deepEqual(store.get().open!.requests.map(({ shots }) => shots.map(({ state }) => state).join()), ['waiting', 'cancelled']);
+});
+
 test('a new item that is taken back while its request is being written: there is no request, and the person hears why', async () => {
   for (const call of ['saveItems', 'saveRequest']) {
     const at = await open(two());

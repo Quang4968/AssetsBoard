@@ -5,7 +5,7 @@ import { createStore } from '../../src/web/app/store.ts';
 import { insideOf } from '../../src/core/ids.ts';
 import type { Host } from '../../src/shared/types.ts';
 import { createPictures } from '../../src/web/image/pictures.ts';
-import { item, painter, request, shot, style, variant, world, type World } from './world.ts';
+import { item, lore, painter, request, shot, style, variant, world, type World } from './world.ts';
 
 const THINGS: [name: string, note: string, shape: [number, number]][] = [
   ['Gấu bông', 'nâu, đeo nơ xanh, ngồi', [310, 400]], ['Lọ thuỷ tinh', 'trong, hơi xanh', [250, 380]], ['Tách sứ', 'trắng, viền vàng', [400, 300]], ['Phới đánh trứng', 'dây thép, cán gỗ', [380, 400]],
@@ -14,7 +14,7 @@ const THINGS: [name: string, note: string, shape: [number, number]][] = [
 ];
 const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', 'Ô gấp', 'Vali da', 'Lồng đèn'];
 
-export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null }
+export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null; keys?: string | null }
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
@@ -79,7 +79,7 @@ async function redrawn(original: Blob, inside: Blob, width: number, height: numb
   });
 }
 
-export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null }: FakeOptions = {}): Promise<Fake> {
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null, keys = null }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
   const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
     const [, , [w, h]] = THINGS[n % THINGS.length]!;
@@ -117,6 +117,19 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   disk.writer = !reading;
   if (reports) disk.reports = { machine: 'KQZTB', isOn: reports === 'asked' ? null : reports === 'on' };
   if (state) disk.painter = painter({ state, back: new Date(Date.now() + 90 * 60_000).toISOString() });
+
+  if (keys !== null) {
+    disk.writers = (['chatgpt', 'gemini', 'claude'] as const).filter((id) => id !== 'chatgpt' || state).map((id) => ({ id, key: keys.split(',').includes(id) ? `${id[0]}Kz7` : null }));
+    disk.lore = [
+      lore('ve-do-choi', { name: 'Vẽ đồ chơi mềm', about: 'Cách tả thú bông, vải, len và đường may để ảnh trông mềm và ấm.', isHere: true, isOn: true, text: 'Tả chất vải trước, rồi tới đường may.\nMàu ấm, ít bão hoà.' }),
+      lore('tidy', { kind: 'notes', name: 'Ghi nhớ của project', about: 'Người chơi nhìn món ở cỡ rất nhỏ, nên mỗi món cần một nét dễ nhận ra.', isHere: true, of: 'game', place: '~/.claude/projects/game/memory/nho.md', size: 340 }),
+      lore('openai-anh', { from: 'chatgpt', name: 'Cách viết prompt ảnh của OpenAI', about: 'Structure prompts so that the image model keeps what matters.', place: '~/.codex/skills/.system/imagegen/references/prompting.md', size: 8100 }),
+      lore('mau', { from: 'gemini', name: 'Bảng màu ấm', about: 'Gợi ý màu cho đồ trong nhà.', place: '~/.gemini/config/skills/mau/SKILL.md', size: 2400 }),
+      lore('pdf', { name: 'pdf', about: 'Use this skill whenever the user wants to do anything with PDF files.', of: 'office', place: '~/.claude/plugins/cache/x/office/1.0.0/skills/pdf/SKILL.md', size: 24_000, isCut: true }),
+      lore('chung', { from: 'shared', name: 'Quy ước tên món', about: 'Tên món viết hoa chữ đầu, không kèm số.', place: '~/.agents/skills/chung/SKILL.md', size: 500 }),
+      lore('rieng', { from: 'own', kind: 'notes', name: 'Ghi chú của Lan', about: 'Khách thích nét tròn, không viền đậm.', place: '~/Asset Board/lore/rieng.md', size: 260 }),
+    ];
+  }
 
   const api = disk.api();
   const refUrls = new Map<string, string>();

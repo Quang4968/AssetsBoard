@@ -1,5 +1,5 @@
 /** The store of the product: puts the parts together. What each of them does stands in its own file. */
-import type { Artist, Backdrop, Host, Pictures, Store, ViewState } from '../../shared/types.ts';
+import type { Artist, Backdrop, Host, Pictures, Store, ViewState, Writer } from '../../shared/types.ts';
 import type { Connection } from './api.ts';
 import { createBoards } from './boards.ts';
 import { createByHand } from './byhand.ts';
@@ -15,17 +15,19 @@ import { createSaving } from './saving.ts';
 import { createState, refusal, type Tastes } from './state.ts';
 import { followTheme } from './theme.ts';
 import { createVersions } from './versions.ts';
+import { createWriting } from './writing.ts';
 
 export interface StoreParts { api: Connection; pictures: Pictures; host: Host; now?: () => string }
 
 const BACKDROPS: readonly Backdrop[] = ['theme', 'white', 'grey', 'dark', 'warm'];
 const ARTISTS: readonly Artist[] = ['chat', 'chatgpt'];
-/** What the canvas shows beside the pictures outlives the page, and so does who draws them. */
-const TASTES = ['backdrop', 'names', 'arrows', 'dots', 'artist'] as const satisfies (keyof ViewState)[];
+const WRITERS: readonly Writer['id'][] = ['chatgpt', 'gemini', 'claude'];
+/** What the canvas shows beside the pictures outlives the page, and so does who draws them and who writes. */
+const TASTES = ['backdrop', 'names', 'arrows', 'dots', 'artist', 'writer', 'writesFirst'] as const satisfies (keyof ViewState)[];
 const tastes = (): Tastes => ({
   backdrop: BACKDROPS.find((one) => one === recall('backdrop')) ?? 'theme',
   names: recall('names') !== 'false', arrows: recall('arrows') !== 'false', dots: recall('dots') !== 'false',
-  artist: ARTISTS.find((one) => one === recall('artist')) ?? null,
+  artist: ARTISTS.find((one) => one === recall('artist')) ?? null, writer: WRITERS.find((one) => one === recall('writer')) ?? null, writesFirst: recall('writesFirst') === 'true',
 });
 
 /** Whatever goes wrong inside, a screen gets an ApiError with a sentence it can show. */
@@ -47,6 +49,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
   const versions = createVersions({ state, saving, edits, api, pictures, now });
   const exporting = createExporting({ state, api, pictures });
   const chat = createChat(state, host, api);
+  const writing = createWriting({ state, saving, edits, api });
 
   return {
     get: state.get, subscribe: state.subscribe, notify: state.notify, dismiss: state.dismiss,
@@ -59,7 +62,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
     renameBoard: boards.renameBoard, setBoard: boards.setBoard,
 
     addItems: edits.addItems, editItem: edits.editItem, removeItems: edits.removeItems, moveItem: edits.moveItem,
-    togglePick: edits.togglePick, toggleReject: edits.toggleReject, movePictures: edits.movePictures, place: edits.place, undo: edits.undo, redo: edits.redo,
+    togglePick: edits.togglePick, toggleReject: edits.toggleReject, movePictures: edits.movePictures, place: edits.place, placeAround: edits.placeAround, undo: edits.undo, redo: edits.redo,
 
     planRequest: requests.planRequest, stopRequest: requests.stopRequest,
     makeRequest: told(requests.makeRequest), resumeRequests: told(requests.resumeRequests),
@@ -67,6 +70,9 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
 
     openPicture: told(versions.openPicture), openRef: told(versions.openRef), cropPicture: told(versions.cropPicture),
     addTouchedUp: told(versions.addTouchedUp), keepArea: told(versions.keepArea), savePngs: told(versions.savePngs), saveFile: told(versions.saveFile),
+
+    lookAtWriters: told(writing.lookAtWriters), write: told(writing.write), editNotes: writing.editNotes, keepKey: told(writing.keepKey), openKeyPage: told(api.openKeyPage),
+    readLore: told(api.readLore), lend: told(writing.lend), bringLore: told(writing.bringLore), dropLore: told(writing.dropLore),
 
     setUnsaved: saving.hold,
 

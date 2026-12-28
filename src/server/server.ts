@@ -14,14 +14,16 @@ import { readAddress, readBody, sendBytes, sendJson, type Address } from './http
 import { JSON_LIMIT } from './json.ts';
 import { createKeys } from './keys.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
+import { createLores, type LoreOptions } from './lore.ts';
 import { createHider } from './private.ts';
 import { openProject } from './project.ts';
 import { createReports, type ReportsOptions } from './reports.ts';
 import { programOf, readPage } from './static.ts';
 import { sleep } from './tasks.ts';
+import { createWriters, type WritersOptions } from './writers.ts';
 
 export interface ServerOptions {
-  /** Absolute path of the project folder. The server never touches a file outside its `asset-board/` folder, but for those that `chatgpt` drew for it. */
+  /** Absolute path of the project folder. The server touches no file outside its `asset-board/` folder, but for what `chatgpt`, `reports` and `writers` need. */
   project: string;
   /** Folder the build made. Default: the one this file is in. Only web/, core/ and shared/ of it are served; the page is /web/index.html. */
   dist?: string;
@@ -46,6 +48,12 @@ export interface ServerOptions {
    * asked. No picture, account or path is ever in it.
    */
   reports?: ReportsOptions;
+  /**
+   * Lets an AI write what a picture is drawn from: ChatGPT as above, or Gemini and Claude with a key of the person's own. To each the person can lend skills and
+   * notes that AIs have on this machine. Default: nobody writes, and nothing outside of the project is read. `folder`: one of this program alone, for the keys and
+   * for what was chosen.
+   */
+  writers?: WritersOptions & Pick<LoreOptions, 'home'>;
   log?: (line: string) => void;
 }
 
@@ -95,7 +103,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const hide = (text: string) => createHider([...places, ...names.map((name): [string, string] => [`http://${name}`, 'trang:'])])(keys.hide(text));
   const to = options.reports?.address ?? told?.address;
   const reports = options.reports && to ? createReports({ ...options.reports, address: to, version, project: folder === homedir() ? 'thư mục nhà' : basename(folder), hide, log }) : undefined;
-  const api = createApi(project, options.openFolder, chatgpt?.openAddress, reports);
+  const { writers } = options;
+  const writing = writers && { writers: createWriters(writers, project.chatgpt), lores: createLores(folder, { ...writers, folder: join(writers.folder, 'lore') }) };
+  const api = createApi(project, options.openFolder, chatgpt?.openAddress ?? writers?.openAddress, reports, writing);
 
   let names: string[] = [];
   let ending = false;
@@ -129,9 +139,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return;
     }
     if (!mayAll) throw new Refusal(401, NO_ENTRY);
+    const gone = new AbortController();
+    // The person has stopped it or closed the page: that is no fault, and nobody is told of one.
+    response.once('close', () => { if (!response.writableFinished) gone.abort(new Refusal(499, 'Trang không đợi câu trả lời nữa.')); });
     const result = await api(method, parts, {
-      page: String(page ?? ''), query,
+      page: String(page ?? ''), query, gone: gone.signal,
       sent: (then) => { response.once('finish', () => { if (response.statusCode === 200) then(); }); },
+      bytes: (limit, tooLarge) => readBody(request, limit, tooLarge),
       json: async () => parse(await readBody(request, JSON_LIMIT, TOO_MUCH)),
       png: async () => {
         const data = await readBody(request, PICTURE_LIMIT, TOO_LARGE);

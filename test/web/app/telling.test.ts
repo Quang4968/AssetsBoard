@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pictureId } from '../../../src/core/request.ts';
-import type { Report } from '../../../src/shared/types.ts';
+import type { Report, Wish } from '../../../src/shared/types.ts';
 import { ApiError, NeverMind } from '../../../src/web/app/api.ts';
-import { listening } from '../../../src/web/app/telling.ts';
-import { bring, browser, item, NOW, outside, page, painter, request, settle, shot, style, variant, world, type World } from './fake.ts';
+import { listening, tellOf } from '../../../src/web/app/telling.ts';
+import { timeOf } from '../../speed.ts';
+import { bring, browser, item, lore, NOW, outside, page, painter, request, settle, shot, style, variant, world, type World } from './fake.ts';
 
 const LATER = '2026-12-23T09:01:30.000Z';
 /** The picture that ChatGPT drew. */
@@ -22,18 +23,21 @@ const board = (): World => {
 };
 const wait = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
 
-async function heard(disk: World) {
+/** `typed`: ms until typing counts as over. */
+async function heard(disk: World, typed = 30) {
   const one = page(disk);
   const rows: Report[] = [];
   let bug = (_error: unknown) => {};
-  const store = listening(one.store, async (list) => { rows.push(...list); }, { onBug(on) { bug = on; } }, () => LATER, { soon: 1, typed: 30, sentence: 10 });
+  const store = listening(one.store, async (list) => { rows.push(...list); }, { onBug(on) { bug = on; } }, () => LATER, { soon: 1, typed, sentence: 10 });
   await store.start();
   await settle();
   await wait(5);
   rows.length = 0;
   /** Everything told since the last time. */
   const told = async (ms = 5) => { await settle(); await wait(ms); return rows.splice(0); };
-  return { ...one, store, told, bug: (error: unknown) => bug(error) };
+  /** So many rows, however busy the machine is, and whatever comes right behind them. */
+  const comes = async (count: number) => { for (let n = 0; n < 1000 && rows.length < count; n++) await wait(5); return told(40); };
+  return { ...one, store, told, comes, bug: (error: unknown) => bug(error) };
 }
 /** Nothing of the ChatGPT account but how it is. */
 test('how ChatGPT can be reached is told, and nothing of whose it is or what it costs them', async () => {
@@ -68,7 +72,7 @@ test('who settles on a picture or turns it down is heard, with what it was asked
 });
 
 test('letters typed one after the other are one row, and it comes before what the person does next', async () => {
-  const { store, told } = await heard(board());
+  const { store, told, comes } = await heard(board(), 500);
   for (const name of ['V', 'Vo', 'Voi ', 'Voi con']) store.editItem('i2', { name });
   store.togglePick(['v3']);
   const [edited, picked] = await told();
@@ -76,9 +80,9 @@ test('letters typed one after the other are one row, and it comes before what th
   store.editStyle('mem', { rules: 'so' });
   store.editStyle('mem', { rules: 'soft, warm' });
   assert.deepEqual(await told(0), []);
-  assert.deepEqual((await told(60)).map(({ what, style: name, words }) => [what, name, words]), [['Sửa phong cách', 'Mềm', 'soft, warm']]);
+  assert.deepEqual((await comes(1)).map(({ what, style: name, words }) => [what, name, words]), [['Sửa phong cách', 'Mềm', 'soft, warm']]);
   store.setBoard({ styleId: 'phang' });
-  assert.deepEqual((await told(60)).map(({ what, style: name, more }) => [what, name, more]), [['Đổi phong cách', 'Phẳng', 'trước đó: Mềm']]);
+  assert.deepEqual((await comes(1)).map(({ what, style: name, more }) => [what, name, more]), [['Đổi phong cách', 'Phẳng', 'trước đó: Mềm']]);
 });
 
 test('a request, the pictures that come of it and those that are refused are told, the refusal once', async () => {
@@ -97,6 +101,13 @@ test('a request, the pictures that come of it and those that are refused are tol
   assert.deepEqual((await told()).map(({ kind, what, shown, words }) => [kind, what, shown, words]), [['error', 'Vẽ ảnh', 'ChatGPT từ chối vẽ.', 'rồng con phun lửa']]);
   store.stopRequest(store.get().open!.requests.at(-1)!.id);
   assert.deepEqual((await told()).map(({ what, count }) => [what, count]), [['Bỏ chờ ảnh', 1]]);
+});
+
+test('a sentence that names a file of the person\'s own is not told', async () => {
+  const { store, told } = await heard(board());
+  store.notify('error', 'Khách hàng An.md: Chỉ nhận file chữ.', { isPrivate: true });
+  store.notify('error', 'Chưa lưu được.');
+  assert.deepEqual((await told()).map(({ shown }) => shown), ['Chưa lưu được.']);
 });
 
 test('how long a picture took is told by its file, also when the board was closed as it came', async () => {
@@ -155,8 +166,7 @@ test('a step on a whole board does not hold the page up, and costs nothing while
   const plain = page(world([{ slug: 'a', name: 'Lớn', items }]));
   await plain.store.start();
   await settle();
-  const time = (run: () => void) => { const start = performance.now(); run(); return performance.now() - start; };
-  const [own, whole] = [time(() => plain.store.toggleReject(ids)), time(() => store.toggleReject(ids))];
+  const [own, whole] = [timeOf(() => plain.store.toggleReject(ids)), timeOf(() => store.toggleReject(ids))];
   assert.ok(whole < own + 150, `${Math.round(whole)} ms instead of ${Math.round(own)} ms`);
   assert.equal((await told()).length, 2000);
 });
@@ -169,9 +179,47 @@ test('whoever closes the window that asks who shall draw has decided something, 
   assert.deepEqual((await told()).map(({ kind, what }) => [kind, what]), [['decision', 'Đóng cửa sổ hỏi ChatGPT']]);
 });
 
+/** What the person typed, and the name of a skill, are nobody's business. */
+test('who writes, for how many items and with how much lent to them is told, and none of the words', async () => {
+  const disk = board();
+  disk.painter = painter();
+  disk.writers = [{ id: 'chatgpt', key: null }, { id: 'gemini', key: 'gKz7' }];
+  disk.lore = [lore('bi-mat', { isOn: true })];
+  const { store, told } = await heard(disk);
+  const never = new AbortController().signal;
+  await store.write('gemini', { kind: 'words', words: 'rồng con', pictures: [], together: false }, null, never);
+  await store.write('chatgpt', { kind: 'notes', items: ['i1', 'i2'] }, { who: disk.painter.who!, pays: 'plan' }, never);
+  const rows = await told();
+  assert.deepEqual(rows.map(({ what, count, more }) => [what, count, more]), [['Nhờ AI viết mô tả', undefined, 'Gemini, kèm 1 skill hoặc ghi nhớ'], ['Nhờ AI viết mô tả', 2, 'ChatGPT']]);
+  assert.doesNotMatch(JSON.stringify(rows), /rồng|bi-mat|bóng|gKz7/);
+  for (const writer of ['gemini', 'gemini', 'chatgpt'] as const) store.setView({ writer });
+  for (const writesFirst of [true, true, false]) store.setView({ writesFirst });
+  tellOf('Lấy lại câu của mình');
+  assert.deepEqual((await told()).map(({ what, more }) => (more ? `${what}: ${more}` : what)), ['Đổi người viết: Gemini', 'Đổi người viết: ChatGPT', 'Bật viết xong vẽ luôn', 'Tắt viết xong vẽ luôn', 'Lấy lại câu của mình']);
+});
+
+test('writing that fails is an error, and writing that was stopped is not a window that was closed', async () => {
+  const disk = board();
+  disk.writers = [{ id: 'gemini', key: 'gKz7' }];
+  const { store, told } = await heard(disk);
+  const wish: Wish = { kind: 'words', words: 'rồng con', pictures: [], together: false };
+  disk.before = (call) => { if (call.startsWith('write')) throw new ApiError(502, 'Gemini đang quá tải.'); };
+  const stop = new AbortController();
+  await assert.rejects(store.write('gemini', wish, null, stop.signal));
+  const failed = await told();
+  assert.deepEqual(failed.map(({ kind, what, shown }) => [kind, what, shown]), [['error', 'Nhờ AI viết mô tả', 'Gemini đang quá tải.']]);
+  assert.doesNotMatch(JSON.stringify(failed), /rồng/);
+  disk.before = (call) => (call.startsWith('write') ? new Promise(() => {}) : undefined);
+  const asked = store.write('gemini', wish, null, stop.signal);
+  await settle();
+  stop.abort();
+  await assert.rejects(asked, NeverMind);
+  assert.deepEqual((await told()).map(({ kind, what }) => [kind, what]), [['decision', 'Dừng AI đang viết']]);
+});
+
 test('an error is one row: the sentence the person saw, what was behind it, and what they did last', async () => {
   const disk = board();
-  const { store, told, bug } = await heard(disk);
+  const { store, told, comes, bug } = await heard(disk);
   store.togglePick(['v2']);
   await told();
   // The card shows the sentence in its own place, others put it into a notice.
@@ -182,17 +230,23 @@ test('an error is one row: the sentence the person saw, what was behind it, and 
   assert.match(row!.cause!, /^ApiError: Không kết nối[^]*\n← TypeError: /, 'the whole way down');
   bug(new TypeError('x is undefined'));
   store.notify('error', 'Asset Board gặp lỗi ngoài dự kiến.');
-  const [both, ...more] = await told(40);
+  const [both, ...more] = await comes(1);
   assert.deepEqual([more.length, both!.shown, both!.cause!.split('\n')[0]], [0, 'Asset Board gặp lỗi ngoài dự kiến.', 'TypeError: x is undefined']);
   // The notice comes first, and only the call that failed knows what was behind it.
   store.notify('error', 'Chưa lưu được.');
   disk.before = (call) => { if (call.startsWith('createBoard')) throw new ApiError(500, 'Chưa lưu được.', new Error('EACCES')); };
   await assert.rejects(store.createBoard('Mới'));
-  const [one, ...none] = await told(40);
+  const [one, ...none] = await comes(1);
   assert.deepEqual([none.length, one!.what, one!.shown, one!.cause!.split('\n')[0]], [0, 'Tạo board', 'Chưa lưu được.', 'Error: EACCES']);
   bug(new TypeError('a is undefined'));
   bug(new TypeError('b is undefined'));
-  assert.deepEqual((await told(40)).map(({ what, cause }) => [what, cause!.split('\n')[0]]), [['Trang', 'TypeError: a is undefined'], ['Trang', 'TypeError: b is undefined']]);
+  assert.deepEqual((await comes(2)).map(({ what, cause }) => [what, cause!.split('\n')[0]]), [['Trang', 'TypeError: a is undefined'], ['Trang', 'TypeError: b is undefined']]);
+});
+
+test('whether the canvas is put in order by itself is a decision, and told once', async () => {
+  const { store, told } = await heard(board());
+  for (const order of ['own', 'grid', 'item'] as const) { store.setBoard({ order }); await store.savePngs([]).catch(() => undefined); }
+  assert.deepEqual((await told()).filter(({ kind }) => kind === 'decision').map(({ what, more }) => [what, more]), [['Tắt tự xếp canvas', undefined], ['Bật tự xếp canvas', 'lưới'], ['Đổi cách tự xếp canvas', 'theo món']]);
 });
 
 test('what somebody else did, and what is done before the person has agreed, is not told', async () => {

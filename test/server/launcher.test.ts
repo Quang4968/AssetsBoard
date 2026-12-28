@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -17,7 +17,8 @@ function installed(t: TestContext) {
   for (const name of ['src', 'build.mjs', 'mo-board.mjs']) cpSync(join(ROOT, name), join(home, name), { recursive: true });
   // Nothing of a test shall get into the sheet of whoever makes this app, or into the home folder of whoever runs it.
   writeFileSync(join(home, 'package.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')), reports: { address: '' } }));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: home };
+  const { CLAUDE_CONFIG_DIR: _claude, CODEX_HOME: _codex, ...rest } = process.env;
+  const env = { ...rest, HOME: home, USERPROFILE: home, APPDATA: home };
   const project = realpathSync(folder);
   const note = join(tmpdir(), `asset-board-${createHash('sha256').update(project).digest('hex').slice(0, 16)}.json`);
   later(t, () => rmSync(note, { force: true }));
@@ -74,6 +75,22 @@ test('a second double click goes back to the board that runs; after an update th
   await third.ended;
   assert.match(await start().said, new RegExp(RUNS));
   assert.deepEqual([read().origin, read().token === after.token], [after.origin, false], 'its pages cannot follow, so they are shut out');
+});
+
+test('an AI may write, with keys and choices in a folder of the program, and only the home folder it was given is looked into', async (t) => {
+  const { home, read, start } = installed(t);
+  mkdirSync(join(home, '.claude/skills/ve'), { recursive: true });
+  writeFileSync(join(home, '.claude/skills/ve/SKILL.md'), '---\nname: ve\n---\nBo tròn mọi góc.');
+  assert.match(await start().said, new RegExp(RUNS));
+  const { origin, token } = read();
+  const call = async (path: string, body?: object) =>
+    (await fetch(`${origin}/api/${path}`, { headers: { authorization: `Bearer ${token}` }, ...(body && { method: 'PUT', body: JSON.stringify(body) }) })).json() as Promise<any>;
+  assert.equal((await call('project')).writes, true);
+  const found = await call('lore') as { id: string; place: string }[];
+  assert.deepEqual(found.map(({ place }) => place), ['~/.claude/skills/ve/SKILL.md'], 'nothing of whoever runs this test');
+  await call('lore/on', { ids: [found[0]!.id] });
+  const own = join(home, process.platform === 'darwin' ? 'Library/Application Support' : process.platform === 'win32' ? '' : '.config', 'Asset Board/writers');
+  assert.deepEqual(readdirSync(own), ['lore']);
 });
 
 test('half a build that a start left behind does not stop the next one', async (t) => {

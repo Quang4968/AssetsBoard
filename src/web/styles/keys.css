@@ -1,0 +1,14 @@
+/* The window for a key, see panels/keys.ts. The frame around it is in panels.css. */
+.key { width: 520px; }
+.key-facts { display: grid; gap: 7px; margin: 0; padding: 10px 12px; border-radius: var(--r-m); background: var(--well); }
+.key-facts > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; }
+.key-facts dt { font-weight: 600; }
+.key-facts dd { margin: 0; }
+.key-steps { display: grid; gap: 9px; margin: 0; padding: 0 0 0 20px; }
+.key-steps > li { padding-left: 4px; }
+.key-steps .field { margin-top: 6px; }
+.key-page { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.key-page .btn:disabled { opacity: 1; }
+/* Nobody who looks over the shoulder shall read it. */
+.key-field { font-family: var(--mono); -webkit-text-security: disc; }
+.key .connect-ways { align-items: center; }

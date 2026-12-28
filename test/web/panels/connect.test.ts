@@ -189,6 +189,47 @@ act('the account can be looked at without asking for anything', async () => {
   assert.equal(await requests(), 0);
 });
 
+/** Asks for the account to write with, as the box does. */
+const write = () => js(`{ const { connect } = await import(performance.getEntriesByType('resource').find(({ name }) => name.endsWith('/panels/connect.js')).name); window.asking = connect(desk, 'write'); 0 }`);
+
+act('asked for writing the window speaks of that, offers nobody else, and the yes holds for the drawing too', async () => {
+  await open('board=empty&keys=&painter=out');
+  await write();
+  await see(`document.querySelector('dialog.connect')?.open`, 'the window');
+  const buttons = () => js(`[...document.querySelectorAll('dialog.connect .connect-ways button')].filter((one) => one.checkVisibility()).map((one) => one.textContent)`);
+  for (const [patch, says, button] of [
+    [{ state: 'missing' }, /Cần app ChatGPT để viết/, 'Tải app ChatGPT'], [{ state: 'old' }, /chưa viết giúp được/, 'Tải bản mới'], [{ state: 'free' }, /Gói miễn phí chưa viết ở đây được.*chọn AI khác/, null],
+    [{ state: 'spent' }, /chọn AI khác/, null], [{ state: 'capped' }, /chọn AI khác/, null],
+    [{ state: 'ready', pays: 'credits' }, /Viết tiếp sẽ trừ vào credit/, 'Viết bằng credit'], [{ pays: 'api' }, /mỗi lần viết tính tiền theo giá API/, 'Viết, trả tiền theo lần'],
+    [{ pays: 'plan' }, /skill và ghi nhớ dùng kèm được gửi tới ChatGPT/, 'Viết bằng tài khoản này'],
+  ] as const) {
+    await be(patch);
+    assert.match(await text(), says);
+    assert.deepEqual(await buttons(), button ? [button] : []);
+    assert.doesNotMatch(await text(), /[Vv]ẽ (tiếp|bằng|giúp|ảnh)|iVisual/);
+  }
+  await press('Viết bằng tài khoản này', 'dialog');
+  assert.deepEqual([await js('(await asking).pays'), await js('store.get().view.artist')], ['plan', null]);
+  await asks();
+  await see(`disk.log.some((call) => call.startsWith('draw'))`, 'it is drawn, without a question');
+  await write();
+  assert.deepEqual([await js('(await asking).pays'), await isOpen()], ['plan', false]);
+});
+
+act('where each answer costs money a yes to a few words is none to a picture, and one to a picture counts for words', async () => {
+  await open('board=empty&keys=&painter=ready');
+  await be({ pays: 'api' });
+  await write();
+  await press('Viết, trả tiền theo lần', 'dialog');
+  await write();
+  assert.deepEqual([await js('(await asking).pays'), await isOpen()], ['api', false], 'not asked twice for the same');
+  await asks();
+  await press('Vẽ, trả tiền theo ảnh', 'dialog');
+  await see(`disk.log.some((call) => call.startsWith('draw'))`, 'it is drawn');
+  await write();
+  assert.deepEqual([await js('(await asking).pays'), await isOpen()], ['api', false]);
+});
+
 act('where the server does not know ChatGPT nothing speaks of it', async () => {
   await open('');
   await js('desk.prompt.many()');
@@ -236,4 +277,27 @@ act('the words of a part that was refused are about that part again, and those o
   await refused(`(_one, two) => ({ also: [two.id] })`);
   await words();
   assert.equal(await js(`[...document.querySelectorAll('.prompt-from .seg button')].find((one) => one.getAttribute('aria-pressed') === 'true').textContent`), 'Gộp thành một');
+});
+
+act('whoever has pressed a button there goes on typing where they were', async () => {
+  await open('painter=ready');
+  await js(`store.setView({ chosen: ['v5x0'] }); desk.prompt.open('gấu bông')`);
+  await page.key('Enter');
+  await see(`document.querySelector('dialog.connect .btn.main')?.disabled === false`, 'the button');
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await see(`!document.querySelector('dialog.connect') && document.activeElement.id === 'prompt-text'`, 'the keyboard back in the box');
+  await page.key('b');
+  assert.equal(await js(`document.getElementById('prompt-text').value`), 'gấu bôngb');
+});
+
+act('once it is agreed to the box is away, and the next key is one for the canvas', async () => {
+  await open('painter=ready');
+  await js(`desk.prompt.open('thỏ bông')`);
+  await page.key('Enter');
+  await see(`document.querySelector('dialog.connect .btn.main')?.disabled === false`, 'the button');
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await see('!desk.prompt.isOpen()', 'the box to fold');
+  await page.key('p');
+  assert.equal(await js('store.get().view.left'), 'items');
+  assert.doesNotMatch(await js(`store.get().notices.map(({ text }) => text).join()`), /cửa sổ khác/);
 });

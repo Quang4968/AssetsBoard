@@ -1,6 +1,6 @@
 /** The page's only way to the server. */
 import { newId } from '../../core/ids.ts';
-import type { Api, BoardFull, InboxFile, Painter, Project, ServerEvent } from '../../shared/types.ts';
+import type { Api, BoardFull, InboxFile, Lore, Painter, Project, ServerEvent, Writer, Written } from '../../shared/types.ts';
 
 /** Something was refused, by the server or before it was asked. `message` is a sentence for the person. status 0: the server did not answer. */
 export class ApiError extends Error {
@@ -25,6 +25,8 @@ export interface Connection extends Api { events(listen: (event: ServerEvent) =>
 /** Waits between tries, in ms. The last one repeats. */
 export const RETRY = [1000, 2000, 5000, 10_000];
 const TIMEOUT = 30_000;
+/** An AI takes its time, and the server tells when it takes too long. */
+const LONG = 200_000;
 /** ms without the line of events until the server counts as lost. When it is there, a browser has the line back after about three seconds. */
 const PATIENCE = 5000;
 /** A `keepalive` request arrives even when the page closes right after it, but browsers hold only 64 KB of them at a time. */
@@ -32,12 +34,12 @@ const KEEPALIVE = 60_000;
 const SILENT = 'Không kết nối được với Asset Board. Hãy thử lại; vẫn không được thì đóng rồi mở lại.';
 const broken = (status: number) => `Asset Board gặp lỗi (mã ${status}). Hãy thử lại; vẫn lỗi thì đóng rồi mở lại.`;
 
-/** `quick`: a small write that must not be lost with the page. */
-async function ask(address: string, options: RequestInit = {}, quick = false): Promise<Response> {
-  const send = (keepalive: boolean) => fetch(address, { ...options, keepalive, signal: AbortSignal.timeout(TIMEOUT) });
+/** `quick`: a small write that must not be lost with the page. `never`: tells that nobody wants the answer any more. */
+async function ask(address: string, options: RequestInit = {}, quick = false, never?: AbortSignal): Promise<Response> {
+  const send = (keepalive: boolean) => fetch(address, { ...options, keepalive, signal: never ? AbortSignal.any([never, AbortSignal.timeout(LONG)]) : AbortSignal.timeout(TIMEOUT) });
   // The browser refuses a quick write at once when others already fill the 64 KB; then it goes the ordinary way.
   const again = (error: unknown) => { if (quick && error instanceof TypeError) return send(false); throw error; };
-  const response = await send(quick).catch(again).catch((error: unknown) => { throw new ApiError(0, SILENT, error); });
+  const response = await send(quick).catch(again).catch((error: unknown) => { throw never?.aborted ? new NeverMind() : new ApiError(0, SILENT, error); });
   if (!response.ok) throw new ApiError(response.status, await reason(response) ?? broken(response.status));
   return response;
 }
@@ -63,15 +65,15 @@ export function createApi(token: string): Connection {
   let unanswered = () => {};
   const told = (error: unknown) => { if (isSilent(error)) unanswered(); throw error; };
 
-  function call(method: string, parts: string[], body?: unknown, query = ''): Promise<Response> {
+  function call(method: string, parts: string[], body?: unknown, query = '', never?: AbortSignal): Promise<Response> {
     const address = `/api/${path(parts)}${query}`;
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'X-Page': page };
-    if (body instanceof Blob) return ask(address, { method, headers: { ...headers, 'Content-Type': 'image/png' }, body }).catch(told);
+    if (body instanceof Blob) return ask(address, { method, headers: { ...headers, 'Content-Type': body.type || 'image/png' }, body }).catch(told);
     if (body === undefined) return ask(address, { method, headers }).catch(told);
     const json = new TextEncoder().encode(JSON.stringify(body));
     // Sending a POST twice would make two boards.
     const quick = method !== 'POST' && json.length < KEEPALIVE;
-    return ask(address, { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: json }, quick).catch(told);
+    return ask(address, { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: json }, quick, never).catch(told);
   }
   const get = async <T>(...parts: string[]): Promise<T> => read((await call('GET', parts)).json() as Promise<T>);
   const send = async (method: string, parts: string[], body?: unknown): Promise<void> => { await call(method, parts, body); };
@@ -134,6 +136,15 @@ export function createApi(token: string): Connection {
     report: (rows) => send('PUT', ['reports'], rows),
     agree: (isOn) => send('PUT', ['reports', 'on'], { isOn }),
     draw: async (slug, requests, terms) => read((await call('POST', ['boards', slug, 'draw'], { requests, terms })).json()),
+    write: async (slug, by, wish, terms, signal) => read<Written>((await call('POST', ['boards', slug, 'write'], { by, wish, terms }, '', signal)).json()),
+    writers: () => get<Writer[]>('writers'),
+    keepKey: async (id, key) => read<Writer[]>((await call('PUT', ['writers', id], { key })).json()),
+    openKeyPage: (id) => send('POST', ['writers', id, 'page']),
+    lore: () => get<Lore[]>('lore'),
+    readLore: async (id) => (await get<{ text: string }>('lore', id)).text,
+    lend: (ids) => send('PUT', ['lore', 'on'], { ids }),
+    bringLore: async (name, data) => { await call('POST', ['lore'], new Blob([data], { type: 'application/octet-stream' }), `?name=${encodeURIComponent(name)}`); },
+    dropLore: (id) => send('DELETE', ['lore', id]),
     pictureUrl: (slug, folder, file) => picture('boards', slug, folder, file),
     refUrl: (styleId, file) => picture('styles', styleId, 'refs', file),
     events,

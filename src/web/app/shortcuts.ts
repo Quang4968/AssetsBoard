@@ -20,7 +20,7 @@ export const SHORTCUTS: [what: string, keys: string][] = [
   ['Nhắc ảnh khác trong mô tả', '@'], ['Thử nhiều màu một lần', '<màu>'], ['Vẽ lại từ ảnh đang chọn', 'R'], ['Tạo thêm bản mới', 'N'],
   ['Lấy lại câu mô tả', 'L'], ['Sửa ảnh', 'E'], ['Cắt khung', 'C'], ['So với ảnh gốc, so hai ảnh', 'V'], ['Ảnh kế tiếp, ảnh trước', `Tab, ${shifted('Tab')}`],
   ['Chọn hết', command('A')], ['Chọn thêm', `${SHIFT} hoặc ${COMMAND} và bấm`], ['Chọn một vùng', 'Kéo trên nền'],
-  ['Dời từng chút', `Mũi tên, ${SHIFT} dời 10`], ['Xếp lại', 'A'], ['Hoàn tác, làm lại', `${command('Z')}, ${both('Z')}`],
+  ['Dời từng chút', `Mũi tên, ${SHIFT} dời 10`], ['Xếp lại canvas, hoặc các ảnh đang chọn', 'A'], ['Hoàn tác, làm lại', `${command('Z')}, ${both('Z')}`],
   ['Xem hết, xem ảnh đang chọn', `F, ${shifted('F')}`], ['Phóng tới một ảnh', 'Bấm đúp'], ['Di chuyển', 'Cuộn, hoặc Space và kéo'],
   ['Phóng to, thu nhỏ, 100%', `${COMMAND} và cuộn, ${command('0')}`], ['Danh sách món', 'P'], ['Tìm món', command('F')], ['Xuất', command('E')],
   ['Dán danh sách món, dán ảnh', command('V')], ['Bỏ chọn, đóng', 'Esc'], ['Bảng phím tắt này', '?'],

@@ -151,7 +151,7 @@ act('on a small window, where the list lies over the board, it is the same', asy
   await page.size(560, 800);
   await see(`document.querySelector('.panels').dataset.room === 'small'`, 'a small window');
   await rest();
-  const id = await js<Id>(`[...document.querySelectorAll('.tile.new, .tile.picked')].find((one) => { const r = one.getBoundingClientRect(); return r.x > 330 && r.right < 550 && r.y > 200; }).dataset.id`);
+  const id = await js<Id>(`[...document.querySelectorAll('.tile.new, .tile.picked')].find((one) => { const r = one.getBoundingClientRect(); return r.x > 330 && r.right < 550; }).dataset.id`);
   const before = await places(id);
   await drop(id, await middle('.items-foot'));
   await lies(id, 'back');

@@ -24,8 +24,9 @@ const wrong = () => js<string[]>(`(() => {
   }
   return [...new Set(wrong)]; })()`);
 
-for (const [width, height] of [[1100, 420], [900, 460], [560, 420], [560, 600]] as const) {
-  act(`${width}x${height}: the last row is whole and free, with one line, with eight, and with a table of 40 items`, async () => {
+/** `more`: with the row that has an AI write. */
+for (const [width, height, more = ''] of [[1100, 420], [900, 460], [560, 420], [560, 600], [1100, 420, '&keys=gemini'], [560, 420, '&keys=gemini'], [560, 600, '&keys=gemini']] as const) {
+  act(`${width}x${height}${more}: the last row is whole and free, with one line, with eight, and with a table of 40 items`, async () => {
     await choose('v1x0');
     await begin();
     await page.type('đổi nơ sang màu đỏ');
@@ -45,11 +46,11 @@ for (const [width, height] of [[1100, 420], [900, 460], [560, 420], [560, 600]] 
     await js(`desk.prompt.many(store.get().open.items.map(({ id }) => id))`);
     assert.equal((await ticked()).length, 40);
     assert.deepEqual(await wrong(), [], 'the table');
-    assert.ok(await js<number>(`document.querySelector('.many-list').clientHeight - document.querySelector('.many thead').offsetHeight`) >= 60, 'at least two items show');
+    assert.ok(await js<number>(`document.querySelector('.many-list').clientHeight - document.querySelector('.many thead').offsetHeight`) >= (more && height < 480 ? 28 : 60), 'at least two items show, or one where an AI has a row as well');
     await page.key('ArrowDown');
     await page.type(`\n${LINES}`);
     assert.deepEqual(await wrong(), [], 'the table and eight lines');
-  }, 'items=40', [width, height]);
+  }, `items=40${more}`, [width, height]);
 }
 
 act('900x560: the line of a new mark comes into sight, also where the table leaves room for one only', async () => {
@@ -60,8 +61,8 @@ act('900x560: the line of a new mark comes into sight, also where the table leav
   assert.deepEqual(await wrong(), []);
 }, 'items=40', [900, 560]);
 
-for (const [width, height] of [[1100, 420], [560, 420], [560, 600]] as const) {
-  act(`${width}x${height}: the same with values, and with values, a table and eight lines at once`, async () => {
+for (const [width, height, more = ''] of [[1100, 420], [560, 420], [560, 600], [560, 420, '&keys=gemini'], [560, 600, '&keys=gemini']] as const) {
+  act(`${width}x${height}${more}: the same with values, and with values, a table and eight lines at once`, async () => {
     const seen = () => js<number[]>(`['.marks', '.values', '.many-list'].map((at) => document.querySelector(at).clientHeight)`);
     await choose('v1x0');
     await begin();
@@ -77,5 +78,5 @@ for (const [width, height] of [[1100, 420], [560, 420], [560, 600]] as const) {
     const [text, values, table] = await seen();
     assert.ok(text! >= 42 && values! >= 44 && table! >= 28, `of each something can be seen: ${text} ${values} ${table}`);
     assert.ok(await js(`(() => { const [field, card] = ['.values-one input', '.values'].map((at) => document.querySelector(at).getBoundingClientRect()); return field.top >= card.top && field.bottom <= card.bottom; })()`), 'a whole field of the values');
-  }, 'items=40', [width, height]);
+  }, `items=40${more}`, [width, height]);
 }

@@ -2,18 +2,25 @@
 import { readBoard, readItem, readLayout, readRequest, readStyle } from '../core/files.ts';
 import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
-import type { Report } from '../shared/types.ts';
+import type { Keyed, Report, Terms, Writer } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
+import { BRING_LIMIT, type Lores } from './lore.ts';
 import type { Painting } from './painting.ts';
 import type { OpenProject, Reader } from './project.ts';
 import type { Reporting } from './reports.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
 import { saveSingle } from './singles.ts';
+import { KEY_PAGES, type Writers } from './writers.ts';
+import { readWish, write } from './writing.ts';
 
 export interface Call extends Reader {
   query: URLSearchParams;
   json(): Promise<unknown>;
+  /** The body as it is, or a refusal with this sentence. */
+  bytes(limit: number, tooLarge: string): Promise<Buffer>;
+  /** Nobody waits for the answer any more. */
+  gone: AbortSignal;
   /** The body, which must be a PNG. */
   png(): Promise<Buffer>;
 }
@@ -38,7 +45,7 @@ const matching = <T extends { id: string }>(value: T, id: string): T => { if (va
 export type AskApi = (method: string, parts: string[], call: Call) => Promise<unknown>;
 
 /** `openAddress`: opens a page in the browser of the person. There whenever `project.painting` is. */
-export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}, reports?: Reporting): AskApi {
+export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}, reports?: Reporting, writing?: { writers: Writers; lores: Lores }): AskApi {
   const { disk, boards, styles, inbox, exports, painting, summary, load, change, changeThing, createBoard } = project;
   const onBoard = <T>(call: Call, slug: string, run: () => Promise<T>) => changeThing(call.page, `boards/${slug}`, run);
   const picture = (folder: 'images' | 'thumbs'): Route[2] => async (call, slug, file) => {
@@ -51,11 +58,20 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
     });
   };
   const painter = (): Painting => { if (painting) return painting; throw new Refusal(404, 'Ở đây không nhờ ChatGPT vẽ được. Hãy chép yêu cầu rồi dán vào chat.'); };
+  const mine = (): NonNullable<typeof writing> => { if (writing) return writing; throw new Refusal(404, 'Ở đây chưa nhờ AI viết mô tả được.'); };
+  const writer = (id: unknown): Writer['id'] => { if (id === 'chatgpt' || id === 'gemini' || id === 'claude') return id; throw broken(); };
+  const keyed = (id: unknown): Keyed => { const who = writer(id); if (who === 'chatgpt') throw broken(); return who; };
+  const termsIn = (value: unknown): Terms => {
+    const { who, pays: price } = Object(value) as { who?: unknown; pays?: unknown };
+    const pays = (['plan', 'unknown', 'credits', 'api'] as const).find((one) => one === price);
+    if (!pays || typeof who !== 'string') throw broken();
+    return { who, pays };
+  };
   const drop = (place: string[]) => change(() => disk.trash(place));
   const inInbox = (slug: string, file: string) => { if (isInboxName(file)) return ['boards', slug, 'inbox', file]; throw noFile(); };
 
   const routes: Route[] = [
-    ['GET', 'project', async (call) => ({ ...await summary(call), reports: reports?.state() ?? null })],
+    ['GET', 'project', async (call) => ({ ...await summary(call), reports: reports?.state() ?? null, writes: writing !== undefined })],
     ['POST', 'boards', async (call) => {
       const { name: title, styleId = null } = Object(await call.json()) as { name?: unknown; styleId?: unknown };
       if (typeof title !== 'string' || !title.trim()) throw new Refusal(400, 'Board cần có tên.');
@@ -89,15 +105,34 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
     }],
     ['POST', 'boards/:/draw', async (call, slug) => {
       const { requests, terms } = Object(await call.json()) as { requests?: unknown; terms?: unknown };
-      const ids = list(requests).map(name);
-      const { who, pays: price } = Object(terms) as { who?: unknown; pays?: unknown };
-      const pays = (['plan', 'unknown', 'credits', 'api'] as const).find((one) => one === price);
-      if (!pays || typeof who !== 'string') throw broken();
+      const [ids, agreed] = [list(requests).map(name), termsIn(terms)];
       const { draw } = painter();
       // Of two windows only the one that writes: the other one would have the same pictures drawn again.
       await change(() => boards.mustExist(slug));
-      return draw(slug, ids, { who, pays });
+      return draw(slug, ids, agreed);
     }],
+    // Skills, notes and keys belong to this machine and not to the project. So these need no lock.
+    ['POST', 'boards/:/write', async (call, slug) => {
+      const { by, wish, terms } = Object(await call.json()) as { by?: unknown; wish?: unknown; terms?: unknown };
+      const { writers, lores } = mine();
+      return write(project, writers, lores, slug, writer(by), readWish(wish), terms == null ? null : termsIn(terms), call.gone);
+    }],
+    ['GET', 'writers', () => mine().writers.list()],
+    ['PUT', 'writers/:', async (call, id) => {
+      const { key } = Object(await call.json()) as { key?: unknown };
+      if (key !== null && typeof key !== 'string') throw broken();
+      await mine().writers.keep(keyed(id), key);
+      return mine().writers.list();
+    }],
+    ['POST', 'writers/:/page', async (_, id) => { mine(); openAddress(KEY_PAGES[keyed(id)]); }],
+    ['GET', 'lore', () => mine().lores.list()],
+    ['GET', 'lore/:', async (_, id) => ({ text: await mine().lores.read(id) })],
+    ['PUT', 'lore/on', async (call) => {
+      const { ids } = Object(await call.json()) as { ids?: unknown };
+      await mine().lores.choose(list(ids).map(name));
+    }],
+    ['POST', 'lore', async (call) => ({ id: await mine().lores.bring(call.query.get('name') ?? '', await call.bytes(BRING_LIMIT, 'File này lớn hơn 5 MB nên không thêm được.')) })],
+    ['DELETE', 'lore/:', (_, id) => mine().lores.drop(id)],
     ['GET', 'painter', () => painter().look()],
     ['POST', 'painter/signin', () => painter().signIn()],
     // The address stands here and not in the call: nobody shall have any other page opened.

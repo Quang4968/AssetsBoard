@@ -239,7 +239,7 @@ test('a board that cannot be saved is not left behind', async () => {
 
 test('a new board is opened and listed, and starts as the last one was set', async () => {
   const { disk, store } = await open(three());
-  const settings = { styleId: 's1', variants: 5, mode: 'single', template: 'Vẽ <ten>' } as const;
+  const settings = { styleId: 's1', variants: 5, mode: 'single', order: 'own', template: 'Vẽ <ten>' } as const;
   store.setBoard({ ...settings, export: { pattern: '{ten}-{so2}', square: true } });
   await store.createBoard('Zoo');
   const { open: now, project } = store.get();

@@ -110,12 +110,13 @@ const LIKE = /(?:^|\s+)(?:(?:cùng|theo|giống|như|kiểu|với|bằng|của|t
  * The item for what a person typed, in clean words: its picture is drawn from the typed ones, see Shot.wish. A mark that has one value says that one,
  * of several nobody knows which.
  */
-export function itemFor(full: BoardFull, { text, values }: Extract<Ask, { kind: 'new' }>): TableRow {
+export function itemFor(full: BoardFull, { text, values, idea }: Extract<Ask, { kind: 'new' }>): TableRow {
   const [first = {}, ...others] = fillings(text, values);
   const sure = Object.fromEntries(Object.entries(first).filter(([mark, value]) => others.every((way) => way[mark] === value)));
   const words = filled(text, sure);
   const whole = bare(words, full);
   const row = rowOf(whole || ownMarks(text).join(', '));
+  if (idea) return { ...row, name: itemFor(full, { kind: 'new', text: idea, values }).name || row.name, note: oneLine(whole) };
   // "Gấu trúc như @Gấu bông 1" is a panda. The other one only says how it shall look, and that goes into the note.
   const { name } = rowOf(bare(words.split(LIKE, 1)[0]!, full));
   return name && name !== row.name ? { ...row, name, note: oneLine(whole) } : row;

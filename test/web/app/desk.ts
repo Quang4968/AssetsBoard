@@ -50,7 +50,7 @@ export async function deskOn(disk: World) {
   const { store } = page;
   const asked: unknown[][] = [];
   const note = (what: string) => (...args: unknown[]) => { asked.push([what, ...args]); };
-  const parts = { canvas: { look: note('look'), reveal: note('reveal') }, prompt: { open: note('open'), many: note('many'), isOpen: () => false }, room: () => 'wide' };
+  const parts = { canvas: { look: note('look'), reveal: note('reveal'), makeRoom(made: string[]) { const does = store.get().open?.board.order !== 'own'; if (does) asked.push(['makeRoom', made]); return does; } }, crop: { isOn: () => false }, prompt: { open: note('open'), many: note('many'), isOpen: () => false }, room: () => 'wide' };
   const root = new Thing();
   const act = createActions({ store, root, ...parts } as unknown as Desk);
   return {

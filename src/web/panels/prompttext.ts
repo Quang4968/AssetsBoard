@@ -19,6 +19,8 @@ export interface PromptText {
   own(): string[];
   /** Other words take the place of those that stand there. `before`: see `stood`. */
   put(words: string, before?: string | null): void;
+  /** The same thing said otherwise: whatever it names stays known. */
+  say(words: string): void;
   /** The sentence that the board had before another one was begun here. Null when none was. */
   stood(): string | null;
   /** The board's sentence is the one that stands here, or the one it had when that was given up. */
@@ -65,6 +67,7 @@ export function promptText({ get, setBoard }: Store, typed: (adds: boolean) => v
       read();
       stood = before;
     },
+    say(next) { field.put(names.spoken(next)); read(); },
     follow(open) {
       const isRenamed = names.follow(open);
       const { template } = open.board;

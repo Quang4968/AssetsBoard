@@ -1,9 +1,8 @@
 /** The menus of the canvas: of pictures, of the ground beside them, and the ways to put pictures in order. */
-import type { Arrangement } from '../../core/arrange.ts';
 import { isDone } from '../../core/board.ts';
 import { coming, pictureOf } from '../../core/request.ts';
 import { askable, tally } from '../../core/tally.ts';
-import type { Backdrop, Id, VariantState } from '../../shared/types.ts';
+import type { Arrangement, Backdrop, Id, VariantState } from '../../shared/types.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
 import { wayOf } from '../app/way.ts';
@@ -103,8 +102,12 @@ const ARRANGEMENTS: [Arrangement, string][] = [
   ['item', 'Theo món'], ['origin', 'Theo ảnh gốc'], ['tidy', 'Gọn tại chỗ'], ['grid', 'Lưới'], ['row', 'Một hàng'], ['column', 'Một cột'],
 ];
 /** The ways to put pictures in order, under a button. */
-export function arrangeMenu({ menus, canvas }: Desk, button: HTMLElement): void {
-  const last = canvas.arranged();
-  menus.open(button, ARRANGEMENTS.map(([kind, text]) =>
-    ({ text, icon: kind === 'origin' ? 'flow' : 'grid', on: kind === last, act: () => canvas.arrange(kind) })));
+export function arrangeMenu({ menus, canvas, store }: Desk, button: HTMLElement): void {
+  const now = store.get().open?.board.order;
+  const lines = ARRANGEMENTS.map(([kind, text]): MenuLine => ({ text, icon: kind === 'origin' ? 'flow' : 'grid', on: kind === now, act: () => canvas.arrange(kind) }));
+  menus.open(button, [
+    ...lines, '-',
+    { text: 'Tự xếp mỗi khi tạo ảnh', on: now !== 'own', act: () => store.setBoard({ order: now === 'own' ? 'item' : 'own' }) },
+    { text: 'Trả ảnh về chỗ trước khi tự xếp', icon: 'undo', off: !canvas.mayPutBack(), act: () => canvas.putBack() },
+  ]);
 }

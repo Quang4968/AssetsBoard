@@ -1,9 +1,9 @@
 /** The box at the bottom: a person says there what shall be drawn. A new item, new versions of the chosen pictures, or a whole list of items. */
 import { isShown } from '../../core/board.ts';
 import { DEFAULT_TEMPLATE } from '../../core/defaults.ts';
-import { hasMark } from '../../core/prompt.ts';
+import { hasMark, hasNote } from '../../core/prompt.ts';
 import { unfilled } from '../../core/words.ts';
-import type { AppState, Ask, Id } from '../../shared/types.ts';
+import type { AppState, Ask, Id, Wish } from '../../shared/types.ts';
 import { h } from '../app/dom.ts';
 import type { Desk, PromptView } from '../app/desk.ts';
 import type { Panel } from './kit.ts';
@@ -17,6 +17,8 @@ import { createAskedFor } from './promptsent.ts';
 import { promptText } from './prompttext.ts';
 import { topRow } from './prompttop.ts';
 import { example } from './promptwords.ts';
+import { writerRow } from './promptwriter.ts';
+import { createWriting } from './promptwriting.ts';
 import { valuesCard } from './values.ts';
 
 /** The keyboard is on the screen and covers half of it. It comes when the person taps the text. */
@@ -49,20 +51,22 @@ export function promptBox(desk: Desk): Panel & PromptView {
   /** The sentence of a picture that was brought back. Put away as it came, it has had its day: the next picture gets no words nobody typed for it. */
   let brought: string | null = null;
 
-  const text = promptText(store, (adds) => { asked.touch(); if (text.isEmpty()) about = []; draw(adds); }, () => asked.needsSentence());
+  const text = promptText(store, (adds) => { writing.forget(); asked.touch(); if (text.isEmpty()) about = []; draw(adds); }, () => asked.needsSentence());
   const { field, isBatch } = text;
-  const put = (words: string, stood: string | null = null, part: Outline = null) => { asked.begin(); text.put(words, stood); brought = null; versions = 1; about = []; area = part; };
+  const put = (words: string, stood: string | null = null, part: Outline = null) => { writing.stop(); writing.forget(words); asked.begin(); text.put(words, stood); brought = null; versions = 1; about = []; area = part; };
   const putAside = () => { if ((!text.isEmpty() || area) && text.words() !== brought && !asked.isSent() && !isBatch()) aside = [text.words(), area]; };
   const back = () => { const [words, part] = aside ?? ['', null]; aside = null; put(words, null, part); };
 
   /** The person set something beside the text. */
   const changed = () => { brought = null; asked.touch(); draw(); };
   const line = promptLine(desk, () => unfold(), () => many());
-  const top = topRow(desk, { fold: () => fold(), join(on) { together = on; changed(); }, whole() { area = null; changed(); } });
+  const top = topRow(desk, { fold: () => fold(), join(on) { writing.stop(); together = on; changed(); }, whole() { writing.stop(); area = null; changed(); } });
   const table = manyTable(desk, changed);
   const card = valuesCard(changed, () => field.input.focus());
+  const writing = createWriting(desk, { wish, tellsNotes: () => hasNote(text.words()), say(words) { text.say(words); brought = null; asked.touch(); return text.words(); }, send: () => send(true), changed: () => draw() });
+  const helper = writerRow(desk, writing, { sendAsIs: () => send(true), stop() { writing.stop(); draw(); } });
   const foot = footRow(desk, { send: () => send(), repeat(count) { versions = count; changed(); } });
-  const full = h('div', { class: 'prompt-full', hidden: true }, top.el, field.el, card.el, table.el, foot.el);
+  const full = h('div', { class: 'prompt-full', hidden: true }, top.el, field.el, card.el, table.el, helper.el, foot.el);
   const el = h('section', { class: 'prompt', 'aria-label': 'Mô tả ảnh cần vẽ' }, line.el, full);
   const mentions = mentionList(desk, el, field, text.names);
   const asked = createAskedFor(desk, { made, ended() { text.share(); draw(); } });
@@ -72,8 +76,13 @@ export function promptBox(desk: Desk): Panel & PromptView {
     const more = own.length ? { values: valuesOf(own), versions } : {};
     if (isBatch()) return { kind: 'items', items: table.ticked(), ...more };
     const pictures = idsOf(foundIn(state));
-    if (!pictures.length && !about.length) return { kind: 'new', text: text.words(), ...more };
+    if (!pictures.length && !about.length) return { kind: 'new', text: text.words(), idea: writing.idea(text.words()), ...more };
     return { kind: 'again', pictures, wish: text.words(), together: together && pictures.length > 1, area: areaOf(pictures), ...more };
+  }
+  function wish(): Wish {
+    const ask = askNow(store.get());
+    if (ask.kind === 'items') return { kind: 'notes', items: ask.items };
+    return { kind: 'words', words: text.words(), ...(ask.kind === 'again' ? { pictures: ask.pictures, together: ask.together, area: ask.area } : { pictures: [], together: false }) };
   }
   /** A value may name a picture with an `@`, like the text itself. */
   const valuesOf = (marks: string[]) => Object.fromEntries(Object.entries(card.of(marks)).map(([mark, values]) => [mark, values.map(text.names.stored)]));
@@ -98,7 +107,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
     const part = areaOf(idsOf(found));
     const hint = example(found.length, together, part !== null);
     if (input.placeholder !== hint) input.placeholder = hint;
-    input.readOnly = !project.writer;
+    input.readOnly = !project.writer || writing.isBusy();
     table.el.hidden = !batch;
     if (batch) table.update(open, project.writer);
     const own = text.own();
@@ -114,15 +123,18 @@ export function promptBox(desk: Desk): Panel & PromptView {
     // An empty table says itself what to do.
     const says = !text.isEmpty() && !(batch && table.isEmpty());
     const lacks = unfilled(text.words(), ask.values).length > 0;
-    foot.update(state, ask, store.planRequest(ask), { asked: says, lacks, busy: asked.isUnderWay(), sent: asked.isSent() });
+    foot.update(state, ask, store.planRequest(ask), { asked: says, lacks, busy: asked.isUnderWay(), sent: asked.isSent(), first: asked.isSent() ? null : writing.first(), waits: writing.isBusy() });
+    helper.el.hidden = !project.writes;
+    if (project.writes) helper.update(state, batch ? table.ticked().length : null, text.isEmpty());
     // The line or button that had the keyboard is gone.
-    if (held && !el.contains(document.activeElement)) input.focus({ preventScroll: true });
+    if (held && !(el.contains(document.activeElement) && document.activeElement!.checkVisibility())) input.focus({ preventScroll: true });
     mentions.follow(isWritten);
   }
 
   function unfold(types = true): void {
     desk.crop.leave();
     isOpen = true;
+    if (store.get().project?.writes) writing.look();
     draw();
     if (types) field.input.focus();
     if (!store.get().view.chosen.length || isBatch()) return;
@@ -136,6 +148,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
 
   function fold(): void {
     if (!isOpen) return;
+    writing.stop();
     const held = el.contains(document.activeElement);
     isOpen = false;
     about = [];
@@ -161,6 +174,8 @@ export function promptBox(desk: Desk): Panel & PromptView {
     } else if (open) text.follow(open);
     if (chosen === seen.chosen) return;
     seen.chosen = chosen;
+    // A list is about no picture.
+    if (!isBatch()) writing.stop();
     const left = about.filter((id) => open?.items.some(({ variants }) => variants.some((one) => one.id === id && isShown(one, view.rejected))));
     // Nobody chose anything: what is missing was taken away, e.g. in another window.
     const isTaken = isOpen && about.length > 0 && left.join() === chosen;
@@ -181,12 +196,15 @@ export function promptBox(desk: Desk): Panel & PromptView {
     table.show();
   }
 
-  function send(): void {
+  /** `asIs`: whatever has to be written is written, or the person wants it without. */
+  function send(asIs = false): void {
     const { open, project } = store.get();
-    if (!open || !project?.writer) return;
+    if (!open || !project?.writer || writing.isBusy()) return;
     text.share();
     draw();
-    if (!text.isEmpty() && !asked.isUnderWay() && !store.planRequest(askNow(store.get())).problem) asked.send();
+    if (!text.isEmpty() && !asked.isUnderWay() && !store.planRequest(askNow(store.get())).problem) {
+      if (!asIs && !asked.isSent() && writing.first()) writing.begin(true); else asked.send();
+    }
     draw();
   }
 
@@ -198,6 +216,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
     text.share();
     if (aside?.[0] === words) aside = null;
     if (!isLast) return;
+    writing.forget();
     const isAboutThem = ask.kind === 'again' && isOpen && idsOf(foundIn(store.get())).join() === ask.pictures.join();
     if (!isAboutThem) back();
     if (ask.kind === 'again') return;
@@ -215,7 +234,8 @@ export function promptBox(desk: Desk): Panel & PromptView {
     openFor(next) {
       store.setView({ chosen: [next.picture] });
       this.open();
-      // Words that were typed before the part was outlined are about it now.
+      // Words that were typed before the part was outlined are about it now, and those that an AI still writes are not.
+      writing.stop();
       area = next;
       brought = null;
       draw();

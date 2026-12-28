@@ -44,6 +44,21 @@ test('a picture that another window judged anew since stays as it is', async () 
   }
 });
 
+test('of the notes that an AI wrote those stay that another window has changed since, and the others go back', async () => {
+  for (const last of [true, false]) {
+    const at = await open(rows());
+    const { store, disk } = at;
+    const notes = () => store.get().open!.items.map(({ note }) => note);
+    store.editNotes(['i1', 'i2', 'i3'].map((id) => ({ id, note: `AI ${id}` })));
+    await store.flush();
+    await outside(disk, () => { const { items } = disk.boards.get('a')!; items.set('i2', { ...items.get('i2')!, note: 'của Lan' }); });
+    store.undo(last);
+    assert.deepEqual(notes(), ['', 'của Lan', '']);
+    store.redo();
+    assert.deepEqual(notes(), ['AI i1', 'của Lan', 'AI i3']);
+  }
+});
+
 test('a picture that was given to another item and settled there in another window stays there', async () => {
   const at = await open(rows());
   const { store, disk } = at;

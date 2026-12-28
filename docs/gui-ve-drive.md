@@ -14,7 +14,7 @@ danh, chỉ đăng nhập tài khoản sở hữu thư mục: với nhiều tài
 2. Trong thư mục, bấm **Mới > Google Trang tính** (New > Google Sheets). Đặt tên, ví dụ `Asset Board`.
 3. Trong bảng tính vừa tạo, mở **Tiện ích mở rộng > Apps Script** (Extensions > Apps Script). Xoá hết chữ có sẵn, dán toàn bộ file
    [drive/nhan.gs](../drive/nhan.gs), bấm biểu tượng **Lưu** (Save).
-4. Ở thanh trên cùng chọn hàm `caiDat` rồi bấm **Chạy** (Run). Google hỏi quyền thì chọn tài khoản của bạn. Hiện “Google chưa xác minh ứng dụng
+4. Ở thanh trên cùng chọn hàm `caiDat` rồi bấm **Chạy** (Run). Google hỏi quyền thì bấm **Xem xét quyền** (Review permissions), chọn tài khoản của bạn. Hiện “Google chưa xác minh ứng dụng
    này” là bình thường, vì ứng dụng chính là script bạn vừa dán: bấm **Nâng cao > Đi tới … (không an toàn) > Cho phép** (Advanced > Go to … (unsafe) >
    Allow). Chạy xong, bảng tính có thêm hai tab **Quyết định** và **Lỗi**.
 5. Bấm **Triển khai > Tạo bản triển khai mới** (Deploy > New deployment). Bấm bánh răng, chọn **Ứng dụng web** (Web app). **Thực thi dưới tên**
@@ -56,7 +56,7 @@ App chỉ gửi khi người dùng máy đó bấm **Đồng ý gửi**. Cửa s
 
 Cột **Máy** là 5 chữ ngẫu nhiên, mỗi máy một mã, không kèm tên người. Ai cần giúp thì đọc cho bạn mã ghi ở cuối cửa sổ hỏi để tìm đúng dòng.
 
-Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy.
+Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
 
 Bạn dời cột, thêm cột riêng như “Đã sửa”, đổi tên tab hay sắp xếp lại đều được: script tìm cột theo tiêu đề ở dòng 1, nên chỉ cần giữ nguyên chữ của các
 tiêu đề có sẵn.

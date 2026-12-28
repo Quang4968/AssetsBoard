@@ -5,7 +5,7 @@
 import { filesFor, type Place } from '../core/handover.ts';
 import { AT_ONCE } from '../shared/types.ts';
 import type { BoardFull, Id, Painter, Shot, StyleSet, Terms } from '../shared/types.ts';
-import type { ChatGpt } from './chatgpt.ts';
+import type { Account, ChatGpt } from './chatgpt.ts';
 import { sleep } from './tasks.ts';
 import { absent, capped, dearer, forFree, offline, signedOut, someoneElse, spent, Trouble, type About } from './trouble.ts';
 
@@ -32,7 +32,7 @@ export interface Painting {
 }
 
 export interface Parts {
-  chatgpt: ChatGpt;
+  chatgpt: Omit<ChatGpt, 'write'>;
   /** A board as it is on the disk now, and the styles. Fails when there is no such board. */
   read(slug: string): Promise<{ full: BoardFull; styles: StyleSet[] }>;
   /** Names of the files in the inbox of a board. */
@@ -71,6 +71,17 @@ const MOST_MISSED = 4;
 const AWAY = 'Không thấy thư mục của board nên ảnh vừa vẽ chưa có chỗ để. Asset Board đang đợi và thử lại.';
 const IN_VAIN = `ChatGPT thử ${MOST_TRIES} lần vẫn chưa vẽ được ảnh này. Vẽ lại sau, hoặc đổi mô tả.`;
 
+/** Why ChatGPT may not be asked for anything, whatever it is. What costs less than the person has agreed to is fine. */
+export function obstacleTo({ state, pays, who, back }: Account, agreed: Terms | null): Trouble | null {
+  if (state === 'spent') return spent(back);
+  if (state === 'capped') return capped();
+  if (state === 'free') return forFree();
+  if (state === 'missing' || state === 'old') return absent();
+  if (state !== 'ready') return signedOut();
+  if (who !== agreed?.who) return someoneElse();
+  return pays === 'plan' || pays === agreed.pays || (pays === 'unknown' && agreed.pays === 'credits') ? null : dearer();
+}
+
 export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, changed, failed, log, pauses = PAUSES }: Parts): Painting {
   /** What is drawn now or waits for its turn, the first one first. By board and file. */
   const jobs = new Map<string, Job>();
@@ -100,18 +111,6 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
   const tell = () => { if (!stopped) changed(); };
   const queued = () => [...jobs.values()].filter(({ hasBegun }) => !hasBegun);
 
-  /** Why nothing may be begun, whatever it is. What costs less than the person has agreed to is fine. */
-  function obstacle(): Trouble | null {
-    const { state, pays, who, back } = chatgpt.account();
-    if (state === 'spent') return spent(back);
-    if (state === 'capped') return capped();
-    if (state === 'free') return forFree();
-    if (state === 'missing' || state === 'old') return absent();
-    if (state !== 'ready') return signedOut();
-    if (who !== agreed?.who) return someoneElse();
-    return pays === 'plan' || pays === agreed.pays || (pays === 'unknown' && agreed.pays === 'credits') ? null : dearer();
-  }
-
   /** Begins as many as there is room for. */
   function go(): void {
     const waiting = queued();
@@ -124,7 +123,7 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     }
     if (state === 'offline') { hold(offline().message); return; }
     if (state === 'signing') { hold('Đang chờ bạn đăng nhập ChatGPT'); return; }
-    const no = obstacle();
+    const no = obstacleTo(chatgpt.account(), agreed);
     if (no) {
       const now = performance.now();
       const isDue = ({ until }: Job) => until <= now;

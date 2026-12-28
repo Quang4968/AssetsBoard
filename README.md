@@ -9,7 +9,7 @@ Canvas để làm ảnh item cho game: dán danh sách món, nhờ ChatGPT trên
 
 Dành cho máy Mac chip Apple (M1 trở lên), macOS 13 trở lên. Muốn vẽ ảnh thì cần thêm app ChatGPT, xem mục dưới.
 
-1. Tải và mở [Asset-Board-0.2.0-mac.dmg](release/Asset-Board-0.2.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
+1. Tải và mở [Asset-Board-0.3.0-mac.dmg](release/Asset-Board-0.3.0-mac.dmg), kéo **Asset Board** vào thư mục Applications, rồi mở nó ở đó.
 2. macOS báo không xác minh được app, vì app nội bộ chưa đăng ký với Apple. Bấm **Xong**, mở Cài đặt hệ thống > Quyền riêng tư & Bảo mật,
    kéo xuống dưới rồi bấm **Vẫn mở**. Máy hỏi mật khẩu thì nhập mật khẩu đăng nhập máy. Từ lần sau bấm đúp là mở.
 
@@ -39,10 +39,22 @@ Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của
 
 Trong bản chạy trên trình duyệt, máy Mac cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual. Trên Windows chưa có.
 
+## Nhờ AI viết mô tả
+
+Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT viết thành câu mô tả đủ dáng, chất liệu và màu, rồi ChatGPT vẽ theo câu đó.
+
+1. Mở khung mô tả, gõ ý của bạn rồi bấm **Nhờ ChatGPT viết rõ hơn**. Nút ghi tên AI đang chọn, bấm mũi tên bên cạnh để đổi. Lần đầu
+   chọn Gemini hoặc Claude, một cửa sổ chỉ cách lấy khoá. Gemini có khoá miễn phí, Claude tính tiền từng câu, ChatGPT dùng luôn tài khoản đang vẽ.
+2. Đọc lại, sửa nếu cần, rồi bấm vẽ. Không ưng thì bấm **Lấy lại câu của tôi**. Không muốn đọc lại thì bật **Viết xong vẽ luôn** trong menu bên cạnh.
+3. Muốn AI viết theo cách của nhóm bạn thì mở **Skill và ghi nhớ dùng kèm…** trong menu đó, đánh dấu những gì cho nó đọc.
+
+Với khoá Gemini miễn phí, Google có thể dùng và đọc những gì gửi đi, nên game chưa ra mắt thì đừng dùng khoá đó. Cách lấy khoá, giá, skill, những gì gửi
+đi và cách xử lý khi lỗi: [docs/nho-ai-viet.md](docs/nho-ai-viet.md).
+
 ## Dữ liệu gửi về nhóm làm app
 
 Lần đầu mở, board có thể hỏi bạn có đồng ý gửi lựa chọn và lỗi về cho nhóm làm app không. Chỉ khi bạn bấm **Đồng ý gửi** thì board mới gửi: bạn
-nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
+nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
 lỗi gặp phải và ChatGPT có nối được không. Board không gửi ảnh, tài khoản, e-mail và đường dẫn trên máy.
 
 Đổi lại lúc nào cũng được: mở cửa sổ **Phím tắt** (`?`), bấm **Dữ liệu gửi về nhóm làm app…** Ai lo phần nhận dữ liệu thì xem
@@ -77,8 +89,8 @@ node mo-board.mjs /duong/dan/toi/project
    ảnh sửa tay chuyển vào `asset-board/trash/`, board có báo.
 
 Ảnh có sẵn thì kéo từ máy vào canvas: thả lên ảnh nào là vào món đó, thả ra chỗ trống thì board hỏi ảnh của món nào. Kéo ảnh trên
-canvas đi đâu cũng được, vị trí được lưu lại; thả ảnh lên một dòng của danh sách món thì ảnh sang món đó. Bấm chuột phải để xem mọi
-việc làm được với một ảnh.
+canvas đi đâu cũng được, ảnh nằm yên ở đó tới lần canvas tự xếp sau (xem [Canvas tự xếp](#canvas-tự-xếp)); thả ảnh lên một dòng của
+danh sách món thì ảnh sang món đó. Bấm chuột phải để xem mọi việc làm được với một ảnh.
 
 | Phím | Việc |
 | --- | --- |
@@ -92,11 +104,24 @@ việc làm được với một ảnh.
 | `Tab` | Sang ảnh kế tiếp |
 | `Shift` và bấm, hoặc kéo trên nền | Chọn nhiều ảnh |
 | Cuộn, `⌘` và cuộn | Di chuyển, phóng to thu nhỏ |
-| `F`, `A` | Xem hết, xếp lại |
-| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa tạo: các ô chờ biến mất, ChatGPT dừng vẽ. Đã gửi vào chat của iVisual thì ảnh vẫn có thể về |
+| `F`, `A` | Xem hết, xếp lại cả canvas. Đang chọn từ hai ảnh thì `A` chỉ xếp các ảnh đó |
+| `⌘Z` | Hoàn tác, kể cả yêu cầu vừa tạo: các ô chờ biến mất, ảnh khác về chỗ cũ, ChatGPT dừng vẽ. Đã gửi vào chat của iVisual thì ảnh vẫn có thể về |
 | `?` | Xem hết các phím |
 
 Trên Windows dùng `Ctrl` thay cho `⌘`. Phím tắt không ăn thì tắt bộ gõ tiếng Việt (Unikey, EVKey) rồi nhấn lại.
+
+## Canvas tự xếp
+
+Mỗi lần tạo ảnh, board xếp lại cả canvas cho dễ nhìn: ô chờ đứng bên phải ảnh gốc, ảnh cùng một món nằm gần nhau, rồi màn hình chuyển
+tới chỗ ảnh đang vẽ.
+
+- **Trả ảnh về chỗ cũ**: bấm **Trả về chỗ cũ** trong thông báo vừa hiện, hoặc bấm nút **Tự xếp** (hình ba ô nối nhau) ở góc phải trên rồi chọn
+  **Trả ảnh về chỗ trước khi tự xếp**. Ảnh đang nhờ vẽ vẫn về, và từ đó board này không tự xếp nữa. Còn `⌘Z` thì bỏ luôn yêu cầu vừa tạo.
+- **Tắt hoặc bật lại cho một board**: bấm nút **Tự xếp**, chọn **Tự xếp mỗi khi tạo ảnh**. Mỗi board nhớ riêng, ai làm chung board đó
+  cũng theo.
+- **Đổi cách xếp**: trong menu đó chọn **Theo món**, **Theo ảnh gốc**, **Lưới**… Những lần sau board xếp theo cách đó.
+- **Làm chung qua Git**: hai người cùng nhờ vẽ một lúc thì sau khi gộp, board tự xếp lại một lần, hai máy thấy như nhau. Mọi người nên
+  cùng lên bản mới, vì bản cũ sửa board thì lựa chọn tắt tự xếp bị mất.
 
 ## Sửa, so và thử nhiều bản
 
@@ -147,3 +172,13 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `desktop/` | App cho Mac: cửa sổ, menu, nhớ thư mục đang mở, và cách đóng gói |
 | `drive/` | Script nhận quyết định và lỗi, dán vào bảng tính trên Google |
 | `dev/` | Trang giả làm iVisual, agent giả, các vòng đi thử `flow*.mjs`, công cụ chụp màn hình |
+
+Phần nhờ AI viết mô tả nằm ở nhiều chỗ:
+
+| File | Nội dung |
+| --- | --- |
+| `src/core/writing.ts`, `src/core/lore.ts` | Câu hỏi gửi cho AI và cách đọc câu trả lời; đọc skill, ghi nhớ và giới hạn độ dài |
+| `src/server/writers.ts`, `keyed.ts` | Các AI viết được, chỗ giữ khoá; gọi Gemini và Claude |
+| `src/server/lore.ts`, `writing.ts` | Tìm skill và ghi nhớ trên máy; gom mô tả, ảnh và phong cách cho một lần viết |
+| `src/web/app/writing.ts`, `way.ts` | Phía trang: gọi server, nhớ ai viết |
+| `src/web/panels/promptwriter.ts`, `lore.ts`, `keys.ts` | Hàng nút trong khung mô tả, cửa sổ **Skill và ghi nhớ**, cửa sổ khoá |

@@ -55,12 +55,16 @@ function folderOf(path) {
 /** Whoever has this app and nothing else can have pictures drawn: with the ChatGPT of this machine. */
 const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExternal(address); }, ...(options.quiet && options.codex && { program: [options.codex] }) };
 
-/** Where the server keeps what is still to be told. It goes the way of the browser, which knows the proxy of the system. */
-const reports = { folder: join(app.getPath('userData'), 'reports'), fetch: (address, more) => net.fetch(address, more), ...(options.quiet && { address: options.reports ?? '' }) };
+/** A folder of this app, and the way of the browser to the web: that one knows the proxy of the system. */
+const ways = (name) => ({ folder: join(app.getPath('userData'), name), fetch: (address, more) => net.fetch(address, more) });
+/** What is still to be told to the makers. */
+const reports = { ...ways('reports'), ...(options.quiet && { address: options.reports ?? '' }) };
+/** The AIs that write descriptions, and what the person lends to them. A test never looks into the home folder of whoever runs it. */
+const writers = { ...ways('writers'), ...(options.quiet && { home: join(app.getPath('userData'), 'home') }) };
 
 async function start(folder) {
   if (folder === HOME) await mkdir(folder, { recursive: true });
-  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, chatgpt, reports, log });
+  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, chatgpt, reports, writers, log });
   // A network disk may never answer, and everything else waits for this, even the end.
   const server = await Promise.race([starting, sleep(GONE)]);
   if (server) return { folder, server };

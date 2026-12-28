@@ -1,6 +1,6 @@
 /** Changes to the items of the open board, and taking them back. */
 import { withRoomFor } from '../../core/places.ts';
-import { add, addVariants, apply, bring, bringVersion, carry, edit, giveUp, invert, move, pick, reject, remove, shift, type Change } from '../../core/board.ts';
+import { add, addVariants, apply, bring, bringVersion, carry, describe, edit, giveUp, invert, move, pick, reject, remove, shift, type Change } from '../../core/board.ts';
 import type { BoardFull, Id, Item, Layout, Request, Store, TableRow, Variant } from '../../shared/types.ts';
 import type { Saving } from './saving.ts';
 import type { State } from './state.ts';
@@ -10,7 +10,7 @@ export interface Arrival { itemId: Id; variant: Variant }
 /** What a person did that is no step of a board, and the step before it. */
 interface Beside { back(): boolean; after: Change | undefined }
 
-type Actions = 'addItems' | 'editItem' | 'removeItems' | 'moveItem' | 'togglePick' | 'toggleReject' | 'movePictures' | 'place' | 'undo' | 'redo';
+type Actions = 'addItems' | 'editItem' | 'editNotes' | 'removeItems' | 'moveItem' | 'togglePick' | 'toggleReject' | 'movePictures' | 'place' | 'placeAround' | 'undo' | 'redo';
 export interface Edits extends Pick<Store, Actions> {
   /** Shows a changed board and saves it in a moment. */
   put(open: BoardFull): void;
@@ -129,10 +129,13 @@ export function createEdits(state: State, saving: Saving): Edits {
       const next = apply(open, invert(back));
       const kept = step.type === 'add' ? step.items.filter(({ id }) => rowOf(next, id)).length : 0;
       if (next !== open) mine.redo.push(step);
-      else if (!kept && last) { state.notify('info', NOTHING_LEFT); break; }
+      // What they put somewhere lies elsewhere by now, through another window: to take back the step before that in its place would surprise them.
+      else if (!kept && (last || step.type === 'shift' || (step.type === 'ask' && step.places))) { state.notify('info', NOTHING_LEFT); break; }
       else if (!kept) continue; // What it was about is gone, e.g. removed in another window.
       put(withRoomFor(open, next, were.get(step)));
-      if (step.type === 'ask') { state.askedNoMore(step.request); state.notify('info', next.requests.find(({ id }) => id === step.request)?.by ? STOPPED : GIVEN_UP); }
+      // When all its pictures are here only what lies elsewhere since then goes back.
+      if (step.type === 'ask' && next.requests === open.requests) state.notify('info', 'Ảnh đã về chỗ cũ. Các ảnh vừa vẽ vẫn còn.');
+      else if (step.type === 'ask') { state.askedNoMore(step.request); state.notify('info', next.requests.find(({ id }) => id === step.request)?.by ? STOPPED : GIVEN_UP); }
       if (kept) state.notify('info', `Giữ lại ${kept} món vì đã có ảnh. Muốn bỏ hẳn thì xoá món đó khỏi board.`);
       return;
     }
@@ -207,7 +210,8 @@ export function createEdits(state: State, saving: Saving): Edits {
     coming(job) {
       const mine = way = { job, after: newest(), over: asides.at(-1) };
       const ended = () => { if (way === mine) way = null; };
-      job.then(ended, ended);
+      // What was begun later is still on its way: from here on an undo is meant for that.
+      job.then(() => { if (way && way !== mine) Object.assign(way, { after: newest(), over: asides.at(-1) }); ended(); }, ended);
     },
     asked(request) {
       const { open } = state.get();
@@ -227,12 +231,21 @@ export function createEdits(state: State, saving: Saving): Edits {
     },
     addItems: (rows) => { const step = change((open) => add(open, rows)); return step?.type === 'add' ? step.items.map(({ id }) => id) : []; },
     editItem(id, patch) { change((open) => edit(open, id, patch), true); },
+    editNotes(notes) { change((open) => describe(open, notes)); },
     removeItems(ids) { change((open) => remove(open, ids)); },
     moveItem(id, toIndex) { change((open) => move(open, id, toIndex)); },
     togglePick(pictures) { change((open) => pick(open, pictures)); },
     toggleReject(pictures) { change((open) => reject(open, pictures)); },
     movePictures(pictures, toItemId) { change((open) => carry(open, pictures, toItemId)); },
     place(places, joins) { change((open) => shift(open, places), joins); },
+    placeAround(places) {
+      const last = newest();
+      const step = change((open) => shift(open, places));
+      if (step?.type !== 'shift' || last?.type !== 'ask') return;
+      const both = { ...last, places: step.places };
+      steps().undo.splice(-2, 2, both);
+      if (way?.after === last) way.after = both;
+    },
     giveUp: (request) => change((open) => giveUp(open, request)) !== null,
   };
 }

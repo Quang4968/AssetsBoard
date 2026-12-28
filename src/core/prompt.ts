@@ -14,6 +14,8 @@ const LED = new RegExp(`(\\s*[([]\\s*|\\s*[,;:]\\s*|\\s+[-–—]\\s+|\\s*)${MAR
 
 /** Whether the text speaks of every item: it has a mark for their name or their note. */
 export const hasMark = (template: string): boolean => [...template.matchAll(MARK)].some(([, mark]) => meaning(mark!));
+/** Whether it says what an item looks like. Without that mark a note is never heard of. */
+export const hasNote = (template: string): boolean => [...template.matchAll(MARK)].some(([, mark]) => meaning(mark!) === 'note');
 
 /** What a person typed, as one line that cannot end a block of code in the text for the agent. */
 export const plain = (text: string, glue?: string): string => oneLine(text.replaceAll('`', ''), glue);

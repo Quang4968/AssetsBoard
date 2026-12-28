@@ -85,7 +85,6 @@ function createGuides({ world, at }: Surface): { show(lines: Box[]): void } {
 /** Spans a rectangle from a point of the canvas to the pointer. What it touches is chosen, together with `kept`. `before`: what was chosen when it began. */
 export function spanArea(surface: Surface, tiles: Tiles, from: Spot, { before, kept }: { before: Id[]; kept: Id[] }, choose: (pictures: Id[]) => void): Drag {
   const el = h('div', { class: 'marquee' });
-  const list = tiles.list();
   surface.el.append(el);
   return {
     follow(at) {
@@ -94,7 +93,8 @@ export function spanArea(surface: Surface, tiles: Tiles, from: Spot, { before, k
       const { x: left, y: top, scale } = surface.at();
       const [width, height] = [box.w * scale, box.h * scale];
       Object.assign(el.style, { left: `${left + box.x * scale}px`, top: `${top + box.y * scale}px`, width: `${width}px`, height: `${height}px` });
-      choose([...new Set([...kept, ...list.filter((tile) => meets(tile, box)).map(({ id }) => id)])]);
+      // Pictures may come or go elsewhere meanwhile: what counts is where they are seen.
+      choose([...new Set([...kept, ...tiles.list().filter((tile) => meets(tile, box)).map(({ id }) => id)])]);
       return true;
     },
     end(keep) {

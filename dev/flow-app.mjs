@@ -1,10 +1,12 @@
 // The packed app the way a person has it: its very first start, a whole job, the menu, another folder, quitting in the middle of something, and
 // the starts after that. Looks at the files on the disk and at the log of the app.
 //   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app> [--shots <folder>] [--keep] [--go-on]
-// On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, and whatever it would ask a person or
-// put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, and the sheet of whoever makes this app is dev/fake-drive.mjs.
+// On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, so no skill or note of a real person is
+// ever read, and whatever it would ask a person or put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, Gemini is
+// played here, and the sheet of whoever makes this app is dev/fake-drive.mjs.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
 import { fakeDrive } from './fake-drive.mjs';
@@ -37,15 +39,31 @@ const drive = await fakeDrive();
 /** What has come into the sheet so far, as "Việc: Món". */
 const told = () => drive.rows('Quyết định').map((row) => (row['Món'] ? `${row['Việc']}: ${row['Món']}` : row['Việc']));
 
+const KEY = 'AIzaSy-key-of-the-app-0123456789xyz7';
+/** Gemini. It knows one key, and adds something to the words of the person. */
+const gemini = createServer(async (request, response) => {
+  let body = '';
+  for await (const part of request) body += part;
+  const say = (status, json) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(json));
+  if (request.headers['x-goog-api-key'] !== KEY) { say(401, {}); return; }
+  if (!body) { say(200, { models: [] }); return; }
+  const [, words] = /The words of the artist:\n([^]*)$/.exec(JSON.parse(body).input[0].text);
+  say(200, { status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ text: `${words.trim()}, vải nhung` }) }] }] });
+});
+await new Promise((done) => { gemini.listen(0, '127.0.0.1', done); });
+const web = `http://127.0.0.1:${gemini.address().port}`;
+
 // ---------------------------------------------------------------- the app
 
 const ELECTRON = `process.getBuiltinModule('node:module').createRequire('/')('electron')`;
 
 /** Runs in the main process. Whatever would come up on the screen becomes a line in a file, which is still there when the app is not. */
-function standIn({ app, BrowserWindow, dialog, Menu, shell }, path, answers) {
+function standIn({ app, BrowserWindow, dialog, Menu, net, session, shell }, path, answers, web) {
   const { appendFileSync } = process.getBuiltinModule('node:fs');
   const note = (...what) => appendFileSync(path, `${JSON.stringify(what)}\n`);
   globalThis.answers = answers;
+  // The page keeps its key to itself. Whoever wants to ask the server something here needs it too.
+  void app.whenReady().then(() => session.defaultSession.webRequest.onBeforeSendHeaders(({ requestHeaders: { Authorization } }, go) => { globalThis.key = Authorization ?? globalThis.key; go({}); }));
   dialog.showMessageBox = async (...given) => {
     const { message, buttons, cancelId = 0 } = given.at(-1);
     note('asks', message, ...buttons);
@@ -60,6 +78,13 @@ function standIn({ app, BrowserWindow, dialog, Menu, shell }, path, answers) {
   dialog.showErrorBox = (title, text) => note('fails', title, text);
   shell.openPath = async (folder) => { note('opens', folder); return ''; };
   shell.openExternal = async (address) => { note('opens in the browser', new URL(address).host); };
+  // The way of the browser to the web, only not to Google. Anywhere else but on this machine it does not lead at all.
+  const { fetch } = net;
+  net.fetch = async (address, more) => {
+    const to = String(address).replace('https://generativelanguage.googleapis.com', web);
+    if (new URL(to).hostname !== '127.0.0.1') { note('wants to go to', new URL(to).host); throw new Error('no way out of the walk'); }
+    return fetch.call(net, to, more);
+  };
   app.showAboutPanel = () => note('tells about itself');
   BrowserWindow.prototype.setFullScreen = (isFull) => note('full screen', isFull);
   Menu.prototype.popup = function popup() { note('menu', ...this.items.filter(({ visible, type }) => visible && type !== 'separator').map(({ label }) => label)); };
@@ -99,7 +124,7 @@ async function start(...answers) {
   await main.send('Debugger.enable');
   await main.send('Runtime.runIfWaitingForDebugger');
   await waits;
-  const isSet = inside(standIn, notes, answers);
+  const isSet = inside(standIn, notes, answers, web);
   await main.send('Debugger.disable');
   await isSet;
 
@@ -219,6 +244,18 @@ await w.step('it asks whether it may tell its makers what is decided in it, and 
   await page.gone('dialog.reports');
 });
 
+await w.step('an AI may write in it, and skills and notes are looked for in a made-up home folder and never in the one of this machine', async () => {
+  const skill = (folder) => { mkdirSync(join(folder, '.agents/skills/ve'), { recursive: true }); writeFileSync(join(folder, '.agents/skills/ve/SKILL.md'), '---\nname: ve\n---\nBo tròn mọi góc.'); };
+  const found = async () => {
+    const [address, authorization] = await app.inside(({ BrowserWindow }) => [BrowserWindow.getAllWindows()[0].webContents.getURL(), globalThis.key]);
+    return (await fetch(new URL('/api/lore', address), { headers: { authorization } })).json();
+  };
+  skill(home);
+  same(await found(), [], 'what is found of the person');
+  skill(join(data, 'home'));
+  same((await found()).map(({ name }) => name), ['ve'], 'what is found of the made-up one');
+});
+
 await w.step('the whole job in it: a board, a list, a request, the pictures of ChatGPT, one of them settled and exported', async () => {
   await newBoard('Đồ chơi');
   await draw([['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']]);
@@ -264,6 +301,39 @@ await w.step('undo, redo and "Chọn hết" of the menu are for the canvas, but 
   await noted([['menu', 'Cắt', 'Chép', 'Dán', 'Chọn hết']], 'the menu of a text field');
   await app.pick('Sửa', 'Hoàn tác');
   await w.becomes(field('value'), '', 'the text after undo');
+});
+
+await w.step('Gemini writes with a key and ChatGPT with a skill, and both lie in the folder of the app', async () => {
+  const words = () => page.eval(`document.getElementById('prompt-text').value`);
+  const pickLine = async (line) => { await page.press('Chọn AI viết', '.prompt'); await page.press(line, '.menu'); };
+  await page.type('gấu bông đeo nơ');
+  await pickLine('Gemini, cần khoá');
+  await page.press('Mở Google AI Studio', 'dialog');
+  await noted([['opens in the browser', 'aistudio.google.com']], 'what comes up');
+  await page.tap('#key-text');
+  await page.type(KEY);
+  await page.press('Thử và lưu khoá', 'dialog');
+  await page.gone('dialog');
+  await page.press('Nhờ Gemini viết rõ hơn', '.prompt');
+  await w.becomes(words, 'gấu bông đeo nơ, vải nhung', 'the words of Gemini');
+
+  await pickLine('Skill và ghi nhớ dùng kèm…');
+  await page.shown('dialog .lore-line');
+  same((await page.texts('dialog .lore-line')).length, 1, 'skills in the window');
+  await page.tap('dialog .lore-line input');
+  await w.until(async () => (await page.texts('dialog .lore-foot')).join().includes('Đang kèm 1 mục'), 'what goes along');
+  await page.key('Escape');
+  await page.gone('dialog');
+  await pickLine('ChatGPT trên máy này');
+  await page.press('Nhờ ChatGPT viết bản khác', '.prompt');
+  await w.becomes(words, 'gấu bông đeo nơ, tròn và bóng', 'the words of ChatGPT');
+  check(readFileSync(`${scenario}.log`, 'utf8').includes('Bo tròn mọi góc.'), 'the skill did not go along');
+
+  same([files(join(data, 'writers')), statSync(join(data, 'writers/keys.json')).mode & 0o777], [['keys.json', 'lore'], 0o600], 'the folder for keys, and who may read them');
+  const inside = readdirSync(home, { recursive: true }).map((name) => join(home, name)).filter((path) => statSync(path).isFile());
+  for (const path of [...inside, join(data, 'asset-board.log')]) check(!readFileSync(path, 'latin1').includes(KEY), `the key stands in ${path}`);
+  await page.selectAll();
+  await page.key('Backspace');
 });
 
 await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and no line of the menu throws', async () => {
@@ -436,6 +506,8 @@ await w.step('a second start ends by itself, and the first one goes on', async (
 await w.step('what was decided has come into the sheet, and nothing of whose machine that is', async () => {
   // The last rows go when the app runs again.
   await open();
+  // Before the project is there the page does not know that anything is told at all.
+  await w.until(async () => await page.loaded() > 0, 'the board');
   await w.until(() => told().includes('Xuất ảnh') && told().filter((what) => what === 'Mở app').length > 2, 'the rows of the first hours');
   const [rows, words] = [told(), JSON.stringify([drive.rows('Quyết định'), drive.rows('Lỗi')])];
   for (const what of ['Nhờ vẽ: Gấu bông và Thỏ', 'Chốt ảnh: Gấu bông', 'Bỏ chốt: Gấu bông', 'Tạo board', 'Ảnh về: Gấu bông và Thỏ']) check(rows.includes(what), `not told: ${what}`);
@@ -448,5 +520,6 @@ await w.step('what was decided has come into the sheet, and nothing of whose mac
   await end(quit);
 });
 await drive.stop();
+gemini.close();
 
 await w.end();

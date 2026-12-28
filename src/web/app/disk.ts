@@ -3,6 +3,7 @@
  * is shown: what the files do not hold yet, and what somebody else changed in them meanwhile.
  */
 import { mergeBoard, same } from '../../core/merge.ts';
+import { tilesOf } from '../../core/places.ts';
 import { requestText } from '../../core/request.ts';
 import type { Api, BoardFull, Id, Project, Request, StyleSet } from '../../shared/types.ts';
 import { byId, filesOf, hold, joinBoard, joinStyles, knownNow, type Files, type Held, type Thing } from './joining.ts';
@@ -120,6 +121,8 @@ export function createDisk(state: State, api: Api): Disk {
       const fresh = { open: mergeBoard(theirs, theirs, theirs), files: filesOf(theirs) };
       // Another board may have its name by now.
       const both = kept?.open.board.id === theirs.board.id ? joinBoard(kept.open, kept.files, theirs, state.placed) : fresh;
+      // Whatever this page has put somewhere before is in the file. While that cannot be read the places found instead are nobody's wish.
+      if (both === fresh) for (const { id } of tilesOf(theirs)) state.placed.delete(id);
       files = both.files;
       return both.open;
     },

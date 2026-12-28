@@ -1,6 +1,5 @@
 /** What the parts of the page can ask of each other: canvas, box, cards and bars. Each puts itself in when it is mounted. */
-import type { Arrangement } from '../../core/arrange.ts';
-import type { Ask, Id, Pixels, Spot, Store } from '../../shared/types.ts';
+import type { Arrangement, Ask, Id, Pixels, Spot, Store } from '../../shared/types.ts';
 import { createActions } from './actions.ts';
 import { createMenus, type Menus } from './menu.ts';
 
@@ -21,10 +20,16 @@ export interface CanvasView {
   zoomBy(steps: 1 | -1): void;
   scale(): number;
   onScale(listen: (scale: number) => void): void;
-  /** Puts the chosen pictures in order, or all of them when fewer than two are chosen. Without a kind: straightened, or as the last time. */
+  /** Puts the chosen pictures in order, or all of them when fewer than two are chosen. Without a kind: straightened, or the way the board is kept in order. */
   arrange(kind?: Arrangement): void;
-  /** How all pictures were put in order the last time. */
-  arranged(): Arrangement;
+  /**
+   * New pictures were asked for: everything is put in order around them the way this board is kept, and these are shown with what they are drawn from. That stays
+   * where it is on the screen when there is room for all of them. False when nothing may move here now: then somebody else has to show them.
+   */
+  makeRoom(made: Id[]): boolean;
+  /** Puts everything back where the person had it before it was put in order by itself, or where it lay right before the last time, and leaves it there from now on. */
+  putBack(isLast?: boolean): void;
+  mayPutBack(): boolean;
   /** The point of the canvas in the middle of the free space. */
   middle(): Spot;
   /** The point of the canvas under a point of the window. */

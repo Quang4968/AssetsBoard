@@ -30,6 +30,25 @@ export function toCopy(text = ''): HTMLElement {
   return el;
 }
 
+/**
+ * ms. A window that asks for something comes a while after the press that called for it, and by then the person may be typing again, or clicks a second time. What
+ * they press in this time was not meant for it, and it could cost them something. The same goes for other buttons in the place of those that stood there.
+ */
+export const EARLY = 600;
+/** For such a window: a key that is held down says nothing. */
+export const ignoreHeld = (event: KeyboardEvent): void => { if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault(); };
+/** Such a window is there once in each page: a second press gets the answer to the first one. */
+export function onceInEach<A extends unknown[], T>(ask: (desk: Desk, ...about: A) => Promise<T>): (desk: Desk, ...about: A) => Promise<T> {
+  const asking = new WeakMap<Desk, Promise<T>>();
+  return (desk, ...about) => {
+    const known = asking.get(desk);
+    if (known) return known;
+    const mine = ask(desk, ...about).finally(() => { asking.delete(desk); });
+    asking.set(desk, mine);
+    return mine;
+  };
+}
+
 /** Runs something that can fail; the person sees why. */
 export async function attempt(store: Store, action: () => unknown): Promise<void> {
   try { await action(); } catch (error) { store.notify('error', sentence(error)); }

@@ -1,8 +1,8 @@
 /** Putting pictures in order: whatever they are and wherever they lie, none covers another and none is forgotten. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrange, flow, NAME, WIDE, type Arrangement, type Frame } from '../../src/core/arrange.ts';
-import type { Id, Spot } from '../../src/shared/types.ts';
+import { arrange, flow, NAME, WIDE, type Frame } from '../../src/core/arrange.ts';
+import type { Arrangement, Id, Spot } from '../../src/shared/types.ts';
 import { chance } from './sample.ts';
 
 const KINDS: Arrangement[] = ['item', 'origin', 'tidy', 'grid', 'row', 'column'];
@@ -42,16 +42,16 @@ test('every way gives every frame a place of its own, and frames that are in ord
   const random = chance(21);
   for (let round = 0; round < 500; round++) {
     const frames = some(random);
-    for (const kind of KINDS) for (const whole of [true, false]) {
-      const about = `${kind}${whole ? ' of all' : ''}, round ${round}`;
-      const places = arrange(kind, frames, whole);
+    for (const kind of KINDS) for (const [whole, calm] of [[true, false], [false, false], [true, true]] as const) {
+      const about = `${kind}${whole ? ' of all' : ''}${calm ? ' calmly' : ''}, round ${round}`;
+      const places = arrange(kind, frames, whole, calm);
       assert.deepEqual([...places.keys()].sort(), frames.map(({ id }) => id).sort(), about);
       const next = moved(frames, places);
       assert.equal(clash(next), null, about);
       assert.deepEqual(corner(next), whole && kind !== 'tidy' ? [0, 0] : corner(frames), `${about}: the corner`);
       assert.ok([...places.values()].flat().every(Number.isInteger), about);
-      assert.deepEqual(arrange(kind, next, whole), places, `${about}: a second time nothing moves`);
-      assert.deepEqual(arrange(kind, frames.toReversed(), whole).size, places.size);
+      assert.deepEqual(arrange(kind, next, whole, calm), places, `${about}: a second time nothing moves`);
+      assert.deepEqual(arrange(kind, frames.toReversed(), whole, calm).size, places.size);
     }
   }
 });
@@ -61,19 +61,6 @@ test('nothing to put in order, and a single frame', () => {
     assert.equal(arrange(kind, [], true).size, 0);
     assert.equal(say(kind, [frame('a', 7, -9)]), 'a 7,-9');
   }
-});
-
-test('by item: a line of versions for each, with room where an arrow runs', () => {
-  const [a, b, c] = [frame('a', 500, 40), frame('a2', 0, 0, { version: 2, from: 'a', h: 160 }), frame('a3', 9, 9, { version: 3 })];
-  const other = frame('b', 3, 3, { group: 1, w: 50 });
-  assert.equal(say('item', [other, c, b, a], true), 'a 0,0 a2 158,0 a3 270,0 b 414,0');
-  assert.equal(say('item', [other, c, b, a]), 'a 0,0 a2 158,0 a3 270,0 b 414,0', 'some of them from where they begin');
-  const many = Array.from({ length: 12 }, (_, n) => frame(`i${n}`, 0, 0, { group: n, h: n === 3 ? 160 : 100 }));
-  const places = arrange('item', many, true);
-  assert.deepEqual([places.get('i9'), places.get('i10')], [[1296, 0], [0, 226]], `lines of ${WIDE}, the next one below the tallest`);
-  assert.deepEqual(arrange('item', many, false).get('i11'), [11 * 144, 0], 'some of them stay on one line');
-  const long = arrange('item', Array.from({ length: 20 }, (_, n) => frame(`v${n}`, 0, 0, { version: n + 1 })), true);
-  assert.deepEqual([long.get('v11'), long.get('v12')], [[1232, 0], [0, 166]], 'one item with more than a line');
 });
 
 test('a large board is about as much wider than high as a screen', () => {

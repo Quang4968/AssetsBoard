@@ -77,9 +77,13 @@ const log = options.includes('--verbose') ? (line) => console.log(line) : undefi
 const token = last?.stamp ? last.token : undefined;
 // Nobody has tried it on Windows yet. Here people are used to iVisual: whoever wants ChatGPT to draw chooses it in the box.
 const chatgpt = process.platform === 'darwin' ? { openAddress: openThing } : undefined;
-/** The folder that the app for Mac has too: whoever was asked there, whether something may be told to the makers of this app, is not asked again. */
+/**
+ * The folder that the app for Mac has too: whoever was asked there, whether something may be told to the makers of this app, is not asked again, and a key for
+ * Gemini or Claude counts in both.
+ */
 const home = process.platform === 'darwin' ? join(homedir(), 'Library/Application Support') : process.platform === 'win32' ? process.env.APPDATA ?? homedir() : join(homedir(), '.config');
-const server = await startServer({ project, token, openFolder: openThing, chatgpt, reports: { folder: join(home, 'Asset Board/reports') }, log });
+const [reports, writers] = ['reports', 'writers'].map((name) => ({ folder: join(home, 'Asset Board', name) }));
+const server = await startServer({ project, token, openFolder: openThing, chatgpt, reports, writers: { ...writers, openAddress: openThing }, log });
 const address = server.address();
 rmSync(note, { force: true });
 writeFileSync(note, JSON.stringify({ origin: server.origin, token: server.token, address, pid: process.pid, stamp }), { mode: 0o600, flag: 'wx' });

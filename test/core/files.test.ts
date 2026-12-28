@@ -17,18 +17,19 @@ const refuses = (read: (json: unknown) => unknown, json: unknown, about: RegExp,
 
 test('a board without its optional fields gets the defaults', () => {
   assert.deepEqual(readBoard({ format: 1, id: 'b1' }), {
-    format: 1, id: 'b1', name: 'Board chưa đặt tên', styleId: null, variants: 2, mode: 'sheet', template: '<tên>, <mô tả>', export: DEFAULT_EXPORT,
+    format: 1, id: 'b1', name: 'Board chưa đặt tên', styleId: null, variants: 2, mode: 'sheet', order: 'item', template: '<tên>, <mô tả>', export: DEFAULT_EXPORT,
   });
 });
 
 test('one bad field of a board falls back, the others stay', () => {
-  const good = board([], { name: 'Bếp', styleId: 's1', variants: 8, mode: 'single', template: 'Một <ten>' }).board;
+  const good = board([], { name: 'Bếp', styleId: 's1', variants: 8, mode: 'single', order: 'grid', template: 'Một <ten>' }).board;
   assert.deepEqual(readBoard(good), good);
   const preset = { pattern: '{ten}', margin: 90, square: 'yes', overview: false };
-  assert.deepEqual(readBoard({ ...good, styleId: '../x', variants: 9, mode: 'both', template: ' ', export: preset, updatedAt: '2026-12-23', extra: 1 }), {
-    ...good, styleId: null, variants: 2, mode: 'sheet', template: '<tên>, <mô tả>', export: { ...DEFAULT_EXPORT, pattern: '{ten}', overview: false },
+  assert.deepEqual(readBoard({ ...good, styleId: '../x', variants: 9, mode: 'both', order: 'pile', template: ' ', export: preset, updatedAt: '2026-12-23', extra: 1 }), {
+    ...good, styleId: null, variants: 2, mode: 'sheet', order: 'item', template: '<tên>, <mô tả>', export: { ...DEFAULT_EXPORT, pattern: '{ten}', overview: false },
   });
   for (const variants of [0, 2.5, '3', null]) assert.equal(readBoard({ ...good, variants }).variants, 2);
+  for (const order of ['item', 'origin', 'tidy', 'row', 'column', 'own']) assert.equal(readBoard({ ...good, order }).order, order);
 });
 
 test('an item whose rank is missing or cannot be used comes last', () => {
@@ -209,7 +210,7 @@ test('writeJson gives the same text whatever the order of the fields', () => {
     assert.ok(!writeJson(value).includes('\r') && writeJson(value).endsWith('}\n'));
   });
   const keys = (text: string) => [...text.matchAll(/^ {2,6}"(\w+)":/gm)].map(([, key]) => key).join(' ');
-  assert.equal(keys(writeJson(values[0]!)), 'format id name styleId variants mode template export pattern useSize square margin overview');
+  assert.equal(keys(writeJson(values[0]!)), 'format id name styleId variants mode order template export pattern useSize square margin overview');
   const itself = 'format id rank code name note wanted size start variants';
   assert.equal(keys(writeJson(own)), `${itself} id file width height state slot requestId model parent check createdAt`);
   assert.equal(keys(writeJson(values[2]!)), 'format id mode styleId createdAt shots file items columns rows width height prompt from also named wish fill area extra state reason');

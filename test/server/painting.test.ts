@@ -177,7 +177,7 @@ suite('drawing', { concurrency: true }, () => {
     await until(() => it.prompts().length === AT_ONCE);
     it.set({ spent: true });
     await until(() => it.inbox().length === AT_ONCE + 5);
-    assert.ok(it.inbox().every((file) => /^Hết lượt vẽ của ChatGPT, có lại lúc /.test(it.said(file))));
+    assert.ok(it.inbox().every((file) => /^Hết lượt của ChatGPT, có lại lúc /.test(it.said(file))));
     assert.equal(it.prompts().length, AT_ONCE);
     await until(async () => (await it.page.ok<Painter>('GET', '/api/painter')).state === 'spent');
   });
@@ -204,7 +204,7 @@ suite('drawing', { concurrency: true }, () => {
     let one = await it.make('R001kqvm', 2);
     await it.draw('R001kqvm');
     await until(() => it.inbox().length === 2);
-    assert.match(it.said('R001kqvm-s01.error.txt'), /vẽ tiếp sẽ trừ vào credit đã mua\.$/);
+    assert.match(it.said('R001kqvm-s01.error.txt'), /làm tiếp sẽ trừ vào credit đã mua\.$/);
     assert.deepEqual(it.prompts(), []);
     for (const file of it.inbox()) one = await it.takeIn(one, file, 'failed');
     await it.save({ ...one, shots: one.shots.map((other) => ({ ...other, state: 'waiting' })) });
@@ -403,7 +403,7 @@ function queue(t: TestContext, count: number, more: Partial<Parts> = {}) {
     begun, landed, kept, waits, full, /** What was put where no picture came. */ said, /** So many were at work whenever one more was begun. */ crowds, state: 'ready' as Painter['state'], looks: 0, answer: (_prompt: string): Error | null => null, disk: (): Error | boolean => true,
     ask: () => painting.draw('a', ['R001kqvm'], terms('plan', 'a')),
   };
-  const chatgpt: ChatGpt = {
+  const chatgpt: Omit<ChatGpt, 'write'> = {
     account: () => ({ state: it.state, account: null, plan: 'plus', company: null, who: 'a', pays: 'plan', used: 1, back: null }), async look() { it.looks++; }, async signIn() {}, async stop() {},
     async draw({ prompt }) {
       begun.push(prompt);
@@ -577,7 +577,7 @@ suite('one project, two servers', { concurrency: true }, () => {
     const drawn: string[] = [];
     const account = () => ({ state: 'ready', account: null, plan: 'plus', company: null, who: 'a', pays: 'plan', used: 1, back: null }) as const;
     const chatgpt = (): ChatGpt => ({
-      account, async look() {}, async signIn() {}, async stop() {},
+      account, async look() {}, async signIn() {}, async stop() {}, write: () => Promise.reject(new Error('not asked here')),
       draw: ({ prompt }, signal) => { drawn.push(prompt); return new Promise((_, fail) => { signal.addEventListener('abort', () => fail(signal.reason as Error)); }); },
     });
     const project = openProject(folder, { readKey: '', opens: false, usual: 'chatgpt' }, () => {}, 60_000, { refresh: 40, retry: 30, dead: 200, alone }, chatgpt);

@@ -5,16 +5,23 @@
 import { aboutPicture, aboutRequest, arrived, boardChanged, decided, editedItem, type About, type Told } from '../../core/decisions.ts';
 import { pictureOf } from '../../core/request.ts';
 import type { AppState, Id, Painter, Report, Store } from '../../shared/types.ts';
+import { WHO } from '../panels/promptwords.ts';
 import { NeverMind } from './api.ts';
 
 /** ms: until what was done is handed over, until typing counts as over, and how long an error waits for the sentence the person gets for it. */
 const TIMES = { soon: 2000, typed: 4000, sentence: 300 };
 /** The intake tells of pictures that were refused. They are told one by one already, with the words they were asked for with. */
 const OF_PICTURES = /Không ra ảnh cho/;
+/** They were asked who shall draw, or what it may cost, and put the window away. */
+const LEFT = 'Đóng cửa sổ hỏi ChatGPT';
 const PAINTER: Partial<Record<Painter['state'], string>> = {
   missing: 'chưa có app ChatGPT', old: 'app ChatGPT không dùng được', out: 'chưa đăng nhập', signing: 'đang đăng nhập', offline: 'không có mạng', free: 'gói miễn phí',
   spent: 'hết lượt', capped: 'công ty hết hạn mức', ready: 'nối được',
 };
+
+/** What is decided on the page alone, where no call of the store could tell of it. */
+const alone = new Set<(what: string) => void>();
+export const tellOf = (what: string): void => { for (const hear of alone) hear(what); };
 
 interface Errors { onBug(heard: (error: unknown) => void): void }
 
@@ -97,8 +104,8 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
     say(rows);
     return result;
   };
-  /** What takes a while. `tell`: what came of it. `before`: the state it began with. */
-  const work = <A extends unknown[], T>(what: string, act: (...args: A) => Promise<T>, tell?: (result: T, before: AppState, ...args: A) => Told[]) => async (...args: A): Promise<T> => {
+  /** What takes a while. `tell`: what came of it. `before`: the state it began with. `left`: what to call it when the person thought better of it. */
+  const work = <A extends unknown[], T>(what: string, act: (...args: A) => Promise<T>, tell?: (result: T, before: AppState, ...args: A) => Told[], left = LEFT) => async (...args: A): Promise<T> => {
     rest();
     doing = what;
     const before = store.get();
@@ -107,8 +114,7 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
       if (tell && isOn()) say(tell(result, before, ...args));
       return result;
     } catch (error) {
-      // They were asked who shall draw, or what it may cost, and put the window away.
-      if (error instanceof NeverMind) say([did('Đóng cửa sổ hỏi ChatGPT', { more: painter || undefined })]);
+      if (error instanceof NeverMind) say([did(left, { more: left === LEFT ? painter || undefined : undefined })]);
       else wrong(what, error instanceof Error ? error.message : String(error), error);
       throw error;
     }
@@ -139,8 +145,8 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
     seen = state;
     // Another window that writes tells what it does itself.
     if (state.project?.writer) say(arrived(before.open, state.open, about()));
-    for (const { id, kind, text } of state.notices) {
-      if (kind === 'error' && !before.notices.some((one) => one.id === id) && !OF_PICTURES.test(text)) wrong('Thông báo', text);
+    for (const { id, kind, text, isPrivate } of state.notices) {
+      if (kind === 'error' && !isPrivate && !before.notices.some((one) => one.id === id) && !OF_PICTURES.test(text)) wrong('Thông báo', text);
     }
     const now = state.painter && PAINTER[state.painter.state];
     if (now && now !== painter) { painter = now; say([did('Nối với ChatGPT', { board: undefined, once: `ChatGPT ${now} ${new Date().toISOString().slice(0, 16)}`, more: now })]); }
@@ -150,6 +156,7 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
       say([did('Mở app', { more: `${boards.length} board, ${styles.length} bộ phong cách`, artist: (state.view.artist ?? usual) === 'chatgpt' ? 'ChatGPT' : 'iVisual' })]);
     }
   });
+  alone.add((what) => say([did(what)]));
   globalThis.window?.addEventListener('pagehide', () => { rest(); send(); });
 
   return {
@@ -170,10 +177,14 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
       store.editStyle(id, patch);
     },
     setView(patch) {
-      const { artist } = store.get().view;
+      const { artist, writer, writesFirst } = store.get().view;
       store.setView(patch);
       if (patch.artist && patch.artist !== artist) say([did('Đổi người vẽ', { artist: patch.artist === 'chatgpt' ? 'ChatGPT' : 'iVisual' })]);
+      if (patch.writer && patch.writer !== writer) say([did('Đổi người viết', { more: WHO[patch.writer] })]);
+      if (patch.writesFirst !== undefined && patch.writesFirst !== writesFirst) say([did(`${patch.writesFirst ? 'Bật' : 'Tắt'} viết xong vẽ luôn`)]);
     },
+    write: work('Nhờ AI viết mô tả', store.write, ({ lent }, _before, by, wish) =>
+      [did('Nhờ AI viết mô tả', { count: wish.kind === 'notes' ? wish.items.length : undefined, more: `${WHO[by]}${lent ? `, kèm ${lent} skill hoặc ghi nhớ` : ''}` })], 'Dừng AI đang viết'),
 
     makeRequest: work('Nhờ vẽ', store.makeRequest, ({ request: id }) => request('Nhờ vẽ', [id])),
     resumeRequests: work('Nhờ vẽ lại ảnh chưa ra', store.resumeRequests, (_line, _before, ids) => request('Nhờ vẽ lại ảnh chưa ra', ids)),

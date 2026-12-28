@@ -5,8 +5,8 @@ import { withPlaces } from '../../src/core/places.ts';
 import { between, byRank } from '../../src/core/rank.ts';
 import { byNumber } from '../../src/core/request.ts';
 import { FORMAT } from '../../src/shared/types.ts';
-import type { Artist, Board, BoardFull, Id, InboxFile, Item, Layout, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Variant } from '../../src/shared/types.ts';
-import { ApiError, type Connection } from '../../src/web/app/api.ts';
+import type { Artist, Board, BoardFull, Id, InboxFile, Item, Layout, Lore, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Terms, Variant, Wish, Writer, Written } from '../../src/shared/types.ts';
+import { ApiError, NeverMind, type Connection } from '../../src/web/app/api.ts';
 
 export const NOW = '2026-12-23T09:00:00.000Z';
 
@@ -21,6 +21,8 @@ export const shot = (file: string, items: Id[], patch: Partial<Shot> = {}): Shot
 export const request = (id: Id, shots: Shot[], patch: Partial<Request> = {}): Request => ({ format: FORMAT, id, mode: 'sheet', styleId: null, createdAt: NOW, shots, ...patch });
 export const painter = (patch: Partial<Painter> = {}): Painter =>
   ({ state: 'ready', account: 'lan@example.test', plan: 'plus', company: null, who: 'lan@example.test plus -', pays: 'plan', used: 21, back: null, drawing: [], waits: null, ...patch });
+export const lore = (id: Id, patch: Partial<Lore & { text: string }> = {}): Lore & { text?: string } =>
+  ({ id, from: 'claude', kind: 'skill', name: id, about: `Cách dùng ${id}`, of: null, isHere: false, place: `~/.claude/skills/${id}/SKILL.md`, size: 1200, isCut: false, isOn: false, ...patch });
 export const style = (id: Id, patch: Partial<StyleSet> = {}): StyleSet => ({ format: FORMAT, id, name: id, rules: 'soft', refs: [], ...patch });
 
 interface Folder {
@@ -51,6 +53,12 @@ export interface World {
   /** ChatGPT on this machine. Null: this server does not ask it. */
   painter: Painter | null;
   usual: Artist;
+  /** The AIs that may write, with the ends of their keys. Null: this server has none of it. `lore`: what of this machine can be lent to them, each with its text. */
+  writers: Writer[] | null;
+  lore: (Lore & { text?: string })[];
+  /** Every wish that came here, and what is made of the next one. */
+  wishes: { by: Writer['id']; wish: Wish; terms: Terms | null }[];
+  write: (wish: Wish, full: BoardFull) => Written;
   /** Null: nobody would get any. `told`: every row that came here. */
   reports: Reports | null;
   told: Report[];
@@ -92,6 +100,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
 
   const at = (slug: string) => { const found = it.boards.get(slug); if (!found) throw new ApiError(404, 'Không thấy board này nữa.'); return found; };
   const conflict = (what: string) => `${what} đang có xung đột Git.`;
+  const writing = () => { if (it.writers) return it.writers; throw new ApiError(404, 'Ở đây chưa nhờ AI viết mô tả được.'); };
 
   const call = async <T>(name: string, write: boolean, run: () => T): Promise<T> => {
     it.log.push(name);
@@ -160,7 +169,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         const reads = reading('styles');
         const usable = [...it.styles.values()].filter((one) => reads(`styles/${one.id}`, one));
         return {
-          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, usual: it.usual, reports: structuredClone(it.reports), styles: structuredClone(usable),
+          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, writes: it.writers !== null, usual: it.usual, reports: structuredClone(it.reports), styles: structuredClone(usable),
           boards: [...it.boards].map(([slug, { board, items }]) => ({ slug, name: board.name, items: items.size })),
         };
       }),
@@ -247,6 +256,35 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         it.painter = { ...it.painter!, drawing: [...new Set([...it.painter!.drawing, ...shots.map(({ file }) => file)])] };
         return structuredClone(it.painter);
       }),
+      write: (slug, by, wish, terms, signal) => {
+        const never = new Promise<never>((_, fail) => { signal.addEventListener('abort', () => fail(new NeverMind())); });
+        return Promise.race([never, call(`write ${by} ${wish.kind}`, false, () => {
+          const writer = writing().find(({ id }) => id === by);
+          if (by !== 'chatgpt' && !writer?.key) throw new ApiError(409, 'Chưa có khoá để hỏi AI này.');
+          if (by === 'chatgpt' && terms?.who !== it.painter?.who) throw new ApiError(409, 'ChatGPT trên máy này vừa đổi sang tài khoản khác.');
+          it.wishes.push(structuredClone({ by, wish, terms }));
+          return it.write(wish, full(slug));
+        })]);
+      },
+      writers: () => call('writers', false, () => structuredClone(writing())),
+      keepKey: (id, key) => call(`keepKey ${id}`, false, () => {
+        writing();
+        if (key !== null && !/^[\w.-]{20,300}$/.test(key.trim())) throw new ApiError(400, 'Đây không giống một khoá. Chép lại khoá rồi dán vào, không kèm chữ nào khác.');
+        it.writers = it.writers!.map((one) => (one.id === id ? { ...one, key: key?.trim().slice(-4) ?? null } : one));
+        return structuredClone(it.writers);
+      }),
+      openKeyPage: (id) => call(`openKeyPage ${id}`, false, () => { writing(); }),
+      lore: () => call('lore', false, () => { writing(); return it.lore.map(({ text: _, ...one }) => structuredClone(one)); }),
+      readLore: (id) => call(`readLore ${id}`, false, () => { const one = it.lore.find((each) => each.id === id); if (!one) throw new ApiError(404, 'Không thấy file này nữa. Có thể nó vừa bị xoá hoặc đổi tên.'); return one.text ?? one.about; }),
+      lend: (ids) => call(`lend ${ids.join()}`, false, () => { it.lore = it.lore.map((one) => ({ ...one, isOn: ids.includes(one.id) })); }),
+      bringLore: async (name, data) => {
+        const text = await data.text();
+        await call(`bringLore ${name}`, false, () => {
+          if (!/\.(md|txt|zip|skill)$/i.test(name)) throw new ApiError(415, 'Chỉ nhận file chữ (.md, .txt) hoặc skill nén (.zip, .skill).');
+          it.lore.push({ ...lore(`own${it.lore.length}`), from: 'own', kind: /\.(zip|skill)$/i.test(name) ? 'skill' : 'notes', name: name.replace(/\.\w+$/, ''), about: text.slice(0, 80), place: `~/Asset Board/lore/${name}`, size: text.length, isOn: true, text });
+        });
+      },
+      dropLore: (id) => call(`dropLore ${id}`, false, () => { it.lore = it.lore.filter((one) => one.id !== id || one.from !== 'own'); }),
       pictureUrl(slug, where, file) {
         const data = it.boards.get(slug)?.pictures.get(`${where}/${file}`);
         if (!data) return 'blob:nodedata:gone';
@@ -264,7 +302,9 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
 
   const it: World = {
     boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
-    writer: true, painter: null, usual: 'chatgpt', reports: null, told: [], greets: true, log: [], before: () => undefined, after: () => undefined, api,
+    writer: true, painter: null, usual: 'chatgpt', reports: null, told: [], writers: null, lore: [], wishes: [],
+    write: (wish, full) => (wish.kind === 'words' ? { kind: 'words', text: `${wish.words.trim()}, tròn và bóng`, lent: it.lore.filter(({ isOn }) => isOn).length }
+      : { kind: 'notes', lent: 0, notes: full.items.filter(({ id }) => wish.items.includes(id)).map(({ id, name, note }) => ({ id, note: `${note || name.toLowerCase()}, tròn và bóng` })) }), greets: true, log: [], before: () => undefined, after: () => undefined, api,
     emit(event) { for (const listen of [...lines.keys()]) listen(event); },
     tell() { for (const [listen, { news }] of [...lines]) for (const slug of news) { news.delete(slug); listen({ type: 'changed', slug }); } },
     lose() { for (const { lost } of [...lines.values()]) lost?.(); },

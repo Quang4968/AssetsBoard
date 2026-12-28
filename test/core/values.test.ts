@@ -101,6 +101,8 @@ test('the words behind a picture say its values too', () => {
 
 test('a new item is called by the words alone', () => {
   const full = board([item('a', { name: 'Thỏ', variants: [variant('w1')] })]);
+  assert.deepEqual([itemFor(full, { kind: 'new', text: 'Một quả lê vàng căng tròn, cuống nâu ngắn.', idea: 'quả lê vàng có lá' })].map(({ name, note }) => [name, note]),
+    [['Quả lê vàng có lá', 'Một quả lê vàng căng tròn, cuống nâu ngắn.']], 'called the way the person has called it, whatever an AI has made of that');
   const row = (text: string, values?: Ask['values']) => { const { name, note } = itemFor(full, { kind: 'new', text, values }); return `${name} | ${note}`; };
   assert.equal(row('Gấu bông <màu>, nơ như @[w1]', colours), 'Gấu bông | nơ như Thỏ');
   assert.equal(row('Gấu bông <màu>, nơ như @[w1]', { màu: ['đỏ'] }), 'Gấu bông đỏ | nơ như Thỏ', 'with one value it is that one');

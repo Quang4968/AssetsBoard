@@ -2,7 +2,7 @@
  * In the middle under the bars: what just happened, and quietly what is going on. The store lets a notice go after a while. An error, and one
  * that offers something as long as it holds, stay until they are closed.
  */
-import type { AppState, Notice } from '../../shared/types.ts';
+import type { AppState, Arrangement, Notice } from '../../shared/types.ts';
 import { BY_HAND } from '../app/chat.ts';
 import { h, icon, iconButton, keyed, setText, type Part } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
@@ -38,17 +38,21 @@ export function noticesPanel(desk: Desk): Panel {
     return { line: line.el };
   };
 
-  const make = ({ id, kind, text, offersAll, undoes, folder }: Notice): Part<Notice> => {
+  /** The board goes on being put in order by itself, only not this time. */
+  const goOn = (order: Arrangement) => { store.setBoard({ order }); store.notify('info', 'Lần tạo ảnh sau canvas lại tự xếp.'); };
+
+  const make = ({ id, kind, text, offersAll, undoes, putsBack, staysPut, folder }: Notice): Part<Notice> => {
     const stays = kind === 'error' || offersAll === true;
     const all = offersAll ? offerAll((ids) => void act.askAgain(ids)) : null;
     const room = BUTTONS - Number(stays) - Number(all !== null);
     const undo = undoes && room > 0 && button('Hoàn tác', () => store.undo(true));
     const way = folder && room > (undo ? 1 : 0) ? wayTo(folder) : {};
+    const order = putsBack ? button('Trả về chỗ cũ', () => desk.canvas.putBack(true)) : staysPut && button('Vẫn tự xếp', () => { store.dismiss(id); goOn(staysPut); });
     // A line that the clipboard did not take stands by itself, to be taken by hand.
     const [words, byHand] = text.startsWith(BY_HAND) ? [BY_HAND.trim(), text.slice(BY_HAND.length)] : [text, null];
     const el = h('div', { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : undefined },
       kind === 'error' && icon('alert'),
-      h('div', { class: 'notice-text' }, words, byHand && toCopy(byHand), all?.el, way.line), undo, way.button,
+      h('div', { class: 'notice-text' }, words, byHand && toCopy(byHand), all?.el, way.line), undo, order, way.button,
       stays && iconButton('close', 'Đóng thông báo', () => store.dismiss(id)));
     // The mouse leaves the keyboard where it is, e.g. in the text of the box.
     el.addEventListener('mousedown', (event) => { if ((event.target as Element).closest('button')) event.preventDefault(); });

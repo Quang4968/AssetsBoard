@@ -39,6 +39,9 @@ export interface StyleSet {
   refs: string[];
 }
 
+/** item: item by item, in each every picture with its new versions right behind it. origin: new versions to the right of what they come from. tidy: straightened where they lie. */
+export type Arrangement = 'item' | 'origin' | 'tidy' | 'grid' | 'row' | 'column';
+
 /** `asset-board/boards/<slug>/<slug>.assetboard` */
 export interface Board {
   format: number;
@@ -48,6 +51,8 @@ export interface Board {
   /** Pictures asked for per item and request. */
   variants: number;
   mode: ShotMode;
+  /** How everything on the canvas is put in order whenever pictures are asked for. own: not at all, somebody has laid it out themselves. */
+  order: Arrangement | 'own';
   /** Sentence with `<ten>`, `<mo_ta>` marks that starts every prompt. It can name pictures as `@[id]` and hold marks of the person's own. */
   template: string;
   export: ExportPreset;
@@ -96,6 +101,8 @@ export interface Layout {
    * come back with an undo.
    */
   places: Record<Id, Spot>;
+  /** Two people have moved the same pictures, and Git has made one file of both: that is the order of neither. Whoever reads it next puts it right. */
+  isMixed?: true;
 }
 /** Left top corner of a picture's frame, in whole px of the canvas. */
 export type Spot = [x: number, y: number];
@@ -218,6 +225,8 @@ export interface Project {
   opens: boolean;
   /** This server may ask ChatGPT on this machine to draw. */
   paints: boolean;
+  /** This server can have an AI write what a picture is drawn from. */
+  writes: boolean;
   /** Who draws as long as the person has not chosen. */
   usual: Artist;
   /** Whether what is decided and what goes wrong is told to whoever makes this app. Null where nobody would get it. */
@@ -262,6 +271,31 @@ export interface Report {
   once?: string;
 }
 
+/**
+ * Something an AI on this machine knows and the person can lend to whoever writes the prompts: a skill, or what was noted down about them or a project. Nothing of
+ * it goes anywhere unless they have chosen it.
+ */
+export interface Lore {
+  /** Stands for its file. */
+  id: Id;
+  /** Whose it is. shared: of every program on this machine. own: the person brought it. */
+  from: 'claude' | 'chatgpt' | 'gemini' | 'shared' | 'own';
+  kind: 'skill' | 'notes';
+  name: string;
+  /** What it says of itself. */
+  about: string;
+  /** The plugin or the project it belongs to, null for the person's own. */
+  of: string | null;
+  /** It belongs to the project that is open. */
+  isHere: boolean;
+  /** Where its file is, with ~ for the home folder. */
+  place: string;
+  /** Letters that go along. `isCut`: it has more, and they stay here. */
+  size: number;
+  isCut: boolean;
+  isOn: boolean;
+}
+
 /** ChatGPT on this machine, as far as the server knows it. */
 export interface Painter {
   /**
@@ -289,6 +323,17 @@ export interface Painter {
   /** Why nothing new is begun for now, as a sentence. It goes on by itself. */
   waits: string | null;
 }
+/** An AI that can write what a picture is drawn from. chatgpt: the one that draws as well, as Painter says. The others are asked with a key of the person's own. */
+export interface Writer {
+  id: 'chatgpt' | 'gemini' | 'claude';
+  /** The end of the key, to tell it from another one. Null when there is none, and for ChatGPT. */
+  key: string | null;
+}
+export type Keyed = Exclude<Writer['id'], 'chatgpt'>;
+/** words: better words in place of those that were typed, about these pictures or about something new. `area`: see Ask. notes: what each of these items looks like. */
+export type Wish = { kind: 'words'; words: string; pictures: Id[]; together: boolean; area?: string | null } | { kind: 'notes'; items: Id[] };
+/** What came of it. `lent`: how many skills and notes went along. */
+export type Written = { lent: number } & ({ kind: 'words'; text: string } | { kind: 'notes'; notes: { id: Id; note: string }[] });
 /** unknown: OpenAI does not say how much is left of the plan. Once it does, and nothing is left, whoever agreed to this is asked anew. */
 export type Pays = 'plan' | 'unknown' | 'credits' | 'api';
 /** What a person agrees to: whose account draws, and what a picture costs there. */
@@ -345,6 +390,15 @@ export type ServerEvent =
  * PUT    /api/reports                        Report[]                  (this and the next one only where Project.reports is there)
  * PUT    /api/reports/on                     {isOn}
  * POST   /api/boards/:slug/draw              {requests, terms}         -> Painter  (has ChatGPT draw what these requests wait for)
+ * POST   /api/boards/:slug/write             {by, wish, terms}         -> Written  (this one and all below only where Project.writes is true)
+ * GET    /api/writers                                                  -> Writer[]
+ * PUT    /api/writers/:id                    {key}                     -> Writer[]  (tries the key first; null forgets the one that is there)
+ * POST   /api/writers/:id/page                                         (opens the page where its keys are made, in the person's browser)
+ * GET    /api/lore                                                     -> Lore[]
+ * GET    /api/lore/:id                                                 -> {text}, just what goes along of it
+ * PUT    /api/lore/on                        {ids}
+ * POST   /api/lore?name=                     bytes of a text or a zip  -> {id}
+ * DELETE /api/lore/:id                                                 (only what the person brought)
  * GET    /img/<path under asset-board/>?k=<read key>                   -> picture, for <img>
  *
  * Every /api call carries `Authorization: Bearer <token>` and `X-Page: <page id>`; a write is announced as `changed`
@@ -392,6 +446,20 @@ export interface Api {
   report(rows: Report[]): Promise<void>;
   agree(isOn: boolean): Promise<void>;
   draw(slug: string, requests: Id[], terms: Terms): Promise<Painter>;
+  /** Fails with NeverMind once `signal` says that nobody wants it any more. `terms`: for ChatGPT alone. */
+  write(slug: string, by: Writer['id'], wish: Wish, terms: Terms | null, signal: AbortSignal): Promise<Written>;
+  writers(): Promise<Writer[]>;
+  /** The key is tried first. Null: the one that is there is forgotten. */
+  keepKey(id: Keyed, key: string | null): Promise<Writer[]>;
+  /** Opens the page where keys for this AI are made, in the person's browser. */
+  openKeyPage(id: Keyed): Promise<void>;
+  lore(): Promise<Lore[]>;
+  readLore(id: Id): Promise<string>;
+  /** These and no others go along from now on. */
+  lend(ids: Id[]): Promise<void>;
+  /** `name`: of the file. It is lent from then on. */
+  bringLore(name: string, data: Blob): Promise<void>;
+  dropLore(id: Id): Promise<void>;
   /** Address for an <img>. */
   pictureUrl(slug: string, folder: 'images' | 'thumbs', file: string): string;
   refUrl(styleId: Id, file: string): string;
@@ -507,6 +575,10 @@ export interface ViewState {
   pasting: string | null;
   /** Who shall draw, once the person has said so. See app/way.ts for what holds until then. */
   artist: Artist | null;
+  /** The same for who writes. */
+  writer: Writer['id'] | null;
+  /** Whatever is asked for is written by them first, and drawn from that. */
+  writesFirst: boolean;
 }
 
 export interface Notice {
@@ -519,9 +591,17 @@ export interface Notice {
   asks?: Id[];
   /** The notice has a button that takes back the last step. It goes with the next step. */
   undoes?: true;
+  /** Everything was put in order by itself. The notice has a button that puts it back where it lay before. */
+  putsBack?: true;
+  /** From now on everything stays where it is, see Board.order. The notice has a button to go on with the order it had until then. */
+  staysPut?: Arrangement;
   /** The notice has a button that opens this folder, where the page can do that. */
   folder?: string;
+  /** It names a file of the person's own that is no part of the project: whoever makes this app does not hear of it. */
+  isPrivate?: true;
 }
+
+export type NoticeMore = Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'putsBack' | 'staysPut' | 'folder' | 'isPrivate'>;
 
 export interface AppState {
   /** False until the project is loaded. */
@@ -540,6 +620,9 @@ export interface AppState {
   canRedo: boolean;
   /** Null where Project.paints is false, and until the server has told. */
   painter: Painter | null;
+  /** The AIs that can write what is drawn, and what of this machine can be lent to them. Null until somebody has asked, see Store.lookAtWriters. */
+  writers: Writer[] | null;
+  lore: Lore[] | null;
   /** Requests that ChatGPT was asked for and does not draw any more, e.g. because Asset Board was closed meanwhile. */
   left: Id[];
   /** What the module is doing in the background, e.g. taking in pictures. */
@@ -597,8 +680,8 @@ export type Ask = AskMore & (
    * the first. `area`: of the one picture only the outlined part, see Shot.area.
    */
   | { kind: 'again'; pictures: Id[]; wish: string; together: boolean; area?: string | null }
-  /** An item that is not on the board yet, in the person's own words. */
-  | { kind: 'new'; text: string });
+  /** An item that is not on the board yet. `idea`: what the person typed before an AI made `text` of it. The item is called after that. */
+  | { kind: 'new'; text: string; idea?: string });
 /** `line`: the sentence for the chat. */
 export interface Asked { line: string; request: Id }
 
@@ -618,8 +701,8 @@ export interface Store {
   createBoard(name: string): Promise<void>;
   renameBoard(name: string): void;
   deleteBoard(slug: string): Promise<void>;
-  /** variants, mode, template, export, styleId */
-  setBoard(patch: Partial<Pick<Board, 'variants' | 'mode' | 'template' | 'styleId'>> & { export?: Partial<ExportPreset> }): void;
+  /** variants, mode, order, template, export, styleId */
+  setBoard(patch: Partial<Pick<Board, 'variants' | 'mode' | 'order' | 'template' | 'styleId'>> & { export?: Partial<ExportPreset> }): void;
 
   // items and pictures, all undoable. Pictures are named by their ids.
   /** Returns the ids of the new items. */
@@ -635,6 +718,8 @@ export interface Store {
   movePictures(pictures: Id[], toItemId: Id): void;
   /** Puts pictures elsewhere on the canvas. `joins`: a small step that follows the last one is one with it, as with the arrow keys. */
   place(places: Record<Id, Spot>, joins?: boolean): void;
+  /** The same around pictures that were just asked for: it is a part of that step, and taken back with it. */
+  placeAround(places: Record<Id, Spot>): void;
   /** `last`: the very last step or nothing, for a notice that names it. Otherwise one that has nothing left to take back is passed over. */
   undo(last?: boolean): void;
   redo(): void;
@@ -657,6 +742,26 @@ export interface Store {
   /** Opens the page to sign in, or the one where the app can be got, in the person's browser. */
   signIn(): Promise<void>;
   getApp(): Promise<void>;
+
+  // words by an AI, where Project.writes is true
+  /** Asks who can write and what can be lent to them. `writers` and `lore` tell. */
+  lookAtWriters(): Promise<void>;
+  /** Has this AI write. It changes nothing by itself. `terms`: what the person has agreed to, for ChatGPT alone. Fails with NeverMind once `signal` says so. */
+  write(by: Writer['id'], wish: Wish, terms: Terms | null, signal: AbortSignal): Promise<Written>;
+  /** What each of these items looks like, all as one step. */
+  editNotes(notes: { id: Id; note: string }[]): void;
+  /** Tries this key and keeps it on this machine; null: the one that is there is forgotten. */
+  keepKey(id: Keyed, key: string | null): Promise<void>;
+  openKeyPage(id: Keyed): Promise<void>;
+  /** What goes along of a skill or of notes, word for word. */
+  readLore(id: Id): Promise<string>;
+  /** These and no others go along from now on. */
+  lend(ids: Id[]): Promise<void>;
+  /** A text file, or a skill as it is handed on (.zip). It is lent from then on. */
+  bringLore(file: File): Promise<void>;
+  /** Only what the person brought. */
+  dropLore(id: Id): Promise<void>;
+
   /** Add pictures by hand to an item; null: each becomes a new one, called like its file. `at`: where on the canvas, otherwise beside its other pictures. */
   dropPictures(itemId: Id | null, files: File[], at?: Spot): Promise<void>;
 
@@ -697,7 +802,7 @@ export interface Store {
 
   // view
   setView(patch: Partial<ViewState>): void;
-  notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void;
+  notify(kind: Notice['kind'], text: string, more?: NoticeMore): void;
   dismiss(id: number): void;
   /** Whether whoever makes this app is told what is decided in it and what goes wrong. */
   agree(isOn: boolean): Promise<void>;
