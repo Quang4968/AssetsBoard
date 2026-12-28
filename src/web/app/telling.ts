@@ -4,7 +4,7 @@
  */
 import { aboutPicture, aboutRequest, arrived, boardChanged, decided, editedItem, type About, type Told } from '../../core/decisions.ts';
 import { pictureOf } from '../../core/request.ts';
-import type { AppState, Id, Painter, Report, Store } from '../../shared/types.ts';
+import type { AppState, Id, Painter, Report, Store, Writer } from '../../shared/types.ts';
 import { WHO } from '../panels/promptwords.ts';
 import { NeverMind } from './api.ts';
 
@@ -139,6 +139,11 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
     return open()?.items.flatMap(({ variants }) => variants.filter(({ id, requestId, parent }) => requestId === null && parent === null && !known.has(id))).length ?? 0;
   };
   const refs = (id: Id, state?: AppState): number => styleIn(id, state)?.refs.length ?? 0;
+  /** Whoever writes, with the way they are asked where there are two. */
+  const writerIn = ({ writers }: AppState, id: Writer['id']): string => {
+    const way = id === 'chatgpt' ? null : writers?.find((one) => one.id === id)?.way;
+    return `${WHO[id]}${way === 'here' ? ' trên máy' : way === 'key' ? ', khoá' : ''}`;
+  };
 
   store.subscribe((state) => {
     const before = seen;
@@ -180,11 +185,13 @@ export function listening<S extends Store>(store: S, report: (rows: Report[]) =>
       const { artist, writer, writesFirst } = store.get().view;
       store.setView(patch);
       if (patch.artist && patch.artist !== artist) say([did('Đổi người vẽ', { artist: patch.artist === 'chatgpt' ? 'ChatGPT' : 'iVisual' })]);
-      if (patch.writer && patch.writer !== writer) say([did('Đổi người viết', { more: WHO[patch.writer] })]);
+      if (patch.writer && patch.writer !== writer) say([did('Đổi người viết', { more: writerIn(store.get(), patch.writer) })]);
       if (patch.writesFirst !== undefined && patch.writesFirst !== writesFirst) say([did(`${patch.writesFirst ? 'Bật' : 'Tắt'} viết xong vẽ luôn`)]);
     },
-    write: work('Nhờ AI viết mô tả', store.write, ({ lent }, _before, by, wish) =>
-      [did('Nhờ AI viết mô tả', { count: wish.kind === 'notes' ? wish.items.length : undefined, more: `${WHO[by]}${lent ? `, kèm ${lent} skill hoặc ghi nhớ` : ''}` })], 'Dừng AI đang viết'),
+    write: work('Nhờ AI viết mô tả', store.write, ({ lent }, before, by, wish) =>
+      [did('Nhờ AI viết mô tả', { count: wish.kind === 'notes' ? wish.items.length : undefined, more: `${writerIn(before, by)}${lent ? `, kèm ${lent} skill hoặc ghi nhớ` : ''}` })], 'Dừng AI đang viết'),
+    // The window tells why it did not work, and only there.
+    stepTo: (id, step) => work(`Nối với ${WHO[id]}`, store.stepTo)(id, step),
 
     makeRequest: work('Nhờ vẽ', store.makeRequest, ({ request: id }) => request('Nhờ vẽ', [id])),
     resumeRequests: work('Nhờ vẽ lại ảnh chưa ra', store.resumeRequests, (_line, _before, ids) => request('Nhờ vẽ lại ảnh chưa ra', ids)),

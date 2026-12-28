@@ -1,5 +1,7 @@
 /** What the box at the bottom says. */
+import { MOST_ITEMS } from '../../core/writing.ts';
 import type { Ask, Lore, RequestPlan, Writer } from '../../shared/types.ts';
+import type { InApp } from './promptapp.ts';
 import { minutes } from './words.ts';
 
 const NEW = 'Gõ mô tả, @ để nhắc ảnh, <tên> để tạo nhiều món';
@@ -22,6 +24,21 @@ export const sum = ({ kind }: Ask, plan: RequestPlan): string =>
 
 /** How people call the AIs that write. */
 export const WHO: Record<Writer['id'], string> = { chatgpt: 'ChatGPT', gemini: 'Gemini', claude: 'Claude' };
+/** The same in the menu, with the way they are asked. */
+export const withWay = ({ id, way }: Writer): string => `${WHO[id]}${way === 'here' ? ' trên máy này' : way === 'key' ? ', dùng khoá' : ', chưa nối'}`;
+
+/** An AI that writes. `done` of `all` items are written, 0 of 0 for the words of the box. `app`: null when nobody has to do anything in the Claude app for it. */
+export interface Doing { by: Writer['id']; app: InApp | null; done: number; all: number }
+/** What it is doing, or what it waits for. */
+export function doing({ by, app, done, all }: Doing): string {
+  if (app === 'sent') {
+    if (done) return `Đã tả ${done}/${all}. Bấm gửi câu mới trong app Claude để tả tiếp.`;
+    const times = Math.ceil(all / MOST_ITEMS);
+    return `Bấm gửi câu có sẵn trong app Claude.${times > 1 ? ` ${all} món nên phải gửi ${times} lần.` : ''}`;
+  }
+  const what = `${WHO[by]} ${all ? `đang tả, ${done}/${all}` : 'đang viết…'}`;
+  return app === 'late' ? `${what}${all ? '.' : ''} Lâu quá thì xem app Claude, có thể nó đang hỏi bạn.` : what;
+}
 
 /** What is lent to them: "Kèm 2 skill, ghi nhớ" */
 export function lentWords(lore: readonly Lore[] | null): string {

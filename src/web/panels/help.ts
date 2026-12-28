@@ -6,7 +6,7 @@ import { cardHead } from './kit.ts';
 import { openReports } from './reports.ts';
 
 const WRITING = 'Gõ ý ngắn vào khung mô tả, ví dụ “gấu bông đeo nơ”, rồi bấm “Nhờ ChatGPT viết rõ hơn”, nút ghi tên AI đang chọn. Đọc lại, sửa nếu cần, rồi bấm vẽ. Không ưng thì bấm '
-  + '“Lấy lại câu của tôi”. Bấm mũi tên cạnh nút đó để đổi sang Gemini, Claude hoặc ChatGPT, chọn skill và ghi nhớ dùng kèm, xem khoá, và bật “Viết xong vẽ luôn”.';
+  + '“Lấy lại câu của tôi”. Bấm mũi tên cạnh nút đó để đổi sang Gemini, Claude hoặc ChatGPT, chọn skill và ghi nhớ dùng kèm, đổi cách nối, và bật “Viết xong vẽ luôn”.';
 
 export function openHelp(desk: Desk): void {
   const { root, store } = desk;

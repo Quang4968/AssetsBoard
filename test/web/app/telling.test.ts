@@ -187,15 +187,29 @@ test('who writes, for how many items and with how much lent to them is told, and
   disk.lore = [lore('bi-mat', { isOn: true })];
   const { store, told } = await heard(disk);
   const never = new AbortController().signal;
+  await store.lookAtWriters();
   await store.write('gemini', { kind: 'words', words: 'rồng con', pictures: [], together: false }, null, never);
   await store.write('chatgpt', { kind: 'notes', items: ['i1', 'i2'] }, { who: disk.painter.who!, pays: 'plan' }, never);
   const rows = await told();
-  assert.deepEqual(rows.map(({ what, count, more }) => [what, count, more]), [['Nhờ AI viết mô tả', undefined, 'Gemini, kèm 1 skill hoặc ghi nhớ'], ['Nhờ AI viết mô tả', 2, 'ChatGPT']]);
+  assert.deepEqual(rows.map(({ what, count, more }) => [what, count, more]), [['Nhờ AI viết mô tả', undefined, 'Gemini, khoá, kèm 1 skill hoặc ghi nhớ'], ['Nhờ AI viết mô tả', 2, 'ChatGPT']]);
   assert.doesNotMatch(JSON.stringify(rows), /rồng|bi-mat|bóng|gKz7/);
   for (const writer of ['gemini', 'gemini', 'chatgpt'] as const) store.setView({ writer });
+  await store.useWay('gemini', 'here');
+  store.setView({ writer: 'gemini' });
   for (const writesFirst of [true, true, false]) store.setView({ writesFirst });
   tellOf('Lấy lại câu của mình');
-  assert.deepEqual((await told()).map(({ what, more }) => (more ? `${what}: ${more}` : what)), ['Đổi người viết: Gemini', 'Đổi người viết: ChatGPT', 'Bật viết xong vẽ luôn', 'Tắt viết xong vẽ luôn', 'Lấy lại câu của mình']);
+  assert.deepEqual((await told()).map(({ what, more }) => (more ? `${what}: ${more}` : what)), ['Đổi người viết: Gemini, khoá', 'Đổi người viết: ChatGPT', 'Đổi người viết: Gemini trên máy', 'Bật viết xong vẽ luôn', 'Tắt viết xong vẽ luôn', 'Lấy lại câu của mình']);
+});
+
+test('an AI on this machine that cannot be connected is told as an error, and a step that goes well is nobody\'s business', async () => {
+  const disk = board();
+  disk.writers = [{ id: 'gemini', way: null, key: null }];
+  const { store, told } = await heard(disk);
+  await store.stepTo('gemini', 'signIn');
+  assert.deepEqual(await told(), []);
+  disk.before = (call) => { if (call.startsWith('stepTo')) throw new ApiError(502, 'Chưa tải được Gemini.'); };
+  await assert.rejects(store.stepTo('gemini', 'get'));
+  assert.deepEqual((await told()).map(({ kind, what, shown }) => [kind, what, shown]), [['error', 'Nối với Gemini', 'Chưa tải được Gemini.']]);
 });
 
 test('writing that fails is an error, and writing that was stopped is not a window that was closed', async () => {

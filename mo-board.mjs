@@ -13,9 +13,9 @@ const folder = resolve(options.find((word) => !word.startsWith('--')) ?? here);
 if (!existsSync(folder)) { console.error(`Không thấy thư mục ${folder}`); process.exit(1); }
 const project = realpathSync(folder);
 
-/** Opens a folder or an address the way a double click does. */
+/** Opens a folder or an address the way a double click does. The Claude app has addresses of its own. */
 function openThing(what) {
-  const isAddress = /^https?:/.test(what);
+  const isAddress = /^(https?|claude):/.test(what);
   const [command, ...args] = process.platform === 'darwin' ? ['open', what]
     : process.platform === 'win32' ? (isAddress ? ['rundll32.exe', 'url.dll,FileProtocolHandler', what] : ['explorer.exe', what])
     : ['xdg-open', what];

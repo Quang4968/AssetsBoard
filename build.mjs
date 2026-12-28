@@ -3,6 +3,7 @@
 import { stripTypeScriptTypes } from 'node:module';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { pack } from './connector/pack.mjs';
 
 process.removeAllListeners('warning'); // stripTypeScriptTypes is still marked experimental
 const root = import.meta.dirname;
@@ -40,5 +41,7 @@ rmSync(out, { recursive: true, force: true, maxRetries: 5 });
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'package.json'), `${JSON.stringify({ name: 'asset-board', version, private: true, type: 'module', engines: { node: '>=22' }, reports }, null, 2)}\n`);
 for (const name of ['shared', 'core', 'server', 'web']) part(join(root, 'src', name), join(out, name));
+mkdirSync(join(out, 'connector'));
+writeFileSync(join(out, 'connector/Asset-Board.mcpb'), pack());
 if (args.includes('--dev')) part(join(root, 'dev/web'), join(out, 'web/dev'), (code) => code.replaceAll("'../../src/", "'../../"));
 console.log(`built ${count} files into ${relative(root, out) || out}/`);

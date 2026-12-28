@@ -9,6 +9,7 @@ import { createQueue } from '../core/queue.ts';
 import type { Keyed, Local, LocalStep, Terms, Writer } from '../shared/types.ts';
 import type { ChatGpt, Question } from './chatgpt.ts';
 import type { Program } from './codex.ts';
+import type { DeskOptions } from './desk.ts';
 import { askClaude, askGemini, type Asker } from './keyed.ts';
 import { Refusal } from './errors.ts';
 import { writeOwn } from './own.ts';
@@ -24,6 +25,17 @@ export interface WritersOptions {
   openAddress?: (address: string) => void;
   /** A stand-in for the Antigravity CLI, for tests. */
   agy?: Program;
+  /** A stand-in for the Claude app, and how long somebody waits for it, for tests. */
+  claude?: Pick<DeskOptions, 'app' | 'times'>;
+  /** Makes a JPEG on a light ground of a PNG, `side` px at its longest side. The Claude app takes only so much at once: without this it gets no large pictures. */
+  shrink?: (png: Buffer, side: number) => Buffer;
+  /**
+   * The words are there that the person had to go to the Claude app for, and the board comes to the front again. Unless `isAwaited` they are busy elsewhere by now, and
+   * shall only be told.
+   */
+  comeBack?: (isAwaited: boolean) => void;
+  /** Seconds since the person has touched the keyboard or the mouse: nothing comes to the front while they type. */
+  idle?: () => number;
 }
 /** One that is on this machine and needs no key. */
 export interface LocalWriter {
@@ -97,7 +109,7 @@ export function createWriters({ folder, fetch: call = fetch }: WritersOptions, c
       } else {
         const [chosen, mine] = await Promise.all([read(waysFile), keys()]);
         const way = wayOf(chosen, mine, id);
-        if (!way) throw new Refusal(409, chosen[id] === 'key' ? NO_KEY : NO_WAY);
+        if (!way) throw new Refusal(424, chosen[id] === 'key' ? NO_KEY : NO_WAY);
         answer = way === 'here' ? await locals[id].ask(question, about, signal) : await ASKERS[id].ask(call, mine[id]!, question, signal);
       }
       try { return JSON.parse(answer); } catch { throw new Refusal(502, 'AI trả lời không đúng dạng cần thiết. Thử lại lần nữa.'); }

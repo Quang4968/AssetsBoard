@@ -1,6 +1,6 @@
 /** Has an AI write what pictures are drawn from: gathers what it has to know from the board, the style, and what the person lends to it. */
 import { isOutline, isSafeName } from '../core/ids.ts';
-import { BadWords, jobFor, readNotes, readWords } from '../core/writing.ts';
+import { BadWords, jobFor, readNotes, readWords, wrongIn } from '../core/writing.ts';
 import type { Id, Terms, Wish, Writer, Written } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import type { Lores } from './lore.ts';
@@ -38,7 +38,8 @@ export async function write({ read, disk }: OpenProject, writers: Writers, lores
   const pictures = await each(places, (place) => disk.read(place, LARGE).then((data) => (data && pictureType(data) === 'image/png' ? data : null), () => null));
   // The words speak of so many pictures: when one is missing they would speak of others.
   const isWhole = pictures.every((one) => one !== null);
-  const answer = await writers.ask(by, { system: job.system, text: isWhole ? job.text : job.blind, schema: job.schema, pictures: isWhole ? (pictures as Buffer[]) : [] }, full.board.name, terms, signal);
+  const seen = isWhole ? { text: job.text, pictures: pictures as Buffer[] } : { text: job.blind, pictures: [] };
+  const answer = await writers.ask(by, { system: job.system, ...seen, blind: job.blind, schema: job.schema, wrong: (one) => wrongIn(one, wish, job) }, full.board.name, terms, signal);
   try {
     return wish.kind === 'words' ? { kind: 'words', text: readWords(answer, wish.words), lent: lent.length } : { kind: 'notes', notes: readNotes(answer, wish.items), lent: lent.length };
   } catch (error) { if (error instanceof BadWords) throw new Refusal(502, error.message); throw error; }

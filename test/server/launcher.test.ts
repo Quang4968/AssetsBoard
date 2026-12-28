@@ -14,7 +14,7 @@ const RUNS = 'Asset Board đang chạy cho';
 /** A copy of the program, since a start builds it, and a project with nothing in it. */
 function installed(t: TestContext) {
   const [home, folder] = [tempFolder(t), tempFolder(t)];
-  for (const name of ['src', 'build.mjs', 'mo-board.mjs']) cpSync(join(ROOT, name), join(home, name), { recursive: true });
+  for (const name of ['src', 'connector', 'build.mjs', 'mo-board.mjs']) cpSync(join(ROOT, name), join(home, name), { recursive: true });
   // Nothing of a test shall get into the sheet of whoever makes this app, or into the home folder of whoever runs it.
   writeFileSync(join(home, 'package.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')), reports: { address: '' } }));
   const { CLAUDE_CONFIG_DIR: _claude, CODEX_HOME: _codex, ...rest } = process.env;

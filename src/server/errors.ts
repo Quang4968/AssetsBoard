@@ -29,10 +29,16 @@ const DISK: Record<string, string> = {
   ENOENT: 'Không thấy thư mục của project nữa, có thể nó vừa bị đổi tên hoặc chuyển chỗ. Hãy mở lại project.',
 };
 
+/**
+ * Trouble that a person puts right in the window where an AI is connected, by its kind: the states in which the one on this machine cannot be asked, see Local, a key that is
+ * not taken, and an account or a key that is not let in, so that it takes another one.
+ */
+const UNLINKED = ['missing', 'getting', 'apart', 'absent', 'old', 'out', 'signing', 'key', 'forbidden', 'closed', 'unverified', 'no Gemini'];
+
 /** The answer to a request that failed. `expected`: no need to look for a fault in the program. */
 export function answerTo(error: unknown): { status: number; sentence: string; expected: boolean } {
   if (error instanceof Refusal) return { status: error.status, sentence: error.message, expected: true };
-  if (error instanceof Trouble) return { status: 502, sentence: error.message, expected: true };
+  if (error instanceof Trouble) return { status: UNLINKED.includes(error.kind) ? 424 : 502, sentence: error.message, expected: true };
   if (error instanceof FormatError) return { status: error.newer ? 409 : 400, sentence: error.message, expected: true };
   const code = codeOf(error);
   if (DISK[code]) return { status: 500, sentence: DISK[code], expected: true };

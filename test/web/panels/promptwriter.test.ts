@@ -6,11 +6,11 @@ const ROW = '.prompt-writer';
 const KEYS = 'keys=gemini';
 const MINE = 'gấu bông';
 
-// The windows for a key and for what is lent have tests of their own. Here they only say that they were asked for, and `givesKey` answers.
-await page?.send('Fetch.enable', { patterns: ['keys', 'lore'].map((name) => ({ urlPattern: `*/panels/${name}.js` })) });
+// The windows that connect an AI and for what is lent have tests of their own. Here they only say that they were asked for, and `links` answers.
+await page?.send('Fetch.enable', { patterns: ['link', 'lore'].map((name) => ({ urlPattern: `*/panels/${name}.js` })) });
 page?.waiting.set('Fetch.requestPaused', async ({ requestId, request: { url } }: { requestId: string; request: { url: string } }) => {
-  const code = (await (await fetch(url)).text()).replace(/export (function|const) (askForKey|openLore)\b/g, '$1 their_$2');
-  const own = url.includes('keys') ? `export const askForKey = async (desk, id) => { (window.askedKeys ??= []).push(id); if (window.givesKey) await desk.store.keepKey(id, 'a-key-for-the-tests-1234'); return Boolean(window.givesKey); };`
+  const code = (await (await fetch(url)).text()).replace(/export (function|const) (linkTo|openLore)\b/g, '$1 their_$2');
+  const own = url.includes('link') ? `export const linkTo = async (desk, id) => { (window.linkedTo ??= []).push(id); if (window.links) { await desk.store.useWay(id, 'here'); desk.store.setView({ writer: id }); } return Boolean(window.links); };`
     : 'export const openLore = () => { window.loreOpened = (window.loreOpened ?? 0) + 1; };';
   await page.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }], body: Buffer.from(`${code}\n${own}`).toString('base64') });
 });
@@ -20,7 +20,7 @@ const menu = () => page.click('[aria-label="Chọn AI viết"]');
 const slow = () => js(`disk.before = (call) => (call.startsWith('write ') ? new Promise((done) => { window.answer = () => { delete window.answer; done(); }; }) : undefined)`);
 const atIt = () => see('window.answer', 'the AI is at it');
 const answer = () => js('answer()');
-const fails = (sentence: string) => js(`disk.before = (call) => { if (call.startsWith('write ')) throw new Error(${JSON.stringify(sentence)}); }`);
+const fails = (sentence: string, status = 502) => js(`{ const { ApiError } = await import('/web/app/api.js'); disk.before = (call) => { if (call.startsWith('write ')) throw new ApiError(${status}, ${JSON.stringify(sentence)}); }; }`);
 const works = () => js('disk.before = () => undefined');
 const says = async () => (await words(`${ROW} p`)).filter(Boolean);
 const wishes = () => js<{ by: string; wish: { kind: string; words?: string; pictures?: string[]; items?: string[]; together?: boolean } }[]>('disk.wishes');
@@ -118,18 +118,19 @@ act('stopped, folded, with other pictures or on another board: the words stay as
   }
 }, KEYS);
 
-act('when it fails the reason stands in the row and the words are there; a key that is not taken can be changed from there', async () => {
+act('when it fails the reason stands in the row and the words are there; what has to do with the connection can be put right from there', async () => {
   await typeNew();
-  await fails('Gemini đang quá tải. Đợi một lát rồi thử lại.');
+  await fails('Gemini đang quá tải nên khoá chưa dùng được. Đợi một lát rồi thử lại.');
   await press('Nhờ Gemini viết rõ hơn');
   await see(`document.querySelector('${ROW} [role=alert]').textContent`, 'the reason');
-  assert.deepEqual([await says(), await text(), await words('.prompt-wrong button')], [['Gemini đang quá tải. Đợi một lát rồi thử lại.'], MINE, []]);
-  await fails('Google không nhận khoá Gemini này. Chép lại khoá trong Google AI Studio, hoặc tạo khoá mới.');
+  assert.deepEqual([await says(), await text(), await words('.prompt-wrong button')], [['Gemini đang quá tải nên khoá chưa dùng được. Đợi một lát rồi thử lại.'], MINE, []], 'whatever the sentence speaks of');
+  await fails('Google cần bạn đăng nhập lại.', 424);
   await press('Nhờ Gemini viết rõ hơn');
-  await js('window.givesKey = true');
-  await press('Khoá của Gemini…');
+  await press('Cách nối Gemini…');
+  assert.deepEqual([await says(), await js('linkedTo')], [['Google cần bạn đăng nhập lại.'], ['gemini']], 'put away nothing has changed');
+  await js('window.links = true');
+  await press('Cách nối Gemini…');
   await see(`!document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason is gone');
-  assert.deepEqual(await js('askedKeys'), ['gemini']);
   await press('Nhờ Gemini viết rõ hơn');
   await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason again');
   await page.key('x');
@@ -162,35 +163,115 @@ act('with a part of the picture outlined the AI hears that only this part is mea
   assert.equal((await wishes())[0]!.wish.kind === 'words' && (await js<string>('disk.wishes[0].wish.area')), 'vung-k3v9.png');
 }, KEYS);
 
-act('one without a key says so, and writes only once there is one', async () => {
+act('the menu says how each one is asked; one that is not connected is connected first, and one that is takes over at once', async () => {
   await typeNew();
   await menu();
-  assert.deepEqual(await words('.menu button'), ['ChatGPT trên máy này', 'Gemini', 'Claude, cần khoá', 'Viết xong vẽ luôn', 'Skill và ghi nhớ dùng kèm…', 'Khoá của Gemini…']);
-  await press('Claude, cần khoá');
-  await see('window.askedKeys?.length === 1', 'the window for the key');
+  assert.deepEqual(await words('.menu button'), ['ChatGPT trên máy này', 'Gemini, dùng khoá', 'Claude, chưa nối', 'Viết xong vẽ luôn', 'Skill và ghi nhớ dùng kèm…', 'Cách nối Gemini…']);
+  await press('Claude, chưa nối');
+  await see('window.linkedTo?.length === 1', 'the window that connects');
   assert.deepEqual([await js('store.get().view.writer'), await words(`${ROW} .prompt-ask`)], [null, ['Nhờ Gemini viết rõ hơn']]);
-  await js('window.givesKey = true');
+  await js('window.links = true');
   await menu();
-  await press('Claude, cần khoá');
+  await press('Claude, chưa nối');
   await see(`store.get().view.writer === 'claude'`, 'Claude writes');
   await press('Nhờ Claude viết rõ hơn');
   await written();
-  assert.deepEqual([(await wishes()).map(({ by }) => by), await js('askedKeys')], [['claude'], ['claude', 'claude']]);
+  assert.deepEqual((await wishes()).map(({ by }) => by), ['claude']);
+  for (const [line, id] of [['Gemini, dùng khoá', 'gemini'], ['Claude trên máy này', 'claude'], ['ChatGPT trên máy này', 'chatgpt']] as const) {
+    await menu();
+    await press(line);
+    assert.equal(await js('store.get().view.writer'), id);
+  }
+  assert.deepEqual(await js('linkedTo'), ['claude', 'claude'], 'nobody is asked for what is there already');
   await menu();
-  await press('ChatGPT trên máy này');
-  await menu();
-  assert.equal((await words('.menu button')).some((line) => line.startsWith('Khoá')), false, 'ChatGPT has no key');
+  assert.equal((await words('.menu button')).some((line) => line.startsWith('Cách nối')), false, 'ChatGPT has a window of its own');
 }, `${KEYS}&painter=ready`);
 
-act('with nobody to ask the press asks for the key first; put away nothing happens', async () => {
+act('how it is connected can be looked at and changed from the menu, also when all is well', async () => {
+  await typeNew();
+  await menu();
+  await press('Cách nối Gemini…');
+  assert.deepEqual([await js('linkedTo'), await text()], [['gemini'], MINE]);
+}, KEYS);
+
+act('with nobody to ask the press opens the window that connects first; put away nothing happens', async () => {
   await typeNew();
   await press('Nhờ Gemini viết rõ hơn');
-  await see('window.askedKeys?.length === 1', 'the window for the key');
+  await see('window.linkedTo?.length === 1', 'the window that connects');
   assert.deepEqual([await text(), await says(), await wishes(), await isLocked()], [MINE, [], [], false]);
-  await js('window.givesKey = true');
+  await js('window.links = true');
   await press('Nhờ Gemini viết rõ hơn');
   await written();
 }, 'keys=');
+
+/** Claude on this machine writes. */
+const HERE = 'keys=&here=claude';
+const reads = () => js(`disk.locals.claude = { ...disk.locals.claude, asked: 'read' }`);
+/** It comes with a look, and there is one every two seconds, or less often on a machine that has much to do. */
+const row = (what: string) => see(`document.querySelector('${ROW} p').textContent === ${JSON.stringify(what)}`, what, 15_000);
+const halt = () => words(`${ROW} .prompt-halt button`);
+
+act('while Claude writes in its own app the row says what to do there, then that Claude is at it, and the app is a press away', async () => {
+  await typeNew();
+  await slow();
+  await press('Nhờ Claude viết rõ hơn');
+  await atIt();
+  await row('Bấm gửi câu có sẵn trong app Claude.');
+  assert.deepEqual([await halt(), await isLocked()], [['Mở lại Claude', 'Dừng'], true]);
+  await press('Mở lại Claude');
+  assert.equal(await js(`disk.log.includes('stepTo claude open')`), true);
+  await reads();
+  await row('Claude đang viết…');
+  assert.deepEqual(await halt(), ['Mở lại Claude', 'Dừng']);
+  await js(`{ const now = performance.now.bind(performance); performance.now = () => now() + 61_000; }`);
+  await row('Claude đang viết… Lâu quá thì xem app Claude, có thể nó đang hỏi bạn.');
+  await answer();
+  await written();
+  assert.deepEqual([await says(), await halt()], [['Claude đã viết lại.'], []]);
+  const looks = () => js<number>(`disk.log.filter((call) => call === 'local claude').length`);
+  const last = await looks();
+  await page.sleep(2100);
+  assert.equal(await looks(), last, 'nobody looks into it any more');
+}, HERE);
+
+act('what Claude did with the question before is not taken for the next one, and Stop ends it', async () => {
+  await typeNew();
+  await reads();
+  await js(`store.lookAtLocal('claude')`);
+  await js(`disk.before = (call) => (/^(write|local) /.test(call) ? new Promise((done) => { window.answer = done; }) : undefined)`);
+  await press('Nhờ Claude viết rõ hơn');
+  await row('Bấm gửi câu có sẵn trong app Claude.');
+  await press('Dừng');
+  assert.deepEqual([await says(), await text(), await isLocked(), await js('store.get().notices.length')], [[], MINE, false, 0]);
+}, HERE);
+
+act('of many items each part is sent by itself in the Claude app, and the row says so and how far it is', async () => {
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await slow();
+  await press('Nhờ Claude tả 60 món');
+  await atIt();
+  await row('Bấm gửi câu có sẵn trong app Claude. 60 món nên phải gửi 2 lần.');
+  await reads();
+  await row('Claude đang tả, 0/60');
+  await answer();
+  await atIt();
+  await row('Đã tả 40/60. Bấm gửi câu mới trong app Claude để tả tiếp.');
+  await reads();
+  await row('Claude đang tả, 40/60');
+  await answer();
+  await see(`store.get().notices.at(-1)?.text === 'Claude đã tả 60 món.'`, 'the notice');
+}, `${HERE}&items=60`);
+
+act('a part that fails for want of a connection keeps what came before, and offers the window', async () => {
+  await js('desk.prompt.many(store.get().open.items.map(({ id }) => id))');
+  await slow();
+  await press('Nhờ Claude tả 45 món');
+  await atIt();
+  await fails('Không thấy phần nối trong app Claude nữa.', 424);
+  await js('answer()');
+  await see(`document.querySelector('.prompt-wrong').checkVisibility()`, 'the reason');
+  assert.deepEqual([await says(), await words('.prompt-wrong button')], [['Mới tả được 40/45 món. Không thấy phần nối trong app Claude nữa.'], ['Cách nối Claude…']]);
+}, `${HERE}&items=45`);
 
 act('what is lent stands at the right, and opens its window', async () => {
   await typeNew();

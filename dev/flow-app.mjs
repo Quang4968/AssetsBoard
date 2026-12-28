@@ -5,13 +5,16 @@
 // ever read, and whatever it would ask a person or put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, Gemini is
 // played here, and the sheet of whoever makes this app is dev/fake-drive.mjs.
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
+import { connect as connectClaude } from './fake-claude.mjs';
 import { fakeDrive } from './fake-drive.mjs';
 import { COMMAND } from './hands.mjs';
 import { connect, launch, SLOW } from './look.mjs';
+import { encodePng } from './png.mjs';
 import { begin, check, files, LOCK, packed, same, table } from './walk.mjs';
 
 if (!packed) { console.error('usage: node dev/flow-app.mjs <Asset Board.app or .exe> [--shots <folder>] [--keep] [--go-on]'); process.exit(2); }
@@ -171,7 +174,7 @@ async function open(...answers) {
   await page.until('document.readyState === "complete"');
 }
 /** What is in the log beside the ordinary lines: errors that nobody caught, for example. */
-const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !/^\S+ (serving |lock: |stopping$|stopped$|Không thấy thư mục )/.test(line));
+const troubles = () => readFileSync(join(data, 'asset-board.log'), 'utf8').split('\n').filter((line) => line && !/^\S+ (serving |lock: |stopping$|stopped$|claude: connector |Không thấy thư mục )/.test(line));
 const quit = ({ app }) => app.quit();
 const closeWindow = ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close();
 /** Quits or closes the window, and the app ends as it should. */
@@ -311,7 +314,8 @@ await w.step('Gemini writes with a key and ChatGPT with a skill, and both lie in
   const words = () => page.eval(`document.getElementById('prompt-text').value`);
   const pickLine = async (line) => { await page.press('Chọn AI viết', '.prompt'); await page.press(line, '.menu'); };
   await page.type('gấu bông đeo nơ');
-  await pickLine('Gemini, cần khoá');
+  await pickLine('Gemini, chưa nối');
+  await page.press('Dùng khoá', 'dialog');
   await page.press('Mở Google AI Studio', 'dialog');
   await noted([['opens in the browser', 'aistudio.google.com']], 'what comes up');
   await page.tap('#key-text');
@@ -339,6 +343,29 @@ await w.step('Gemini writes with a key and ChatGPT with a skill, and both lie in
   for (const path of [...inside, join(data, 'asset-board.log')]) check(!readFileSync(path, 'latin1').includes(KEY), `the key stands in ${path}`);
   await page.selectAll();
   await page.key('Backspace');
+});
+
+await w.step('Claude writes in its own app: a large picture goes there as a small one, and the words come back', async () => {
+  const [address, authorization] = await app.inside(({ BrowserWindow }) => [BrowserWindow.getAllWindows()[0].webContents.getURL(), globalThis.key]);
+  const call = async (method, path, body) => (await fetch(new URL(`/api/${path}`, address), { method, headers: { authorization }, body: JSON.stringify(body) })).json();
+  const [bear] = w.variants(toys);
+  // Nobody can press such a picture together without losing something.
+  const place = w.board(toys, 'thumbs', bear.file);
+  const before = readFileSync(place);
+  writeFileSync(place, encodePng(randomBytes(400 * 300 * 4), 400, 300));
+  const claude = connectClaude(join(data, 'home'));
+  await claude.greet();
+  await claude.ask('tools/list');
+  await w.until(async () => (await call('GET', 'writers/claude/here')).state === 'ready', 'the connector on the line');
+  await call('PUT', 'writers/claude', { way: 'here' });
+  const words = call('POST', `boards/${toys}/write`, { by: 'claude', wish: { kind: 'words', words: 'thêm nơ', pictures: [bear.id], together: false } });
+  await noted([['opens in the browser', 'claude.ai']], 'what comes up');
+  const { text, pictures } = await claude.call('read_request');
+  same(pictures.map(({ mimeType, data: bytes }) => [mimeType, bytes.length < 140_000]), [['image/jpeg', true]], 'the picture that Claude gets');
+  await claude.call('send_description', { request: /^Request (\w+)/.exec(text)[1], descriptions: [{ id: '1', text: 'gấu bông đeo nơ đỏ' }] });
+  same((await words).text, 'gấu bông đeo nơ đỏ', 'the words of Claude');
+  await claude.end();
+  writeFileSync(place, before);
 });
 
 await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and no line of the menu throws', async () => {

@@ -107,8 +107,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const reports = options.reports && to ? createReports({ ...options.reports, address: to, version, project: folder === homedir() ? 'thư mục nhà' : basename(folder) || folder, hide, log }) : undefined;
   const { writers } = options;
   const openAddress = chatgpt?.openAddress ?? writers?.openAddress ?? (() => {});
-  const claude = writers && createDesk({ ...writers, openAddress, log });
-  const gemini = writers && createAgy({ fetch, ...writers, folder: join(writers.folder, 'agy'), openAddress, log, program: writers.agy });
+  const claude = writers && createDesk({ ...writers, ...writers.claude, connector: join(dist, 'connector/Asset-Board.mcpb'), openAddress, log });
+  const gemini = writers && createAgy({ version, fetch, ...writers, folder: join(writers.folder, 'agy'), log, program: writers.agy });
   const writing = writers && { writers: createWriters(writers, project.chatgpt, { claude: claude!, gemini: gemini! }), lores: createLores(folder, { ...writers, folder: join(writers.folder, 'lore') }) };
   const api = createApi(project, options.openFolder, openAddress, reports, writing);
 
@@ -200,7 +200,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const origin = `http://${names[0]}`;
   log(`serving ${folder} on ${origin}`);
   // Without it the Claude app only does not find the board.
-  await claude?.open(port).catch((error: unknown) => log(`claude: ${error}`));
+  await claude?.open(port).catch((error: unknown) => log(`claude: ${codeOf(error)}`));
 
   let stopping: Promise<void> | null = null;
   return {

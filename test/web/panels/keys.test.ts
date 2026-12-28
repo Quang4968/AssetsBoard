@@ -130,6 +130,22 @@ act('a key that is forgotten is gone from this machine, and the window says wher
   assert.deepEqual([await isOpen(), await keyOf('gemini')], [false, null]);
 });
 
+act('a key that lies there unused is taken up again with one press, and nobody asks its maker anew', async () => {
+  await open('keys=gemini&here=gemini');
+  await ask('gemini');
+  assert.match(await text(), /Khoá có đuôi gKz7 vẫn còn trên máy này, hiện Gemini không dùng tới/);
+  assert.deepEqual(await js(`[...document.querySelectorAll('dialog.key .connect-ways button')].filter((one) => one.checkVisibility()).map((one) => one.textContent)`), ['Dùng khoá này', 'Đổi khoá', 'Quên khoá này']);
+  await press('Dùng khoá này', 'dialog.key');
+  assert.equal(await js('await asking'), true);
+  assert.deepEqual([await js(`disk.writers.find(({ id }) => id === 'gemini').way`), await tried()], ['key', 0]);
+  await js(`disk.writers = disk.writers.map((one) => (one.id === 'gemini' ? { ...one, way: 'here' } : one)); store.lookAtWriters()`);
+  await see(`store.get().writers.find(({ id }) => id === 'gemini').way === 'here'`, 'the way without a key');
+  await ask('gemini');
+  await press('Quên khoá này', 'dialog.key');
+  assert.equal(await js('await asking'), false);
+  assert.deepEqual(await js(`disk.writers.find(({ id }) => id === 'gemini')`), { id: 'gemini', way: 'here', key: null }, 'it writes on without one');
+});
+
 act('Escape, the cross and a click beside it put it away, and the keyboard goes back to where it was', async () => {
   await open('keys=');
   for (const leave of [() => page.key('Escape'), () => press('Đóng (Esc)', 'dialog.key'), () => page.click(5, 5)]) {

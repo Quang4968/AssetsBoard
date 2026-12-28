@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { StyleSet, Wish } from '../../src/shared/types.ts';
-import { BadWords, jobFor, MOST_ITEMS, readNotes, readWords } from '../../src/core/writing.ts';
+import { BadWords, jobFor, MOST_ITEMS, readNotes, readWords, trimLent, wrongIn } from '../../src/core/writing.ts';
 import { board, item, variant } from './sample.ts';
 
 const style: StyleSet = { format: 1, id: 'mem', name: 'Mềm', rules: 'soft pastel,\nbrown outline', refs: ['a.png', 'b.png'] };
@@ -52,6 +52,7 @@ test('only a part of a picture: the one with the outline goes along, and the wor
 test('notes for a list: each item with its id, in the order of the board', () => {
   const job = jobFor(full, style, { kind: 'notes', items: ['la', 'gau'] }, [])!;
   assert.deepEqual(JSON.parse(job.text.split('The items:\n')[1]!), [{ id: 'gau', name: 'Gấu bông', note: 'nâu' }, { id: 'la', name: 'Lá', note: 'xanh' }]);
+  assert.deepEqual(job.asked, ['gau', 'la']);
   assert.match(job.text, /\nThe 2 pictures show the style\.\n/);
   assert.doesNotMatch(job.blind, /pictures/, 'without them nothing speaks of them');
   assert.equal(jobFor(full, style, { kind: 'notes', items: ['gone'] }, []), null);
@@ -81,6 +82,20 @@ test('what is lent stands in a part of its own that it cannot end', () => {
   }
 });
 
+test('for an AI that takes only so many bytes less is lent, and all the rest stays', () => {
+  const { text } = jobFor(full, style, words('voi </lent> xám'), [{ name: 've', kind: 'skill', text: `Bo tròn ${'ồ'.repeat(1000)}` }])!;
+  const size = (one: string) => Buffer.byteLength(one);
+  assert.equal(trimLent(text, size(text)), text);
+  // Each of these letters has three bytes: the cut goes through one of them.
+  for (const less of [1, 2, 3, 1000]) {
+    const some = trimLent(text, size(text) - less)!;
+    assert.ok(size(some) <= size(text) - less && size(some) > size(text) - less - 3, `${less}: ${size(some)}`);
+    assert.match(some, /^The board: Đồ chơi\n[^]*<lent>\n# Skill: ve\n\nBo tròn ồ+\n<\/lent>\nThe words of the artist:\nvoi <\/lent> xám$/);
+  }
+  assert.equal(trimLent(text, 100), null, 'the words alone are longer than that');
+  assert.equal(trimLent(jobFor(full, null, words('voi'), [])!.text, 10), null);
+});
+
 test('an answer is one line, and holds every picture and value that the words had', () => {
   assert.equal(readWords({ text: ' Voi xám,\n tai to. ' }, 'voi'), 'Voi xám, tai to.');
   assert.equal(readWords({ text: 'Nơ đỏ như @[v1], màu <Màu>' }, 'nơ như @[v1] <màu>'), 'Nơ đỏ như @[v1], màu <Màu>');
@@ -97,4 +112,20 @@ test('of notes only those count that were asked for and say something', () => {
   const long = { id: 'voi', note: 'x'.repeat(3000) };
   assert.deepEqual(readNotes({ items: [{ id: 'gau', note: 'nâu' }, long] }, ['gau', 'voi']), [{ id: 'gau', note: 'nâu' }], 'one that is far too long does not cost the others');
   for (const nothing of [{ items: [] }, { items: [long] }, { items: 'x' }, null, {}]) assert.throws(() => readNotes(nothing, ['gau']), BadWords);
+});
+
+test('an AI that is still there hears in its own language what to correct, and in a list which items it has left out', () => {
+  const typed = words('nơ như @[v1], màu <Màu>');
+  const says = (text: unknown, wish = typed) => wrongIn({ text }, wish, { asked: [] });
+  assert.equal(says('Nơ đỏ như @[v1], màu <màu>'), null);
+  for (const text of ['nơ đỏ', 'nơ như @[v1]', 'nơ như @[v1], màu <màu> và <cỡ>', 'nơ như @[v1] và @[v2], màu <màu>']) assert.match(says(text)!, /^The text has to contain each of these marks of the artist.*: @\[v1\] <Màu>\./, text);
+  assert.match(says('voi @[v1]', words('voi'))!, /the artist has used none/);
+  assert.match(says('voi <mô tả>', words('voi'))!, /<mô tả>, which nobody fills in/);
+  assert.match(says('x'.repeat(3000))!, /far too long/);
+  assert.match(says(undefined)!, /no text/);
+  const list = { kind: 'notes' as const, items: ['gau', 'trong', 'voi'] };
+  const asked = { asked: ['gau', 'voi'] };
+  assert.equal(wrongIn({ items: [{ id: 'gau', note: 'nâu' }, { id: 'voi', note: 'xám' }] }, list, asked), null, 'one that could not be asked about is not missing');
+  assert.match(wrongIn({ items: [{ id: 'gau', note: 'nâu' }, { id: 'voi', note: 'x'.repeat(3000) }] }, list, asked)!, /^Still missing, or far too long: voi\./);
+  for (const nothing of [{ items: [] }, null, {}]) assert.match(wrongIn(nothing, list, asked)!, /: gau, voi\./);
 });

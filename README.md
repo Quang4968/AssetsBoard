@@ -65,18 +65,23 @@ Trong bản chạy trên trình duyệt cũng chọn được ChatGPT ở **Ngư
 
 Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT viết thành câu mô tả đủ dáng, chất liệu và màu, rồi ChatGPT vẽ theo câu đó.
 
-1. Mở khung mô tả, gõ ý của bạn rồi bấm **Nhờ ChatGPT viết rõ hơn**. Nút ghi tên AI đang chọn, bấm mũi tên bên cạnh để đổi. Lần đầu
-   chọn Gemini hoặc Claude, một cửa sổ chỉ cách lấy khoá. Gemini có khoá miễn phí, Claude tính tiền từng câu, ChatGPT dùng luôn tài khoản đang vẽ.
+1. Mở khung mô tả, gõ ý của bạn rồi bấm **Nhờ ChatGPT viết rõ hơn**. Nút ghi tên AI đang chọn, bấm mũi tên bên cạnh để đổi. ChatGPT dùng
+   luôn tài khoản đang vẽ. Lần đầu chọn Gemini hoặc Claude, một cửa sổ dẫn bạn nối từng bước bằng tài khoản của bạn, không cần khoá, gói miễn
+   phí cũng được. Có khoá API thì vẫn dùng khoá được.
 2. Đọc lại, sửa nếu cần, rồi bấm vẽ. Không ưng thì bấm **Lấy lại câu của tôi**. Không muốn đọc lại thì bật **Viết xong vẽ luôn** trong menu bên cạnh.
 3. Muốn AI viết theo cách của nhóm bạn thì mở **Skill và ghi nhớ dùng kèm…** trong menu đó, đánh dấu những gì cho nó đọc.
 
-Với khoá Gemini miễn phí, Google có thể dùng và đọc những gì gửi đi, nên game chưa ra mắt thì đừng dùng khoá đó. Cách lấy khoá, giá, skill, những gì gửi
-đi và cách xử lý khi lỗi: [docs/nho-ai-viet.md](docs/nho-ai-viet.md).
+Claude viết trong app Claude: mỗi lần nhờ, app đó mở ra với một câu gõ sẵn, bạn bấm gửi, rồi mô tả tự về board.
+
+Với tài khoản cá nhân, Google và Anthropic có thể dùng và đọc những gì gửi đi, trừ khi bạn đã tắt việc đó. Khoá Gemini miễn phí cũng vậy. Điều cần
+giữ kín thì đừng gửi. Gần đây vài người gọi Antigravity của Google từ chương trình khác báo bị khoá mà không rõ lý do: muốn chắc thì dùng khoá API.
+
+Cách nối, giá, skill, những gì gửi đi và cách xử lý khi lỗi: [docs/nho-ai-viet.md](docs/nho-ai-viet.md).
 
 ## Dữ liệu gửi về nhóm làm app
 
 Lần đầu mở, board có thể hỏi bạn có đồng ý gửi lựa chọn và lỗi về cho nhóm làm app không. Chỉ khi bạn bấm **Đồng ý gửi** thì board mới gửi: bạn
-nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
+nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, trên máy hay bằng khoá, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
 lỗi gặp phải và ChatGPT có nối được không. Board không gửi ảnh, tài khoản, e-mail và đường dẫn trên máy.
 
 Đổi lại lúc nào cũng được: mở cửa sổ **Phím tắt** (`?`), bấm **Dữ liệu gửi về nhóm làm app…** Ai lo phần nhận dữ liệu thì xem
@@ -84,8 +89,8 @@ lỗi gặp phải và ChatGPT có nối được không. Board không gửi ả
 
 ## Dùng trong trình duyệt
 
-Cần Node 24 trở lên. Bấm đúp **`Mo-Asset-Board.command`** (macOS) hoặc **`Mo-Asset-Board.bat`** (Windows), board mở trong trình
-duyệt.
+Cần Node 24 trở lên, trên Windows thì từ bản 24.21. Bấm đúp **`Mo-Asset-Board.command`** (macOS) hoặc **`Mo-Asset-Board.bat`** (Windows),
+board mở trong trình duyệt.
 
 Có bản mới thì giải nén ra một thư mục mới, đừng chép đè lên thư mục cũ. Đóng bản cũ, chuyển thư mục `asset-board/` từ thư mục cũ
 sang thư mục mới, rồi bấm đúp file mở board ở thư mục mới. Board nằm trong thư mục của game thì không phải chuyển: chạy lệnh ở dưới từ
@@ -202,6 +207,8 @@ Phần nhờ AI viết mô tả nằm ở nhiều chỗ:
 | --- | --- |
 | `src/core/writing.ts`, `src/core/lore.ts` | Câu hỏi gửi cho AI và cách đọc câu trả lời; đọc skill, ghi nhớ và giới hạn độ dài |
 | `src/server/writers.ts`, `keyed.ts` | Các AI viết được, chỗ giữ khoá; gọi Gemini và Claude |
+| `src/server/agy.ts`, `agyline.ts`, `agywords.ts`, `agyprogram.ts`, `agytraces.ts` | Gemini trên máy này: đang ở bước nào và từng câu hỏi; nói chuyện với Antigravity CLI của Google; ghép câu hỏi, đọc câu trả lời và lỗi; tìm hoặc tải chương trình đó; xoá hội thoại nó giữ lại. `dev/try-agy.mjs` thử với chương trình thật |
+| `src/server/desk.ts`, `door.ts`, `claudeapp.ts`, `connector/` | Claude trên máy này: yêu cầu nằm chờ, app Claude lấy nó qua phần nối rồi trả mô tả về; tìm và mở app đó |
 | `src/server/lore.ts`, `writing.ts` | Tìm skill và ghi nhớ trên máy; gom mô tả, ảnh và phong cách cho một lần viết |
 | `src/web/app/writing.ts`, `way.ts` | Phía trang: gọi server, nhớ ai viết |
-| `src/web/panels/promptwriter.ts`, `lore.ts`, `keys.ts` | Hàng nút trong khung mô tả, cửa sổ **Skill và ghi nhớ**, cửa sổ khoá |
+| `src/web/panels/promptwriter.ts`, `link.ts`, `keys.ts`, `lore.ts` | Hàng nút trong khung mô tả, cửa sổ nối với Gemini và Claude, cửa sổ khoá, cửa sổ **Skill và ghi nhớ** |

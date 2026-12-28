@@ -260,15 +260,19 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         it.painter = { ...it.painter!, drawing: [...new Set([...it.painter!.drawing, ...shots.map(({ file }) => file)])] };
         return structuredClone(it.painter);
       }),
-      write: (slug, by, wish, terms, signal) => {
+      write: async (slug, by, wish, terms, signal) => {
         const never = new Promise<never>((_, fail) => { signal.addEventListener('abort', () => fail(new NeverMind())); });
+        const writer = it.writers?.find(({ id }) => id === by);
+        /** How far the question is in the Claude app. */
+        const lies = (asked: Local['asked']) => { if (by === 'claude' && writer?.way === 'here') it.locals.claude = { ...it.locals.claude, asked }; };
+        lies('sent');
         return Promise.race([never, call(`write ${by} ${wish.kind}`, false, () => {
-          const writer = writing().find(({ id }) => id === by);
-          if (by !== 'chatgpt' && !writer?.way) throw new ApiError(409, 'Chưa nối với AI này.');
+          writing();
+          if (by !== 'chatgpt' && !writer?.way) throw new ApiError(424, 'Chưa nối với AI này.');
           if (by === 'chatgpt' && terms?.who !== it.painter?.who) throw new ApiError(409, 'ChatGPT trên máy này vừa đổi sang tài khoản khác.');
           it.wishes.push(structuredClone({ by, wish, terms }));
           return it.write(wish, full(slug));
-        })]);
+        })]).finally(() => lies(null));
       },
       writers: () => call('writers', false, () => structuredClone(writing())),
       keepKey: (id, key) => call(`keepKey ${id}`, false, () => {

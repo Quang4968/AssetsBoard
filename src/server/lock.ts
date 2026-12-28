@@ -140,7 +140,7 @@ function read(text: string): Partial<Note> {
 }
 
 /** Signal 0 only asks. A number that is no process id is not proof of anything. */
-function isRunning(pid: unknown): boolean {
+export function isRunning(pid: unknown): boolean {
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return true;
   try { process.kill(pid, 0); return true; } catch (error) { return codeOf(error) !== 'ESRCH'; }
 }

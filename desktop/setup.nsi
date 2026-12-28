@@ -33,6 +33,8 @@ SetFont "Segoe UI" 9
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 AutoCloseWindow true
+; While it is at work this button is off. Then the window closes by itself, or it says why not, and there is nothing left to cancel.
+MiscButtonText "" "" "Đóng"
 ; Windows writes on the buttons in its own language, and in Vietnam that is often English.
 FileErrorText "" "Không ghi được file này:$\r$\n$\r$\n$0$\r$\n$\r$\nPhần mềm diệt virus có thể đang giữ nó. Bấm Thử lại (Retry) để thử lần nữa, bấm Hủy (Cancel) để dừng."
 
@@ -44,6 +46,7 @@ FileErrorText "" "Không ghi được file này:$\r$\n$\r$\n$0$\r$\n$\r$\nPhần
 !define MUI_PAGE_HEADER_SUBTEXT "Mất khoảng một phút, xong thì ${NAME} tự mở. Board và ảnh của bạn giữ nguyên."
 !define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Chưa cài được ${NAME}"
 !define MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "Máy vẫn như trước khi cài. Nếu thiếu chỗ thì dọn cho ổ đĩa trống ít nhất 500 MB rồi cài lại."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW Plain
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_PAGE_HEADER_TEXT "Gỡ ${NAME}"
@@ -57,6 +60,7 @@ FileErrorText "" "Không ghi được file này:$\r$\n$\r$\n$0$\r$\n$\r$\nPhần
 !define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "Board và ảnh của bạn vẫn còn trên máy."
 !define /redef MUI_INSTFILESPAGE_ABORTHEADER_TEXT "Chưa gỡ được ${NAME}"
 !define /redef MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "Chưa có gì bị xoá, ${NAME} vẫn dùng được như trước."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.Plain
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGEEX "${WORDS}" Vietnamese
 
@@ -71,6 +75,14 @@ VIAddVersionKey /LANG=${LANG_VIETNAMESE} "LegalCopyright" "${MAKER}"
 
 ; The installer and the uninstaller both need these, and NSIS wants them twice.
 !macro BOTH UN
+
+; Takes away the buttons to go on and back, for there is no other page.
+Function ${UN}Plain
+  GetDlgItem $0 $HWNDPARENT 1
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 3
+  ShowWindow $0 ${SW_HIDE}
+FunctionEnd
 
 ; Deletes what the list in the folder $0 names, and the folder when nothing else is in it.
 Function ${UN}Remove

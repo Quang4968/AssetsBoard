@@ -3,7 +3,9 @@ import { execFile, spawn } from 'node:child_process';
 import { access, constants, readdir, readlink, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { createInterface } from 'node:readline';
+import { talkTo, type Note, type Talk } from './line.ts';
+
+export { LineError as CodexError, type Note } from './line.ts';
 
 /** A program, and what stands before its own arguments. */
 export type Program = readonly [command: string, ...before: string[]];
@@ -32,28 +34,32 @@ const [PACKAGE, CLASSIC] = ['OpenAI.Codex_2p2nqsd0c76g0', 'OpenAI.ChatGPT-Deskto
 const NPM = 'node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin';
 const PACKAGES = 'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages';
 const FOLDER = /[a-z]:\\[^\r\n]*\\OpenAI\.Codex_[^\\\r\n]+/gi;
-const LOCAL = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local');
+/** On Windows: where programs keep what is theirs. */
+export const LOCAL = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local');
 
-const spotlight = (): Promise<string[]> => new Promise((done) => {
-  execFile('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == "${APP_ID}"`], { timeout: 3000 }, (error, said) => done(error ? [] : said.split('\n').filter(Boolean)));
+/** Whether an app is somewhere on this Mac, and where. */
+export const spotlight = (id: string): Promise<string[]> => new Promise((done) => {
+  execFile('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == "${id}"`], { timeout: 3000 }, (error, said) => done(error ? [] : said.split('\n').filter(Boolean)));
+});
+/** The folders of an app that Windows keeps as a package. */
+export const inRegistry = (folder: RegExp): Promise<string[]> => new Promise((done) => {
+  const reg = join(process.env.SystemRoot ?? 'C:/Windows', 'System32/reg.exe');
+  execFile(reg, ['query', PACKAGES, '/s', '/v', 'PackageRootFolder'], { timeout: 3000, windowsHide: true }, (error, said) => done(error ? [] : said.match(folder) ?? []));
 });
 /**
  * On Windows the folder of the app is called after its version, and nobody may look around where it lies. A name that Windows keeps for one of the programs in it
  * leads there. Whoever has switched that name off still has the folder in the registry.
  */
 const packaged = (): Promise<string[]> =>
-  readlink(join(LOCAL, 'Microsoft/WindowsApps', PACKAGE, 'codex-core-command-runner.exe')).then((runner) => runner.match(FOLDER) ?? [], () => new Promise((done) => {
-    const reg = join(process.env.SystemRoot ?? 'C:/Windows', 'System32/reg.exe');
-    execFile(reg, ['query', PACKAGES, '/s', '/v', 'PackageRootFolder'], { timeout: 3000, windowsHide: true }, (error, said) => done(error ? [] : said.match(FOLDER) ?? []));
-  }));
+  readlink(join(LOCAL, 'Microsoft/WindowsApps', PACKAGE, 'codex-core-command-runner.exe')).then((runner) => runner.match(FOLDER) ?? [], () => inRegistry(FOLDER));
 
 const here = (): Where => ({
   platform: process.platform, home: homedir(), path: (process.env.PATH ?? '').split(delimiter).filter(Boolean),
-  ...(process.platform === 'win32' ? { apps: [LOCAL], search: packaged } : { apps: ['/Applications', join(homedir(), 'Applications')], search: spotlight }),
+  ...(process.platform === 'win32' ? { apps: [LOCAL], search: packaged } : { apps: ['/Applications', join(homedir(), 'Applications')], search: () => spotlight(APP_ID) }),
 });
 
 const isThere = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
-const isProgram = async (path: string): Promise<boolean> =>
+export const isProgram = async (path: string): Promise<boolean> =>
   (await stat(path).catch(() => null))?.isFile() === true && access(path, constants.X_OK).then(() => true, () => false);
 async function only(paths: string[], fits: (path: string) => Promise<boolean>): Promise<string[]> {
   const fit = await Promise.all(paths.map(fits));
@@ -93,32 +99,13 @@ async function onWindows({ path, apps: [local = ''], search }: Where): Promise<F
   return { programs: paths.map((one) => [one] as const), isOld: !paths.length && await isThere(join(local, 'Packages', CLASSIC)) };
 }
 
-/** What Codex tells by itself, e.g. that a picture is there. */
-export interface Note { method: string; params: Record<string, any> }
-
-export interface Line {
-  /** Asks and waits for the answer. Fails with CodexError. */
-  ask<T = any>(method: string, params?: object, patience?: number): Promise<T>;
+export interface Line extends Pick<Talk, 'ask' | 'gone'> {
   /** Codex ends as soon as nobody is on the line any more. */
   end(): void;
-  /** Resolves once it has ended, whoever wanted that. */
-  gone: Promise<void>;
 }
 
-/** `kind`: `gone` when the program has ended, `silent` when it does not answer, `refused` when it says no. The message is its own, never for a person. */
-export class CodexError extends Error {
-  readonly kind: 'gone' | 'silent' | 'refused';
-  constructor(kind: CodexError['kind'], message: string) { super(message); this.name = 'CodexError'; this.kind = kind; }
-}
-
-/** ms. It answers in a second or two; only what asks OpenAI takes longer. */
-const PATIENCE = 30_000;
 /** ms. One that has not ended by then is ended by force. */
 const FORCE = 1000;
-/** So much of what it complains about is kept, for the log. */
-const COMPLAINTS = 600;
-/** Codex may ask things too, like whether it may run a command. Nobody is here to answer, and nothing we want of it needs that. */
-const NOBODY = { code: -32601, message: 'Nobody can answer that here.' };
 
 /**
  * Starts Codex and greets it. An option that its version does not know would keep it from starting at all, so it gets only this one, which is as old as Codex:
@@ -127,47 +114,7 @@ const NOBODY = { code: -32601, message: 'Nobody can answer that here.' };
  */
 export async function openLine([command, ...before]: Program, version: string, hear: (note: Note) => void, begun: (line: Line) => void = () => {}): Promise<Line> {
   const child = spawn(command, [...before, '-c', 'model_provider="openai"', 'app-server'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: tmpdir() });
-  const waiting = new Map<number, { done(value: any): void; fail(error: Error): void }>();
-  let last = 0;
-  let complaints = '';
-  let ended: CodexError | null = null;
-
-  const end = (why: string) => {
-    ended ??= new CodexError('gone', `${why}${complaints && `: ${complaints.trim()}`}`);
-    for (const { fail } of waiting.values()) fail(ended);
-    waiting.clear();
-  };
-  const gone = new Promise<void>((done) => {
-    child.on('error', (error) => { end(error.message); done(); });
-    child.on('close', (code, signal) => { end(`it ended with ${signal ?? code}`); done(); });
-  });
-  child.stderr.on('data', (data: Buffer) => { complaints = (complaints + data.toString()).slice(-COMPLAINTS); });
-  // Its end is told by `close`.
-  child.stdin.on('error', () => undefined);
-  const write = (message: object) => { child.stdin.write(`${JSON.stringify(message)}\n`); };
-
-  createInterface({ input: child.stdout }).on('line', (text) => {
-    let message: any;
-    try { message = JSON.parse(text); } catch { return; /* not for us */ }
-    const { id, method, params, result, error } = message ?? {};
-    if (typeof method === 'string') {
-      if (id === undefined) hear({ method, params: params ?? {} }); else write({ id, error: NOBODY });
-      return;
-    }
-    const asked = waiting.get(id);
-    waiting.delete(id);
-    if (error) asked?.fail(new CodexError('refused', String(error.message ?? 'no reason'))); else asked?.done(result);
-  });
-
-  const ask = <T>(method: string, params: object = {}, patience = PATIENCE): Promise<T> => new Promise<T>((done, fail) => {
-    if (ended) { fail(ended); return; }
-    const id = ++last;
-    const late = setTimeout(() => { waiting.delete(id); fail(new CodexError('silent', `${method}: no answer in ${patience} ms`)); }, patience);
-    const over = <A>(then: (value: A) => void) => (value: A) => { clearTimeout(late); then(value); };
-    waiting.set(id, { done: over(done), fail: over(fail) });
-    write({ id, method, params });
-  });
-
+  const { ask, tell, gone } = talkTo(child, hear);
   const line: Line = {
     ask, gone,
     end() {
@@ -182,6 +129,6 @@ export async function openLine([command, ...before]: Program, version: string, h
   try {
     await ask('initialize', { clientInfo: { name: 'asset_board', title: 'Asset Board', version }, capabilities: { experimentalApi: true, requestAttestation: false } });
   } catch (error) { line.end(); throw error; }
-  write({ method: 'initialized' });
+  tell('initialized');
   return line;
 }

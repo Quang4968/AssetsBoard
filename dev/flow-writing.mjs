@@ -1,9 +1,12 @@
 // AIs that work together, from a short idea to the picture: Gemini writes, ChatGPT draws, with a skill of Claude that lies on this machine. A key that is wrong and
-// one that is right, many items at once, one press for both, and what never gets into the project. ChatGPT is dev/fake-codex.mjs, Gemini and Claude are played
-// here, and the home folder is made up: nothing goes to anybody and nothing of this machine is read.
+// one that is right, many items at once, one press for both, Claude in its own app, Gemini without a key, and what never gets into the project. ChatGPT is
+// dev/fake-codex.mjs, the Claude app dev/fake-claude.mjs, the program of Google dev/fake-agy.mjs, Gemini with a key is played here, and the home folder is made up:
+// nothing goes to anybody and nothing of this machine is read.
 //   npm run flow, or: node build.mjs --dev && node dev/flow-writing.mjs [--dist <folder>] [--shots <folder>] [--keep] [--go-on]
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fakeClaude } from './fake-claude.mjs';
+import { fakeGoogle, programFor } from './fake-google.mjs';
 import { begin, check, same, table } from './walk.mjs';
 
 const w = await begin('writing');
@@ -17,9 +20,19 @@ put('.claude/CLAUDE.md', 'Khách hàng là chị Hoa, đừng nhắc tên chị.
 put('.gemini/config/skills/mau/SKILL.md', '---\nname: Bảng màu ấm\ndescription: Màu cho đồ trong nhà\n---\nMàu ấm, ít bão hoà.');
 put('.codex/AGENTS.md', 'Chỉ dùng cho code.');
 
-const scenario = join(w.work, 'scenario.json');
-writeFileSync(scenario, '{}');
-const asked = (method) => (existsSync(`${scenario}.log`) ? readFileSync(`${scenario}.log`, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((line) => line.method === method) : []);
+/** What a stand-in is told, and what it was asked. */
+const play = (name, start) => {
+  const path = join(w.work, name);
+  const set = (scenario) => writeFileSync(path, JSON.stringify(scenario));
+  set(start);
+  return { path, set, asked: (method) => (existsSync(`${path}.log`) ? readFileSync(`${path}.log`, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((line) => line.method === method) : []) };
+};
+const { path: scenario, asked } = play('scenario.json', {});
+/** The program of Google that asks Gemini without a key. It is fetched as well, but for Windows: only an .exe is a program there, so it lies on the machine already. */
+const agy = play('agy.json', { account: false });
+let goOn;
+const half = new Promise((done) => { goOn = done; });
+const google = process.platform === 'win32' ? null : fakeGoogle({ program: programFor(agy.path), half: () => half });
 /** The words of every picture that ChatGPT was asked for. */
 const drawn = () => asked('turn/start').map(({ params: { input } }) => input.at(-1).text).filter((text) => text.includes('imagegen')).map((text) => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)).prompt);
 
@@ -31,8 +44,10 @@ const wrote = (text) => {
   if (list) return { items: JSON.parse(list).map(({ id, name, note }) => ({ id, note: `${note || name.toLowerCase()}, vải nhung, đường may to` })) };
   return { text: `${/The words of the artist:\n([^]*)$/.exec(text)[1].trim()}, vải nhung, đường may to` };
 };
-async function web(address, { headers = {}, body } = {}) {
+async function web(address, options = {}) {
+  const { headers = {}, body } = options;
   const say = (json, status = 200) => new Response(JSON.stringify(json), { status });
+  if (google && /^https:\/\/(?:cdn\.agentclientprotocol\.com|storage\.googleapis\.com)\//.test(address)) return google.fetch(address, options);
   if (!String(address).startsWith('https://generativelanguage.googleapis.com/')) throw new Error(`the walk does not go to ${address}`);
   if (headers['x-goog-api-key'] !== KEY) return say([{ error: { code: 400, message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }], 400);
   if (!body) return say({ models: [] });
@@ -43,11 +58,13 @@ async function web(address, { headers = {}, body } = {}) {
   return say({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(wrote(text)) }] }] });
 }
 
+/** Nobody has the Claude app yet. */
+const claude = fakeClaude(home, { isInstalled: false, isJoined: false });
 const opened = [];
-const openAddress = (address) => { opened.push(address); };
+const openAddress = (address) => { opened.push(address); claude.open(address); };
 const serve = () => w.serve({
   chatgpt: { isUsual: true, program: [process.execPath, join(import.meta.dirname, 'fake-codex.mjs'), scenario], openAddress },
-  writers: { folder: app, home, fetch: web, openAddress },
+  writers: { folder: app, home, fetch: web, openAddress, claude: { app: claude.app }, ...(!google && { agy: [process.execPath, join(import.meta.dirname, 'fake-agy.mjs'), agy.path] }) },
 });
 let server = await serve();
 let page = await w.open(server);
@@ -58,14 +75,16 @@ const lately = () => calls.at(-1);
 /** The browser notes down every call that the server refuses. Only this one was to be refused. */
 const refused = (path) => { const [error = '', ...others] = page.errors.splice(0); check(error.includes(path) && !others.length, `errors in the page: ${[error, ...others].join(' | ')}`); };
 
-await w.step('Gemini has no key yet: a window says how to get one, tells that a wrong one is wrong, and keeps the right one', async () => {
+await w.step('Gemini is not connected yet: with a key, which another window says how to get, tells that a wrong one is wrong, and keeps the right one', async () => {
   await page.tap('#first-board');
   await page.type('Đồ chơi');
   await page.key('Enter');
   await w.until(async () => (await page.texts('.canvas-hint')).join().includes('Đồ chơi'), 'the empty board');
   await page.tap('.prompt');
   await page.type('gấu bông đeo nơ');
-  await pickLine('Gemini, cần khoá');
+  await pickLine('Gemini, chưa nối');
+  await w.becomes(window, ['Nối với Gemini'], 'the window');
+  await page.press('Dùng khoá', 'dialog');
   await w.becomes(window, ['Thêm khoá Gemini'], 'the window');
   await page.press('Mở Google AI Studio', 'dialog');
   same(opened, ['https://aistudio.google.com/apikey'], 'what was opened in the browser');
@@ -174,4 +193,75 @@ await w.step('key and choice are there the next day, on this machine alone: noth
   check(lately().text.includes('Luôn tả đường may to và chất vải nhung.'), 'the skill did not go along');
 });
 
+await w.step('Claude writes without a key: its app takes the connector once, and then each time the person sends the sentence that stands there', async () => {
+  await pickLine('Claude, chưa nối');
+  await w.becomes(window, ['Nối với Claude'], 'the window');
+  await page.press('Tải app Claude', 'dialog');
+  await w.until(() => opened.includes('https://claude.com/download'), 'the page where the app can be got');
+  claude.isInstalled = true;
+  await page.press('Thêm vào app Claude', 'dialog');
+  await page.press('Dùng Claude này', 'dialog');
+  await w.becomes(window, [], 'the window');
+  await page.tap('#prompt-text');
+  await page.selectAll();
+  await page.type('gà bông');
+  claude.sends = false;
+  await page.press('Nhờ Claude viết rõ hơn', '.prompt');
+  await w.until(async () => (await page.texts('.prompt')).join().includes('Bấm gửi câu có sẵn trong app Claude'), 'what the person has to do there');
+  same(claude.asked.length, 0, 'questions that Claude has read before anybody has sent it one');
+  claude.sends = true;
+  await page.press('Mở lại Claude', '.prompt');
+  await w.becomes(words, 'gà bông, vải nhung, đường may to', 'the words in the box');
+  check(claude.asked[0].text.includes('Luôn tả đường may to và chất vải nhung.'), 'the skill did not go along');
+  await page.press('Chọn AI viết', '.prompt');
+  check((await page.texts('.menu button, .menu [role^="menuitem"]')).includes('Claude trên máy này'), 'the menu does not say how Claude is asked');
+  await page.key('Escape');
+  same(claude.failures, [], 'what went wrong in the app');
+});
+
+await w.step('Gemini writes without a key too: its program is fetched and the person signs in, once, and then it is one press as before', async () => {
+  await pickLine('Gemini, dùng khoá');
+  await pickLine('Cách nối Gemini…');
+  await w.becomes(window, ['Nối với Gemini'], 'the window');
+  if (google) {
+    await page.press('Tải về từ Google', 'dialog');
+    await w.until(async () => /[3-6]\d%/.test((await page.texts('dialog .linking-got')).join()), 'how far it is');
+    goOn();
+  }
+  await page.press('Đăng nhập Google', 'dialog');
+  await w.until(() => agy.asked('browser').length, 'the page to sign in');
+  agy.set({});
+  await page.press('Dùng Gemini này', 'dialog');
+  await w.becomes(window, [], 'the window');
+  await page.tap('#prompt-text');
+  await page.selectAll();
+  await page.type('cá bông');
+  const before = calls.length;
+  await page.press('Nhờ Gemini viết rõ hơn', '.prompt');
+  await w.becomes(words, 'cá bông, tròn và bóng', 'the words in the box');
+  same(calls.length, before, 'questions that went out with the key');
+  check(agy.asked('session/prompt')[0].params.prompt[0].text.includes('Luôn tả đường may to và chất vải nhung.'), 'the skill did not go along');
+  await page.press('Chọn AI viết', '.prompt');
+  check((await page.texts('.menu button, .menu [role^="menuitem"]')).includes('Gemini trên máy này'), 'the menu does not say how Gemini is asked');
+  await page.key('Escape');
+});
+
+await w.step('nothing left of the plan, or nobody signed in any more: it says so, and offers the window where that can be helped', async () => {
+  const problem = async () => (await page.texts('.prompt-wrong')).join(' ');
+  agy.set({ write: 'out' });
+  await page.press('Nhờ Gemini viết bản khác', '.prompt');
+  await w.until(async () => /Google cần bạn đăng nhập lại.*Cách nối Gemini…/s.test(await problem()), 'what is wrong');
+  refused(`/api/boards/${slug}/write`);
+  agy.set({ write: 'spent' });
+  await page.press('Nhờ Gemini viết bản khác', '.prompt');
+  await w.until(async () => /Hết lượt Gemini của tài khoản này, có lại lúc/.test(await problem()), 'why it did not write');
+  refused(`/api/boards/${slug}/write`);
+  same(await words(), 'cá bông, tròn và bóng', 'the words in the box');
+  await pickLine('Cách nối Gemini…');
+  await w.until(async () => (await page.texts('dialog')).join().includes('Gemini đã hết lượt'), 'the same in the window');
+  await page.key('Escape');
+  await w.becomes(window, [], 'the window');
+});
+
+await claude.quit();
 await w.end();

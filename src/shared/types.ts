@@ -436,6 +436,8 @@ export type ServerEvent =
  * Status 412: the board, layout, item, request or style file is not the one this page read or wrote last, and it was left alone.
  * The page reads again, joins both (core/merge.ts) and saves what is still different; an answer once received counts as read.
  * Status 409: the file cannot be read.
+ * Status 424: an AI cannot be asked the way it is connected, see Writer.way: nobody has chosen one, nobody is signed in there, or its key is not taken. The page
+ * offers the window where that is put right.
  */
 export interface Api {
   project(): Promise<Project>;

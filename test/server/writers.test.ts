@@ -48,7 +48,7 @@ test('a key is tried before it is kept, and never leaves the server again', asyn
   const m = await machine(t, ({ key }) => (key === KEY ? { json: { models: [] } } : { status: 401, json: { error: { code: 'authentication', message: 'bad key' } } }));
   assert.deepEqual(await m.page.ok('GET', '/api/writers'), [{ id: 'gemini', way: null, key: null }, { id: 'claude', way: null, key: null }]);
   const no = await m.keep('gemini', 'AIza-somebody-elses-key-0123456789');
-  assert.deepEqual([no.status, no.json.error], [502, 'Google không nhận khoá Gemini này. Chép lại khoá trong Google AI Studio, hoặc tạo khoá mới. Khoá vừa tạo thì đợi một phút rồi thử lại.']);
+  assert.deepEqual([no.status, no.json.error], [424, 'Google không nhận khoá Gemini này. Chép lại khoá trong Google AI Studio, hoặc tạo khoá mới. Khoá vừa tạo thì đợi một phút rồi thử lại.']);
   const sent = m.calls.length;
   assert.match((await m.keep('gemini', 'chép nhầm một đoạn văn')).json.error, /không giống một khoá/);
   for (const [id, key] of [['gemini', CLAUDE_KEY], ['claude', KEY], ['claude', 'sk-proj-of-openai-0123456789']] as const) assert.match((await m.keep(id, key)).json.error, /khoá của hãng khác/);
@@ -155,7 +155,7 @@ test('what goes wrong is told in a sentence, and nothing of what the makers say 
   assert.match(await why('gemini', gemini('no JSON')), /không đúng dạng/);
   assert.match(await why('gemini', gemini('{"text":""}')), /^502 AI không viết gì cả/);
   assert.match(await why('claude', { status: 403, json: error('permission_error') }), /quyền của khoá/);
-  assert.match(await why('claude', { status: 401, json: error('authentication_error') }), /Anthropic không nhận khoá/);
+  assert.match(await why('claude', { status: 401, json: error('authentication_error') }), /^424 Anthropic không nhận khoá/, 'which the page knows by its number, and offers the window for that');
   assert.match(await why('claude', { status: 402, json: error('billing_error') }), /chưa có tiền/);
   assert.match(await why('claude', { status: 400, json: { error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } }), /chưa có tiền/);
   assert.match(await why('claude', { status: 400, json: { error: { type: 'invalid_request_error', message: 'You have reached your specified API usage limits.' } } }), /hạn mức chi/, 'a limit the company has set itself');
@@ -166,7 +166,7 @@ test('what goes wrong is told in a sentence, and nothing of what the makers say 
   assert.match(await why('claude', claude('{"text":', 'max_tokens')), /chưa viết xong/);
   assert.match(await why('claude', claude('', 'schema_enforcement_failed')), /chưa viết xong/);
   await m.keep('claude', null);
-  assert.match(await why('claude', {}), /^409 Chưa có khoá/);
+  assert.match(await why('claude', {}), /^424 Chưa có khoá/);
   assert.equal((await m.write('gemini', { kind: 'notes', items: ['gone'] })).status, 404);
   assert.match(await why('gemini', {}, 'a'.repeat(20_001)), /^413 Mô tả dài hơn 20\.000 ký tự .*Rút ngắn lại/, 'and nothing about a program that has to be opened anew');
   assert.equal((await m.page.call('POST', `/api/boards/${m.slug}/write`, { by: 'somebody', wish: words('x') })).status, 400);

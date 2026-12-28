@@ -40,10 +40,11 @@
 .file-size > .icon { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
 .file-size:not(.warn-text) > .icon { display: none; }
 .export-card .card-foot { gap: 0; }
-.export-card progress { display: block; width: 100%; height: 5px; margin-bottom: 9px; border: 0; border-radius: 3px; background: var(--second);
+:is(.export-card, .linking) progress { display: block; width: 100%; height: 5px; border: 0; border-radius: 3px; background: var(--second);
   overflow: hidden; appearance: none; }
-.export-card progress::-webkit-progress-bar { background: transparent; }
-.export-card progress::-webkit-progress-value { background: var(--main); }
+.export-card progress { margin-bottom: 9px; }
+:is(.export-card, .linking) progress::-webkit-progress-bar { background: transparent; }
+:is(.export-card, .linking) progress::-webkit-progress-value { background: var(--main); }
 .export-card [aria-disabled='true'] { opacity: .7; cursor: default; }
 /* On a low window it scrolls by itself, the button stays. */
 .came { display: grid; gap: 8px; max-height: 32vh; margin-bottom: 10px; overflow: auto; }

@@ -49,6 +49,30 @@ export function onceInEach<A extends unknown[], T>(ask: (desk: Desk, ...about: A
   };
 }
 
+/** ms. A look is that late at most. */
+const TICK = 500;
+/**
+ * What changes in another app nobody tells. So `look` looks at once, again every `pause` ms, and when the person comes back to this window; one look at a time.
+ * What goes wrong it tells itself. Returns what ends it.
+ */
+export function keepLooking(look: () => Promise<void>, pause: () => number): () => void {
+  let last = -Infinity;
+  let isLooking = false;
+  const now = async () => {
+    if (isLooking || performance.now() - last < pause()) return;
+    [isLooking, last] = [true, performance.now()];
+    await look();
+    isLooking = false;
+  };
+  /** The browser tells of it twice. */
+  const seen = () => { if (document.visibilityState !== 'hidden' && performance.now() - last > TICK) { last = -Infinity; void now(); } };
+  const timer = setInterval(() => void now(), TICK);
+  addEventListener('focus', seen);
+  document.addEventListener('visibilitychange', seen);
+  void now();
+  return () => { clearInterval(timer); removeEventListener('focus', seen); document.removeEventListener('visibilitychange', seen); };
+}
+
 /** Runs something that can fail; the person sees why. */
 export async function attempt(store: Store, action: () => unknown): Promise<void> {
   try { await action(); } catch (error) { store.notify('error', sentence(error)); }

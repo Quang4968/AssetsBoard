@@ -70,6 +70,22 @@ test('every call goes to its address with the token and the id of the page', asy
   assert.equal(api.refUrl('mem', 'r.png'), '/img/styles/mem/refs/r.png?k=k%2F1');
 });
 
+test('an AI is asked, connected and looked at by its name, and nobody gives up on it before the server does', async () => {
+  const waits: number[] = [];
+  mock.method(AbortSignal, 'timeout', (ms: number) => { waits.push(ms); return new AbortController().signal; });
+  const api = createApi('t');
+  await api.useWay('gemini', 'here');
+  await api.local('claude');
+  await api.stepTo('claude', 'join');
+  await api.write('a', 'claude', { kind: 'notes', items: ['i1'] }, null, new AbortController().signal);
+  assert.deepEqual(sent.map(({ method, address, body }) => [method, address, body]), [
+    ['PUT', '/api/writers/gemini', { way: 'here' }], ['GET', '/api/writers/claude/here', undefined], ['POST', '/api/writers/claude/here', { step: 'join' }],
+    ['POST', '/api/boards/a/write', { by: 'claude', wish: { kind: 'notes', items: ['i1'] }, terms: null }],
+  ]);
+  // The person has ten minutes to send the question in the Claude app, and what comes in parts may take longer. A program that starts for the first time is slow too.
+  assert.deepEqual(waits.map((ms) => ms >= 15 * 60_000), [false, true, true, true]);
+});
+
 test('a failure is the sentence of the server, or one of the page when there is none', async () => {
   const api = createApi('t');
   const fails = (status: number, message: RegExp) => assert.rejects(api.loadBoard('a'), { name: 'ApiError', status, message });

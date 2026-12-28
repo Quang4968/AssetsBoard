@@ -7,7 +7,7 @@ import { cardHead } from './kit.ts';
 
 const WHY = 'Nhóm làm app xem mọi người chốt, loại hay sửa ảnh nào và app hỏng ở đâu, để sửa app cho đúng chỗ.';
 const SENT = [
-  ['Gửi', 'Bạn nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng. Tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung. '
+  ['Gửi', 'Bạn nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; nhờ AI nào viết, trên máy hay bằng khoá, kèm mấy skill và ghi nhớ, không kèm tên hay nội dung của chúng. Tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung. '
     + 'Lỗi gặp phải, ChatGPT có nối được không, bản app và bản hệ điều hành.'],
   ['Không gửi', 'Ảnh, tài khoản, e-mail, đường dẫn trên máy.'],
 ] as const;

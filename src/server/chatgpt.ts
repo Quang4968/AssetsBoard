@@ -12,8 +12,11 @@ import { absent, capped, isNotLetIn, isOffline, noLine, noPicture, noWords, noWr
 export type Account = Omit<Painter, 'drawing' | 'waits'>;
 /** What one picture is drawn from: the words, and the pictures that go along in the order the words speak of them. `who`: with this account and no other, see Painter. */
 export interface Order extends About { prompt: string; files: string[]; who: string | null }
-/** What an AI that writes is asked. The answer is JSON by the schema. The pictures are PNG files, in the order the words speak of them. */
-export interface Question { system: string; text: string; schema: object; pictures: Buffer[] }
+/**
+ * What an AI that writes is asked. The answer is JSON by the schema. The pictures are PNG files, in the order the words speak of them. `blind`: the text for when they
+ * cannot go along after all. `wrong`: what has to be corrected in an answer, in English for an AI that is still there to do so. Null when nothing has.
+ */
+export interface Question { system: string; text: string; schema: object; pictures: Buffer[]; blind?: string; wrong?(answer: unknown): string | null }
 /** `taken`: it is safe elsewhere. Until then the file of Codex stays: it has cost the person something. */
 export interface Drawn { picture: Buffer; taken(): Promise<void> }
 

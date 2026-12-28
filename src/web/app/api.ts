@@ -18,6 +18,8 @@ export const isGone = (error: unknown): boolean => error instanceof ApiError && 
 /** The file is there and cannot be read, e.g. because of a conflict in Git. */
 export const isTorn = (error: unknown): boolean => error instanceof ApiError && error.status === 409;
 export const isLost = (error: unknown): boolean => isGone(error) || isTorn(error);
+/** An AI cannot be asked the way it is connected. */
+export const isUnlinked = (error: unknown): boolean => error instanceof ApiError && error.status === 424;
 
 /** The calls, and whether the server is there at all: `lost` hears when it is not, and the next `hello` says that it is back. */
 export interface Connection extends Api { events(listen: (event: ServerEvent) => void, lost?: () => void): () => void }
@@ -25,8 +27,10 @@ export interface Connection extends Api { events(listen: (event: ServerEvent) =>
 /** Waits between tries, in ms. The last one repeats. */
 export const RETRY = [1000, 2000, 5000, 10_000];
 const TIMEOUT = 30_000;
-/** An AI takes its time, and the server tells when it takes too long. */
-const LONG = 200_000;
+/** An AI takes its time, and Claude on this machine waits for the person besides. The server gives up after ten minutes or somewhat more and says why: that has to come first. */
+const LONG = 1_200_000;
+/** Its program takes its time as well, above all when it starts for the first time, and nobody thinks better of that. */
+const PATIENT = new AbortController().signal;
 /** ms without the line of events until the server counts as lost. When it is there, a browser has the line back after about three seconds. */
 const PATIENCE = 5000;
 /** A `keepalive` request arrives even when the page closes right after it, but browsers hold only 64 KB of them at a time. */
@@ -69,7 +73,7 @@ export function createApi(token: string): Connection {
     const address = `/api/${path(parts)}${query}`;
     const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'X-Page': page };
     if (body instanceof Blob) return ask(address, { method, headers: { ...headers, 'Content-Type': body.type || 'image/png' }, body }).catch(told);
-    if (body === undefined) return ask(address, { method, headers }).catch(told);
+    if (body === undefined) return ask(address, { method, headers }, false, never).catch(told);
     const json = new TextEncoder().encode(JSON.stringify(body));
     // Sending a POST twice would make two boards.
     const quick = method !== 'POST' && json.length < KEEPALIVE;
@@ -141,8 +145,8 @@ export function createApi(token: string): Connection {
     keepKey: async (id, key) => read<Writer[]>((await call('PUT', ['writers', id], { key })).json()),
     openKeyPage: (id) => send('POST', ['writers', id, 'page']),
     useWay: async (id, way) => read<Writer[]>((await call('PUT', ['writers', id], { way })).json()),
-    local: (id) => get<Local>('writers', id, 'here'),
-    stepTo: async (id, step) => read<Local>((await call('POST', ['writers', id, 'here'], { step })).json()),
+    local: async (id) => read<Local>((await call('GET', ['writers', id, 'here'], undefined, '', PATIENT)).json()),
+    stepTo: async (id, step) => read<Local>((await call('POST', ['writers', id, 'here'], { step }, '', PATIENT)).json()),
     lore: () => get<Lore[]>('lore'),
     readLore: async (id) => (await get<{ text: string }>('lore', id)).text,
     lend: (ids) => send('PUT', ['lore', 'on'], { ids }),

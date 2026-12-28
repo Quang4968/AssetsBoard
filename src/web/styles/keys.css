@@ -1,9 +1,17 @@
-/* The window for a key, see panels/keys.ts. The frame around it is in panels.css. */
+/* The windows that connect Gemini and Claude, see panels/link.ts, and the one for a key, see panels/keys.ts. The frame around them is in panels.css. */
+.linking { width: 500px; }
+/* One window at a time: it is there again with whatever ends the one for the key. */
+.linking:has(~ .key[open]) { visibility: hidden; }
+.linking-step { display: grid; gap: 5px; }
+.linking-step h3 { font-size: 14px; font-weight: 600; }
+.linking-step p + p { margin-top: 4px; }
+.linking-got { display: flex; align-items: center; gap: 10px; }
+.linking-got > .small { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .key { width: 520px; }
 .key-facts { display: grid; gap: 7px; margin: 0; padding: 10px 12px; border-radius: var(--r-m); background: var(--well); }
 .key-facts > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; }
 .key-facts dt { font-weight: 600; }
-.key-facts dd { margin: 0; }
+.key-facts dd { margin: 0; text-wrap: pretty; }
 .key-steps { display: grid; gap: 9px; margin: 0; padding: 0 0 0 20px; }
 .key-steps > li { padding-left: 4px; }
 .key-steps .field { margin-top: 6px; }

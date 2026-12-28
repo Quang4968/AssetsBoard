@@ -60,7 +60,7 @@ App chỉ gửi khi người dùng máy đó bấm **Đồng ý gửi**. Cửa s
 
 Cột **Máy** là 5 chữ ngẫu nhiên, mỗi máy một mã, không kèm tên người. Ai cần giúp thì đọc cho bạn mã ghi ở cuối cửa sổ hỏi để tìm đúng dòng.
 
-Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
+Mô tả và tên món là những gì đang có trên board, kể cả phần người làm chung gõ ở máy khác. Nhờ AI viết mô tả thì có tên AI, nó viết trên máy hay bằng khoá, và số skill, ghi nhớ đi kèm. Không gửi: ảnh, tài khoản, e-mail, đường dẫn trên máy, khoá, tên và nội dung của skill và ghi nhớ.
 
 Bạn dời cột, thêm cột riêng như “Đã sửa”, đổi tên tab hay sắp xếp lại đều được: script tìm cột theo tiêu đề ở dòng 1, nên chỉ cần giữ nguyên chữ của các
 tiêu đề có sẵn.

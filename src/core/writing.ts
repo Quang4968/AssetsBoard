@@ -11,9 +11,9 @@ import { alike, namedIn, ownMarks } from './words.ts';
 
 /**
  * The answer is JSON by the schema. The pictures go along in this order: those the wish is about, or in their place the one with the part `outlined`, then those of
- * the style. `blind`: the text for when they cannot.
+ * the style. `blind`: the text for when they cannot. `asked`: the items that a note is wanted for.
  */
-export interface Job { system: string; text: string; blind: string; schema: object; pictures: { about: Id[]; outlined: string | null; style: string[] } }
+export interface Job { system: string; text: string; blind: string; schema: object; pictures: { about: Id[]; outlined: string | null; style: string[] }; asked: Id[] }
 /** A skill or notes, see core/lore.ts. */
 export type Lent = Pick<Lore, 'name' | 'kind'> & { text: string };
 
@@ -40,6 +40,19 @@ const lines = (...all: (string | false | null)[]): string => all.filter(Boolean)
 const inside = (text: string): string => text.replace(/<(\s*\/?\s*lent\b[^<>\n]*)>?/gi, '($1)');
 const lentText = (lent: Lent[]): string =>
   (lent.length ? `<lent>\n${inside(lent.map(({ name, kind, text }) => `# ${kind === 'skill' ? 'Skill' : 'Notes'}: ${oneLine(name, ' ')}\n\n${text}`).join('\n\n'))}\n</lent>` : '');
+/**
+ * The text of a job with so much less of what is lent that it has no more than `most` bytes. An AI that takes only so many leaves out the end, and there stand the words
+ * of the artist. Null when that does not do.
+ */
+export function trimLent(text: string, most: number): string | null {
+  const encoder = new TextEncoder();
+  const over = encoder.encode(text).length - most;
+  if (over <= 0) return text;
+  const [, before = '', lent = '', after = ''] = /^([^]*?<lent>\n)([^]*?)(\n<\/lent>[^]*)$/.exec(text) ?? [];
+  const bytes = encoder.encode(lent);
+  // A letter that is cut in two is left out by itself.
+  return bytes.length < over ? null : before + new TextDecoder().decode(bytes.subarray(0, bytes.length - over), { stream: true }) + after;
+}
 
 /** Null when nothing of it is on the board any more, or no item says what it is. */
 export function jobFor(full: BoardFull, style: StyleSet | null, wish: Wish, lent: Lent[]): Job | null {
@@ -56,7 +69,7 @@ export function jobFor(full: BoardFull, style: StyleSet | null, wish: Wish, lent
       system: system(false, 'You get a list of items and write a note for each: what it looks like. The name of the item stands before your note already, so do not begin with it. A note that is there already is what the artist wants: keep what it says. The items belong together, so tell apart those that are alike.'),
       text: text(true), blind: text(false),
       schema: object({ items: { type: 'array', items: object({ id: { type: 'string' }, note: { type: 'string' } }) } }),
-      pictures: { about: [], outlined: null, style: refs },
+      pictures: { about: [], outlined: null, style: refs }, asked: items.map(({ id }) => id),
     };
   }
   const found = wish.pictures.flatMap((id) => pictureOf(full, id) ?? []);
@@ -77,7 +90,7 @@ export function jobFor(full: BoardFull, style: StyleSet | null, wish: Wish, lent
   return {
     system: system(namedIn(wish.words).length > 0 || ownMarks(wish.words).length > 0, !found.length ? '' : isJoined ? JOINED : AGAIN), text: text(true), blind: text(false),
     schema: object({ text: { type: 'string' } }),
-    pictures: { about: shown.map(({ variant }) => variant.id), outlined, style: refs },
+    pictures: { about: shown.map(({ variant }) => variant.id), outlined, style: refs }, asked: [],
   };
 }
 const AGAIN = 'The artist has chosen pictures that are there already and wants new versions of them. The image model sees those pictures too: say what shall be different, and name what has to stay as it is when that could get lost. Do not describe all over again what the picture shows.';
@@ -88,13 +101,17 @@ const counted = (n: number): string => (n > 1 ? `${n} pictures show` : 'picture 
 const called = ({ name, note }: Item): string => [name, note].map((text) => oneLine(text, ' ')).filter(Boolean).join(', ') || 'without a name';
 const object = (properties: Record<string, object>): object => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 
-/** Something came back that cannot be used. The message is for the person. */
-export class BadWords extends Error {}
+/** Something came back that cannot be used. The message is for the person, `why` for an AI that can still correct it. */
+export class BadWords extends Error {
+  readonly why: string;
+  constructor(message: string, why: string) { super(message); this.why = why; }
+}
+const nothing = (): BadWords => new BadWords('AI không viết gì cả. Thử lại lần nữa.', 'There is no text. Send one.');
 
 const clean = (text: unknown): string => {
   const words = typeof text === 'string' ? oneLine(text, ' ') : '';
-  if (!words) throw new BadWords('AI không viết gì cả. Thử lại lần nữa.');
-  if (words.length > TOO_LONG) throw new BadWords('AI viết quá dài. Viết ngắn lại rồi thử lần nữa.');
+  if (!words) throw nothing();
+  if (words.length > TOO_LONG) throw new BadWords('AI viết quá dài. Viết ngắn lại rồi thử lần nữa.', 'The text is far too long. Send one of at most 60 words.');
   return words;
 };
 
@@ -102,17 +119,42 @@ const clean = (text: unknown): string => {
 export function readWords(answer: unknown, typed: string): string {
   const words = clean((answer as { text?: unknown } | null)?.text);
   // The box would take it for a sentence about every item of the board.
-  if (hasMark(words)) throw new BadWords('AI viết lẫn dấu <tên> hoặc <mô tả> của bảng món vào, nên lời của bạn được giữ nguyên. Thử lại lần nữa.');
+  if (hasMark(words)) throw new BadWords('AI viết lẫn dấu <tên> hoặc <mô tả> của bảng món vào, nên lời của bạn được giữ nguyên. Thử lại lần nữa.', 'The text contains a mark like <tên> or <mô tả>, which nobody fills in here. Send it without them.');
   const marks = (text: string) => [...namedIn(text), ...ownMarks(text).map(alike)].sort();
-  if (!same(marks(words), marks(typed))) throw new BadWords('AI làm mất chỗ nhắc ảnh @ hoặc giá trị trong dấu < >, nên lời của bạn được giữ nguyên. Thử lại lần nữa.');
+  if (!same(marks(words), marks(typed))) throw new BadWords('AI làm mất chỗ nhắc ảnh @ hoặc giá trị trong dấu < >, nên lời của bạn được giữ nguyên. Thử lại lần nữa.', markedLike(typed));
   return words;
 }
 
-/** What each item looks like. One that was not asked for is left out, and so is one nothing was written for, or far too much: the others are paid for as well. */
-export function readNotes(answer: unknown, asked: Id[]): Extract<Written, { kind: 'notes' }>['notes'] {
+/** Which marks belong in there. */
+function markedLike(typed: string): string {
+  const all = [...namedIn(typed).map((id) => `@[${id}]`), ...ownMarks(typed).map((mark) => `<${mark}>`)];
+  return all.length ? `The text has to contain each of these marks of the artist exactly as it stands here, and no other one of their kind: ${all.join(' ')}. Correct that and send it again.`
+    : 'The text contains a mark like @[...] or <...>, but the artist has used none. Send it without.';
+}
+
+type Notes = Extract<Written, { kind: 'notes' }>['notes'];
+/** Of an item that was not asked for nothing is taken, nor of one that nothing was written for, or far too much. */
+function notesIn(answer: unknown, asked: Id[]): Notes {
   const list = (answer as { items?: unknown } | null)?.items;
-  const notes = new Map((Array.isArray(list) ? list : []).flatMap((one: { id?: unknown; note?: unknown } | null): [Id, string][] =>
-    (typeof one?.id === 'string' && asked.includes(one.id) && typeof one.note === 'string' && one.note.trim() && one.note.length <= TOO_LONG ? [[one.id, clean(one.note)]] : [])));
-  if (!notes.size) throw new BadWords('AI không viết gì cả. Thử lại lần nữa.');
+  const notes = new Map((Array.isArray(list) ? list : []).flatMap((one: { id?: unknown; note?: unknown } | null): [Id, string][] => {
+    const note = typeof one?.note === 'string' ? oneLine(one.note, ' ') : '';
+    return typeof one?.id === 'string' && asked.includes(one.id) && note && note.length <= TOO_LONG ? [[one.id, note]] : [];
+  }));
   return [...notes].map(([id, note]) => ({ id, note }));
+}
+/** What each item looks like. One that cannot be used does not cost the others: they are paid for as well. */
+export function readNotes(answer: unknown, asked: Id[]): Notes {
+  const notes = notesIn(answer, asked);
+  if (!notes.length) throw nothing();
+  return notes;
+}
+
+/** What an AI has to correct that is still there to do so, in words for it. Null: nothing. Of a list it has to fill the gaps too. */
+export function wrongIn(answer: unknown, wish: Wish, { asked }: Pick<Job, 'asked'>): string | null {
+  if (wish.kind === 'notes') {
+    const there = new Set(notesIn(answer, asked).map(({ id }) => id));
+    const missing = asked.filter((id) => !there.has(id));
+    return missing.length ? `Still missing, or far too long: ${missing.join(', ')}. Send a text for each of these. The others are there.` : null;
+  }
+  try { readWords(answer, wish.words); return null; } catch (error) { if (error instanceof BadWords) return error.why; throw error; }
 }

@@ -14,6 +14,7 @@ import { basename, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { startServer } from './board/server/server.js';
+import { idle, nobody, shrink } from './claude.mjs';
 import { isMac, offerTextMenu, showMenu } from './menu.mjs';
 import { openSettings } from './settings.mjs';
 
@@ -62,8 +63,8 @@ const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExte
 const ways = (name) => ({ folder: join(app.getPath('userData'), name), fetch: (address, more) => net.fetch(address, more) });
 /** What is still to be told to the makers. */
 const reports = { ...ways('reports'), ...(options.quiet && { address: options.reports ?? '' }) };
-/** The AIs that write descriptions, and what the person lends to them. A test never looks into the home folder of whoever runs it. */
-const writers = { ...ways('writers'), ...(options.quiet && { home: join(app.getPath('userData'), 'home') }) };
+/** The AIs that write descriptions, and what the person lends to them. A test never looks into the home folder of whoever runs it, and starts no app of theirs. */
+const writers = { ...ways('writers'), shrink, idle, comeBack, ...(options.quiet && { home: join(app.getPath('userData'), 'home'), claude: { app: nobody } }) };
 
 async function start(folder) {
   if (folder === HOME) await mkdir(folder, { recursive: true });
@@ -196,6 +197,14 @@ function refresh() {
 function show() {
   if (!options.quiet) { if (win.isMinimized()) win.restore(); win.show(); }
   return win;
+}
+
+/** The words are there that the person had to go to the Claude app for. When they are busy elsewhere by now, only the icon of this app tells them. */
+function comeBack(isAwaited) {
+  if (options.quiet || isLeaving) return;
+  if (isAwaited) { show(); app.focus({ steal: true }); }
+  // Either system may leave it in the background all the same.
+  if (!win.isFocused()) win.flashFrame(true);
 }
 
 const keepPlace = () => settings.keepWindow({ bounds: win.getNormalBounds(), isMaximized: win.isMaximized() });

@@ -71,6 +71,7 @@
 .prompt-ask > .btn[aria-expanded='true'] { background: var(--on); color: var(--on-text); }
 .prompt-ask .icon { width: 14px; height: 14px; }
 .prompt-writer > p:empty { display: none; }
+.prompt-halt { display: inline-flex; flex: none; gap: 8px; }
 .prompt-lent { height: 26px; margin-left: auto; color: var(--muted); }
 .prompt-lent:hover { color: var(--text); }
 .prompt-wrong { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }

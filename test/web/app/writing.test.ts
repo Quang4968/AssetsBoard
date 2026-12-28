@@ -16,7 +16,7 @@ const board = (): World => {
   return disk;
 };
 
-test('who writes: whoever the person has said, else one there is a key for, else ChatGPT where it can be asked', () => {
+test('who writes: whoever the person has said, else one they have connected, else ChatGPT where it can be asked', () => {
   const who = (writer: Writer['id'] | null, ...writers: Writer[]) => writerOf({ writers, view: { writer } } as unknown as AppState);
   const [chatgpt, gemini, claude]: Writer[] = [{ id: 'chatgpt', way: 'here', key: null }, { id: 'gemini', way: null, key: null }, { id: 'claude', way: 'key', key: 'x' }];
   assert.deepEqual([who(null, chatgpt!, gemini!, claude!), who('gemini', chatgpt!, gemini!, claude!), who(null, chatgpt!, gemini!), who(null, gemini!)], ['claude', 'gemini', 'chatgpt', 'gemini']);
@@ -86,6 +86,45 @@ test('a key is kept once it opens the door, and forgotten when the person says s
   assert.deepEqual(store.get().writers!.map(({ key }) => key), [null, 'gKz7', 'WXYZ']);
   await store.keepKey('gemini', null);
   assert.deepEqual(store.get().writers!.map(({ key }) => key), [null, null, 'WXYZ']);
+});
+
+test('from the moment it is said an AI is asked in the other way, and a key that is not used stays', async () => {
+  const { disk, store } = await open(board());
+  await store.useWay('gemini', 'here');
+  assert.deepEqual(store.get().writers![1], { id: 'gemini', way: 'here', key: 'gKz7' });
+  await store.useWay('gemini', 'key');
+  await store.useWay('claude', 'here');
+  assert.deepEqual(store.get().writers!.map(({ way }) => way), ['here', 'key', 'here']);
+  assert.equal((await store.write('claude', { kind: 'words', words: 'gấu', pictures: [], together: false }, null, never())).kind, 'words');
+  assert.equal(disk.wishes.at(-1)!.by, 'claude');
+});
+
+test('how the one on this machine is, and what a step has made of it, is known; as long as nothing is another now nobody hears of a look', async () => {
+  const { disk, store } = await open(board());
+  assert.deepEqual(store.get().locals, {});
+  await store.lookAtLocal('claude');
+  assert.deepEqual([store.get().locals.claude!.state, store.get().locals.gemini], ['missing', undefined]);
+  await settle();
+  let told = 0;
+  store.subscribe(() => { told++; });
+  for (let n = 0; n < 3; n++) await store.lookAtLocal('claude');
+  await settle();
+  assert.equal(told, 0);
+  await store.stepTo('gemini', 'get');
+  assert.deepEqual([disk.log.at(-1), store.get().locals.gemini!.state, store.get().locals.claude!.state], ['stepTo gemini get', 'getting', 'missing']);
+  // A slow look that began before the step: it says how it was.
+  const held = Promise.withResolvers<void>();
+  disk.after = (call) => (call === 'local gemini' ? held.promise : undefined);
+  const looking = store.lookAtLocal('gemini');
+  await settle();
+  await store.stepTo('gemini', 'signIn');
+  held.resolve();
+  await looking;
+  assert.equal(store.get().locals.gemini!.state, 'signing');
+  await store.stepTo('gemini', 'get');
+  disk.before = () => { throw new ApiError(502, 'Chưa tải được.'); };
+  await assert.rejects(store.stepTo('gemini', 'get'), { name: 'ApiError', message: 'Chưa tải được.' });
+  assert.equal(store.get().locals.gemini!.state, 'getting', 'as it was seen last');
 });
 
 test('what is lent shows at once, and as it is when that fails', async () => {

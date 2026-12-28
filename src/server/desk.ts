@@ -1,15 +1,38 @@
-/** Claude on this machine: what the person has it write lies here until the Claude app fetches it through the connector, see connector/, and brings the words back. */
+/**
+ * Claude on this machine. Anthropic wants no program to ask it in place of a person. So what they want written lies here until they have sent the sentence that is typed into
+ * the Claude app for them. The app then fetches it through its connector, see door.ts, and brings the words back.
+ */
+import { randomInt } from 'node:crypto';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import type { Local } from '../shared/types.ts';
+import type { Question } from './chatgpt.ts';
+import { createClaudeApp, type ClaudeApp } from './claudeapp.ts';
+import { createDoor, type View, type Waiting } from './door.ts';
+import { codeOf, Refusal } from './errors.ts';
 import type { Address } from './http.ts';
-import type { LocalWriter } from './writers.ts';
+import { writeOwn } from './own.ts';
+import { sleep } from './tasks.ts';
+import { Trouble } from './trouble.ts';
+import type { LocalWriter, WritersOptions } from './writers.ts';
 
-export interface DeskOptions {
+export interface DeskOptions extends Pick<WritersOptions, 'folder' | 'shrink' | 'comeBack' | 'idle'> {
   /** The connector looks for boards below the home folder. */
   home?: string;
-  /** Also hands files and addresses of apps to the system. */
+  /** The packed connector, see build.mjs. */
+  connector: string;
+  /** Also hands addresses of the Claude app to the system. */
   openAddress(address: string): void;
   log(line: string): void;
+  /** Default: the one of this machine. */
+  app?: ClaudeApp;
+  /**
+   * ms. The connector has to be there `start` after the app was opened, and the words after `late`. When some of them have come, or none that can be used, more are waited
+   * for until `lull`. The hands of the person may take so long to come to rest.
+   */
+  times?: Partial<typeof USUAL>;
 }
 export interface Desk extends LocalWriter {
   /** Tells the connector where this server is. */
@@ -17,12 +40,170 @@ export interface Desk extends LocalWriter {
   /** A call of the connector. `parts`: what stands behind /claude/ in its address. */
   answer(request: IncomingMessage, response: ServerResponse, address: Address): Promise<void>;
 }
+/** `isTyped`: the sentence for it stands in the app. */
+interface Asked extends Waiting { isTyped: boolean; fail(error: Error): void }
 
-const NONE: Local = { state: 'missing', done: null, back: null, asked: null };
+const USUAL = { start: 40_000, late: 600_000, lull: 90_000, hands: 10_000 };
+/** Signs that nobody takes for another one. */
+const [LETTERS, DIGITS] = ['ABCDEFGHJKMNPQRSTUVWXYZ', '23456789'];
+const newCode = (): string => [LETTERS, DIGITS, LETTERS, DIGITS].map((signs) => signs[randomInt(signs.length)]).join('');
+/** Letters. More than 150 000 in one answer the app lays aside in a file, and the pictures count as well. */
+const MOST = 140_000;
+/** px of the longest side. The first size is taken in which all pictures fit. */
+const SIDES = [512, 384, 256];
+const DOWNLOAD = 'https://claude.com/download';
+/** What stands in the app for the person to read and to send. The address only fills it in, see https://support.claude.com/en/articles/14729294. */
+const sentenceFor = (code: string): string => `Viết mô tả đang chờ trong Asset Board (yêu cầu ${code}) rồi gửi lại vào đó.`;
+const typed = (code: string): string => `claude://claude.ai/new?q=${encodeURIComponent(sentenceFor(code))}`;
 
-export function createDesk(_options: DeskOptions): Desk {
+/** Most of them send the person to the window that connects it, by the name of the button for that. */
+const SENTENCES = {
+  missing: 'Máy này chưa có app Claude. Bấm “Cách nối Claude…” để xem cách tải.',
+  apart: 'App Claude chưa nối với Asset Board. Bấm “Cách nối Claude…” để nối.',
+  old: 'Phần nối trong app Claude đã cũ. Bấm “Cách nối Claude…” để cập nhật.',
+  absent: 'App Claude đã mở nhưng chưa thấy phần nối với Asset Board. Nếu Claude đòi đăng nhập thì đăng nhập rồi thử lại. '
+    + 'Không phải vậy thì bấm “Cách nối Claude…” để nối lại.',
+  shut: 'Chưa mở được app Claude. Bạn tự mở app đó rồi thử lại.',
+  lost: 'Bản Asset Board này thiếu phần nối với Claude. Cài lại Asset Board rồi thử lại.',
+  unsent: 'Claude chưa nhận được yêu cầu. Nhờ lại, rồi bấm gửi câu có sẵn trong app Claude.',
+  unanswered: 'Claude đã đọc yêu cầu nhưng chưa gửi mô tả về. Xem app Claude, có thể nó đang hỏi bạn, rồi nhờ lại.',
+};
+const trouble = (kind: keyof typeof SENTENCES): Trouble => new Trouble(SENTENCES[kind], 'one', kind);
+
+export function createDesk({ folder, home = homedir(), connector, openAddress, log, app = createClaudeApp(openAddress), times, shrink, comeBack, idle }: DeskOptions): Desk {
+  const { start: START, late: LATE, lull: LULL, hands: HANDS } = { ...USUAL, ...times };
+  const waiting = new Map<string, Asked>();
+  const door = createDoor({ home, waiting, changed, log });
+  const unwell = (error: unknown) => log(`claude: ${codeOf(error) || error}`);
+  /** It is there when a connector has been here before, today or another day. */
+  const seen = join(folder, 'claude.json');
+  const wasSeen = () => access(seen).then(() => true, () => false);
+  const forget = () => rm(seen, { force: true }).catch(unwell);
+  /** When the person was last sent to the app to install the connector. */
+  let joined = -Infinity;
+
+  async function state(): Promise<Local['state']> {
+    if (door.isIn()) return 'ready';
+    if (door.isOld()) return 'old';
+    if (await wasSeen()) return 'asleep';
+    return await app.isThere() ? 'apart' : 'missing';
+  }
+  async function look(): Promise<Local> {
+    const all = [...waiting.values()];
+    return { state: await state(), done: null, back: null, asked: !all.length ? null : all.every(({ isRead }) => isRead) ? 'read' : 'sent' };
+  }
+
+  function changed(): void {
+    if (door.isIn()) {
+      void wasSeen().then((is) => (is ? undefined : writeOwn(seen, '{}'))).catch(unwell);
+      if (Date.now() - joined < LATE) bringBack();
+      joined = -Infinity;
+      typeIn();
+      return;
+    }
+    // What stood in the app is gone with it.
+    for (const one of waiting.values()) { one.isTyped = one.isRead = false; if (door.isOld()) one.fail(trouble('old')); }
+  }
+  /** Only once the connector is there. Sent before that, the sentence would mean nothing to the model. */
+  function typeIn(): void {
+    for (const one of waiting.values()) if (!one.isTyped) { one.isTyped = true; openAddress(typed(one.code)); }
+  }
+
+  /** The board comes to the front again in place of the Claude app, and of no other, once the hands of the person are at rest: what they type shall go where they are. */
+  function bringBack(): void {
+    const rests = () => !idle || idle() >= 1;
+    void (async () => {
+      for (const end = Date.now() + HANDS; !rests() && Date.now() < end;) await sleep(200);
+      comeBack?.(rests() && await app.isInFront());
+    })().catch(unwell);
+  }
+
+  /** The pictures as they are, or smaller where somebody can make them so. Null when they do not fit. */
+  function fitting(pictures: Buffer[], room: number): View[] | null {
+    const fits = (views: View[]) => views.reduce((sum, { data }) => sum + Math.ceil(data.length / 3) * 4, 0) <= room;
+    const whole = pictures.map((data): View => ({ type: 'image/png', data }));
+    if (fits(whole)) return whole;
+    for (const side of shrink ? SIDES : []) {
+      try {
+        const small = pictures.map((data): View => ({ type: 'image/jpeg', data: shrink!(data, side) }));
+        if (fits(small)) return small;
+      } catch { return null; /* a file that only begins like a picture */ }
+    }
+    return null;
+  }
+
+  /** Lays a question down until its words are there. `done`: the answer, JSON by the schema. */
+  function lay({ system, text, blind = text, schema, pictures, wrong }: Question, board: string): { one: Asked; done: Promise<string>; clear(): void } {
+    const { promise: done, resolve, reject: fail } = Promise.withResolvers<string>();
+    const isList = 'items' in (schema as { properties: object }).properties;
+    const views = fitting(pictures, MOST - system.length - text.length);
+    let code = newCode();
+    while (waiting.has(code)) code = newCode();
+    const came = new Map<string, string>();
+    const answer = () => (isList ? { items: [...came].map(([id, note]) => ({ id, note })) } : { text: came.get('') });
+    const about = `${isList ? 'notes for items of' : 'a description for'} the board ${JSON.stringify(board)}`;
+    const how = `When it is written, call send_description with request "${code}" and ${isList ? 'a text for each item under its id' : 'the text under the id "1"'}.`;
+    const one: Asked = {
+      code, about, since: new Date(), pictures: views ?? [], isRead: false, isTyped: false, fail,
+      text: [`Request ${code}: ${about}.`, system, views ? text : blind, how].join('\n\n'),
+      take(texts) {
+        for (const { id, text: words } of texts) came.set(isList ? id : '', words);
+        const why = wrong?.(answer()) ?? null;
+        clearTimeout(late);
+        if (why) late = setTimeout(over, LULL); else resolve(JSON.stringify(answer()));
+        return why;
+      },
+    };
+    // Some words are better than none, and those that cannot be used at least tell the person why.
+    const over = () => { if (came.size) resolve(JSON.stringify(answer())); else fail(trouble(one.isRead ? 'unanswered' : 'unsent')); };
+    let late = setTimeout(over, LATE);
+    waiting.set(code, one);
+    // It may fail before anybody waits for it.
+    done.catch(() => undefined);
+    return { one, done, clear() { clearTimeout(late); waiting.delete(code); } };
+  }
+
   return {
-    look: async () => NONE, step: async () => NONE, ask: async () => { throw new Error('not made yet'); }, stop: async () => undefined,
-    open: async () => undefined, answer: async (_request, response) => { response.writeHead(404).end(); },
+    look, open: door.open, answer: door.answer,
+    async step(step) {
+      const orSay = (opening: Promise<void>) => opening.catch(() => { throw trouble('shut'); });
+      if (step === 'get') openAddress(DOWNLOAD);
+      if (step === 'open') {
+        const unread = [...waiting.values()].findLast(({ isRead }) => !isRead);
+        if (unread && door.isIn()) openAddress(typed(unread.code)); else await orSay(app.show());
+      }
+      if (step === 'join') {
+        // A copy: the disk that this program lies on may be gone in a moment.
+        const file = join(folder, 'claude/Asset-Board.mcpb');
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, await readFile(connector).catch(() => { throw trouble('lost'); }));
+        joined = Date.now();
+        await orSay(app.install(file));
+      }
+      return look();
+    },
+    async ask(question, board, signal) {
+      const now = await state();
+      if (now === 'missing' || now === 'apart' || now === 'old') throw trouble(now);
+      signal.throwIfAborted();
+      const { one, done, clear } = lay(question, board);
+      const stop = () => one.fail(signal.reason);
+      signal.addEventListener('abort', stop);
+      let absent: NodeJS.Timeout | undefined;
+      try {
+        if (door.isIn()) typeIn();
+        else {
+          absent = setTimeout(() => { if (!door.isIn()) { void forget(); one.fail(trouble('absent')); } }, START);
+          app.show().catch(async () => { if (await app.isThere()) one.fail(trouble('shut')); else { await forget(); one.fail(trouble('missing')); } });
+        }
+        const words = await done;
+        bringBack();
+        return words;
+      } finally { clear(); clearTimeout(absent); signal.removeEventListener('abort', stop); }
+    },
+    async stop() {
+      for (const one of waiting.values()) one.fail(new Refusal(503, 'Asset Board đang đóng.'));
+      await door.close();
+    },
   };
 }

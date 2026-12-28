@@ -168,10 +168,11 @@ await startServer({
 
 | Trường của `writers` | Nội dung |
 | --- | --- |
-| `folder` | Bắt buộc. Thư mục riêng của app, ngoài dự án: `keys.json` giữ khoá, `lore/` giữ skill, ghi nhớ người dùng thêm và lựa chọn cho từng dự án |
+| `folder` | Bắt buộc. Thư mục riêng của app, ngoài dự án: `keys.json` giữ khoá, `ways.json` giữ cách nối đã chọn, `lore/` giữ skill, ghi nhớ người dùng thêm và lựa chọn cho từng dự án, `agy/` giữ chương trình của Google đã tải cho Gemini trên máy này |
 | `fetch` | Hàm gọi mạng. Mặc định là `fetch` của Node, không biết proxy của máy. App Electron nên đưa `net.fetch` |
-| `openAddress` | Hàm mở một trang trong trình duyệt của người dùng, ở đây là trang lấy khoá. Mặc định là của `chatgpt` |
-| `home` | Thư mục nhà để tìm skill và ghi nhớ. Mặc định là của người đang dùng máy, kể cả `CLAUDE_CONFIG_DIR` và `CODEX_HOME` nếu có đặt. Chạy thử thì truyền một thư mục tạm, để không đọc gì của họ |
+| `openAddress` | Hàm đưa một địa chỉ cho hệ điều hành mở: trang lấy khoá, và địa chỉ `claude://` của app Claude. Mặc định là của `chatgpt` |
+| `shrink`, `comeBack`, `idle` | Không bắt buộc, chỉ dùng cho Claude trên máy này: thu nhỏ một ảnh, đưa cửa sổ của board ra trước khi có mô tả, và số giây người dùng chưa chạm bàn phím hay chuột. Mẫu cho Electron nằm trong `desktop/claude.mjs` và `desktop/main.mjs`. Không có `shrink` thì ảnh lớn không được gửi kèm |
+| `home` | Thư mục nhà, để tìm skill và ghi nhớ, và để app Claude tìm thấy board. Mặc định là của người đang dùng máy, kể cả `CLAUDE_CONFIG_DIR` và `CODEX_HOME` nếu có đặt. Chạy thử thì truyền một thư mục tạm, để không đọc gì của họ |
 
 - Server gọi thẳng `generativelanguage.googleapis.com` và `api.anthropic.com` bằng khoá của người dùng. ChatGPT được hỏi qua `codex` như khi vẽ, nên các điều kiện ở
   mục trên cũng áp dụng ở đây.
@@ -180,6 +181,21 @@ await startServer({
 - Server đọc skill và ghi nhớ của Claude, ChatGPT, Gemini trong thư mục nhà để hiện danh sách, và chỉ gửi đi những gì được đánh dấu. Nó không đọc hội thoại, đăng nhập
   hay cài đặt.
 - Đừng bật trên máy nhiều người dùng chung một tài khoản hệ điều hành: ai mở board cũng dùng khoá, tiền và ghi nhớ của người đó.
+
+Gemini trên máy này không cần khoá. Server tự chạy Antigravity CLI của Google và hỏi qua chương trình đó, bằng tài khoản Google đã đăng nhập ở đó:
+
+- Chỉ khi người dùng bấm, server mới tải chương trình này từ Google (theo [ACP Registry](https://agentclientprotocol.com/get-started/registry), có kiểm tra SHA-256) hoặc để nó mở trang
+  đăng nhập. Đừng đóng gói sẵn hay sửa nó: Google không cho.
+- [Điều khoản của Google](https://antigravity.google/terms) cho cách này khi một người tự bấm từng câu, bằng tài khoản của mình. Đừng hỏi theo lịch hay tự hỏi lại, đừng gom nhiều người
+  vào một tài khoản, đừng tính tiền riêng cho Gemini, và đừng nói như thể Google đứng sau app của bạn.
+- Chương trình chạy thêm hai phút sau câu cuối, tốn khoảng 1 GB bộ nhớ, và MCP server người dùng đã cài cho Antigravity cũng chạy theo. `stop()` tắt nó.
+
+Claude trên máy này không cần khoá. Người dùng tự gửi câu hỏi trong app Claude, app đó lấy yêu cầu và trả mô tả về qua phần nối `connector/Asset-Board.mcpb` trong bản build:
+
+- Khi người dùng bấm, server tự mở app Claude, đưa phần nối cho app đó hoặc gõ sẵn một câu ở đó. App của bạn không được tự bấm gửi thay họ, cũng không gom yêu cầu của nhiều
+  người vào một tài khoản: Anthropic chỉ cho người dùng tự hỏi bằng tài khoản của mình.
+- Mỗi server đang chạy để một file nhỏ trong `~/.asset-board/doors/`, có cổng và một mã chỉ mở được phần `/claude/`. `stop()` xoá file đó.
+- Lời gọi nhờ viết đợi tới khi có mô tả, lâu nhất khoảng mười phút, và trong lúc đó giữ thêm một kết nối của khung.
 
 ## Gửi quyết định và lỗi
 
@@ -218,7 +234,8 @@ asset-board/
 
 - Server chỉ nghe trên `127.0.0.1`, chặn trang web khác gọi vào, và cần mã truy cập cho mọi việc.
 - Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board, bật `reports` hoặc
-  `writers` thì thêm thư mục mà app chỉ cho. Bật `writers` thì đọc thêm skill và ghi chú của các AI trên máy.
+  `writers` thì thêm thư mục mà app chỉ cho. Bật `writers` thì đọc thêm skill và ghi chú của các AI trên máy, và ghi
+  một file vào `~/.asset-board/doors/`.
 - Công cụ ảnh của iVisual để lại file ẩn cạnh ảnh có thông tin người chia sẻ máy. Board không đọc và không chép file đó.
 
 ## Khi cập nhật module

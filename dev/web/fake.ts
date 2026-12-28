@@ -1,11 +1,11 @@
 /** The real store on a project in memory, with drawn pictures and an agent that answers: for looking at the screens alone. Not part of the product. */
 import { newLetters } from '../../src/core/ids.ts';
-import type { Id, Item, Painter, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
+import type { Id, Item, Keyed, Local, Painter, Request, ServerEvent, Shot, Store, Variant } from '../../src/shared/types.ts';
 import { createStore } from '../../src/web/app/store.ts';
 import { insideOf } from '../../src/core/ids.ts';
 import type { Host } from '../../src/shared/types.ts';
 import { createPictures } from '../../src/web/image/pictures.ts';
-import { item, lore, painter, request, shot, style, variant, world, type World } from './world.ts';
+import { item, local, lore, painter, request, shot, style, variant, world, type World } from './world.ts';
 
 const THINGS: [name: string, note: string, shape: [number, number]][] = [
   ['Gấu bông', 'nâu, đeo nơ xanh, ngồi', [310, 400]], ['Lọ thuỷ tinh', 'trong, hơi xanh', [250, 380]], ['Tách sứ', 'trắng, viền vàng', [400, 300]], ['Phới đánh trứng', 'dây thép, cán gỗ', [380, 400]],
@@ -14,7 +14,9 @@ const THINGS: [name: string, note: string, shape: [number, number]][] = [
 ];
 const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', 'Ô gấp', 'Vali da', 'Lồng đèn'];
 
-export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null; keys?: string | null }
+export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null; keys?: string | null;
+  /** Who is asked on this machine, and how the ones there are. */
+  here?: string; locals?: Partial<Record<Keyed, Local['state'] | null>> }
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
@@ -79,7 +81,7 @@ async function redrawn(original: Blob, inside: Blob, width: number, height: numb
   });
 }
 
-export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null, keys = null }: FakeOptions = {}): Promise<Fake> {
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null, keys = null, here = '', locals = {} }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
   const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
     const [, , [w, h]] = THINGS[n % THINGS.length]!;
@@ -116,10 +118,16 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   for (const [n, file] of refs.entries()) disk.refs.set(`mem-abcd/${file}`, await drawn(200, 200, (g) => drawThing(g, n + 3, 10, 10, 180, 180)));
   disk.writer = !reading;
   if (reports) disk.reports = { machine: 'KQZTB', isOn: reports === 'asked' ? null : reports === 'on' };
-  if (state) disk.painter = painter({ state, back: new Date(Date.now() + 90 * 60_000).toISOString() });
+  const back = new Date(Date.now() + 90 * 60_000).toISOString();
+  if (state) disk.painter = painter({ state, back });
 
   if (keys !== null) {
-    disk.writers = (['chatgpt', 'gemini', 'claude'] as const).filter((id) => id !== 'chatgpt' || state).map((id) => { const key = keys.split(',').includes(id) ? `${id[0]}Kz7` : null; return { id, way: id === 'chatgpt' ? 'here' : key ? 'key' : null, key }; });
+    const isIn = (names: string, id: string) => names.split(',').includes(id);
+    disk.writers = (['chatgpt', 'gemini', 'claude'] as const).filter((id) => id !== 'chatgpt' || state).map((id) => {
+      const key = isIn(keys, id) ? `${id[0]}Kz7` : null;
+      return { id, way: id === 'chatgpt' || isIn(here, id) ? 'here' : key ? 'key' : null, key };
+    });
+    for (const id of ['gemini', 'claude'] as const) disk.locals[id] = local({ state: locals[id] ?? (isIn(here, id) ? 'ready' : 'missing'), done: locals[id] === 'getting' ? 45 : null, back: locals[id] === 'spent' ? back : null });
     disk.lore = [
       lore('ve-do-choi', { name: 'Vẽ đồ chơi mềm', about: 'Cách tả thú bông, vải, len và đường may để ảnh trông mềm và ấm.', isHere: true, isOn: true, text: 'Tả chất vải trước, rồi tới đường may.\nMàu ấm, ít bão hoà.' }),
       lore('tidy', { kind: 'notes', name: 'Ghi nhớ của project', about: 'Người chơi nhìn món ở cỡ rất nhỏ, nên mỗi món cần một nét dễ nhận ra.', isHere: true, of: 'game', place: '~/.claude/projects/game/memory/nho.md', size: 340 }),
