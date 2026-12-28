@@ -1,4 +1,5 @@
 /** One project: its files, who may write them, and the news about them. Knows nothing of HTTP. */
+import { stat } from 'node:fs/promises';
 import { basename, sep } from 'node:path';
 import { createQueue } from '../core/queue.ts';
 import type { BoardFull, Id, Project } from '../shared/types.ts';
@@ -34,7 +35,7 @@ export interface OpenProject {
   events: Events;
   /** Null when ChatGPT is not to be asked here. */
   painting: Painting | null;
-  summary(reader: Reader): Promise<Project>;
+  summary(reader: Reader): Promise<Omit<Project, 'reports'>>;
   load(reader: Reader, slug: string): Promise<BoardFull>;
   /** Every change goes through here: one at a time, and only while this server has the lock. */
   change<T>(run: () => Promise<T>): Promise<T>;
@@ -86,17 +87,22 @@ export function openProject(
   function paint(make: NonNullable<typeof chatgpt>): Painting {
     const tell = () => events.send({ type: 'painter', painter: it.painter() });
     const it = createPainting({
-      chatgpt: make(tell), changed: tell, failed, why: (error) => answerTo(error).sentence,
+      chatgpt: make(() => { tell(); it.heard(); }), changed: tell, failed, log, why: (error) => answerTo(error).sentence,
       read: (slug) => queue(async () => ({ full: await boards.load(slug, new Map()), styles: await styles.list(new Map()) })),
       inbox: async (slug) => (await disk.list('boards', slug, 'inbox')).map(({ name }) => name),
       find: async (place) => (await disk.find(place))?.path ?? null,
-      // Like the agent it needs no lock for that: whoever has it takes the picture in.
-      async put(slug, file, data) {
-        try { await boards.mustExist(slug); } catch (error) { if (error instanceof Refusal && error.status === 404) return false; throw error; }
+      // Like the agent it needs no lock for that: whoever has it takes the picture in. In turn, or it would make the folder of a board anew that is being removed.
+      put: (slug, file, data) => queue(async () => {
+        try { await boards.mustExist(slug); } catch (error) {
+          if (!(error instanceof Refusal && error.status === 404)) throw error;
+          // With the whole project away, e.g. on a disk that is asleep, it is no use to look for a board.
+          await stat(disk.home);
+          return false;
+        }
         await disk.write(['boards', slug, 'inbox', file], data);
         look(slug);
         return true;
-      },
+      }),
     });
     return it;
   }

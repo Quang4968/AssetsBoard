@@ -13,9 +13,9 @@ export function offerAll(act: (ids: Id[]) => void): { el: HTMLElement; update(st
   return {
     el,
     update(state) {
-      const { open, project, painter } = state;
+      const { open, project } = state;
       const way = wayOf(state);
-      ids = open ? askable(tally(open), painter) : [];
+      ids = open ? askable(tally(open), state) : [];
       el.hidden = ids.length < 2;
       button.el.disabled = !project?.writer;
       button.say(together(way, ids.length), way);

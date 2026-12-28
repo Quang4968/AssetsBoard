@@ -4,24 +4,28 @@
  */
 import { filesFor, type Place } from '../core/handover.ts';
 import { AT_ONCE } from '../shared/types.ts';
-import type { BoardFull, Id, Painter, Pays, Shot, StyleSet } from '../shared/types.ts';
+import type { BoardFull, Id, Painter, Shot, StyleSet, Terms } from '../shared/types.ts';
 import type { ChatGpt } from './chatgpt.ts';
 import { sleep } from './tasks.ts';
-import { capped, dearer, signedOut, spent, Trouble, type About } from './trouble.ts';
+import { absent, capped, dearer, forFree, offline, signedOut, someoneElse, spent, Trouble, type About } from './trouble.ts';
 
 export interface Painting {
   painter(): Painter;
   /** Asks ChatGPT anew how it is. */
   look(): Promise<Painter>;
   signIn(): Promise<Painter>;
-  /** Draws every picture of these requests that is waited for. From then on it follows them. `pays`: what the person has agreed to. */
-  draw(slug: string, requests: Id[], pays: Pays): Promise<Painter>;
+  /** Draws every picture of these requests that is waited for. From then on it follows them. `terms`: what the person has agreed to. */
+  draw(slug: string, requests: Id[], terms: Terms): Promise<Painter>;
   /** Requests or items of a board were saved. */
   follow(slug: string): void;
   /** The board is gone. */
   leave(slug: string): void;
   /** How many pictures are still to come, counted like people do: a sheet with six items brings six. */
   pictures(): number;
+  /** Something is being drawn, and not only waited for. */
+  isAtWork(): boolean;
+  /** Something about ChatGPT is another now. */
+  heard(): void;
   /** Another server has the project now. What was not begun is left to that one. */
   letGo(): void;
   stop(): Promise<void>;
@@ -42,19 +46,32 @@ export interface Parts {
   /** Something about it is another now. */
   changed(): void;
   failed(error: unknown): void;
+  log(line: string): void;
   /** ms, see PAUSES. */
   pauses?: number[];
 }
 
-interface Job extends About { slug: string; request: Id; file: string; prompt: string; places: Place[]; stop: AbortController; hasBegun: boolean }
+/** `vain`: so often it came to nothing although there was a line. `until`: so long it waits for the person's word on what it may cost, see WORD. */
+interface Job extends About { slug: string; request: Id; file: string; prompt: string; places: Place[]; stop: AbortController; hasBegun: boolean; vain: number; until: number }
 
 const UNEXPECTED = 'Asset Board gặp lỗi khi nhờ ChatGPT vẽ. Vẽ lại; vẫn lỗi thì đóng Asset Board rồi mở lại.';
 const GIVEN_UP = new Error('given up');
 const reasonFile = (file: string): string => file.replace(/\.png$/, '.error.txt');
 /** ms between two tries, while there is no line to OpenAI or the disk takes nothing. The last one repeats. */
 const PAUSES = [15_000, 30_000, 60_000, 120_000];
+/**
+ * ms. The page saves a request that is taken up again, and right behind that it says what the person has agreed to. Until then the old word shall not turn away
+ * what they have just said yes to.
+ */
+const WORD = 2000;
+/** Each try costs the person something, so there is an end to it. */
+const MOST_TRIES = 5;
+/** So often a board may be missing before it counts as gone. */
+const MOST_MISSED = 4;
+const AWAY = 'Không thấy thư mục của board nên ảnh vừa vẽ chưa có chỗ để. Asset Board đang đợi và thử lại.';
+const IN_VAIN = `ChatGPT thử ${MOST_TRIES} lần vẫn chưa vẽ được ảnh này. Vẽ lại sau, hoặc đổi mô tả.`;
 
-export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, changed, failed, pauses = PAUSES }: Parts): Painting {
+export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, changed, failed, log, pauses = PAUSES }: Parts): Painting {
   /** What is drawn now or waits for its turn, the first one first. By board and file. */
   const jobs = new Map<string, Job>();
   /** The requests it was asked for, by board. */
@@ -63,13 +80,20 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
   const ended = new Map<string, number>();
   let clock = 0;
   const runs = new Set<Promise<void>>();
-  let agreed: Pays = 'plan';
+  let agreed: Terms | null = null;
   /** Nothing is begun until then. `tries`: so often in a row that did not help. */
   let pause: { why: string; timer: NodeJS.Timeout } | null = null;
   let tries = 0;
+  /** After a pause it is asked how ChatGPT is before anything is begun: a picture that is only tried costs something. */
+  let hasLooked = false;
+  let isLooking = false;
+  let last = chatgpt.account().state;
+  /** Another server has the project by now. What is begun here comes to its end, and nothing more. */
+  let isLost = false;
   /** Pictures that are drawn and find no place on the disk, and why. */
   let stuck = 0;
   let noRoom = '';
+  let word: NodeJS.Timeout | undefined;
   let stopped = false;
 
   const pauseAfter = (n: number) => pauses[Math.min(n, pauses.length - 1)]!;
@@ -78,19 +102,36 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
 
   /** Why nothing may be begun, whatever it is. What costs less than the person has agreed to is fine. */
   function obstacle(): Trouble | null {
-    const { state, pays, back } = chatgpt.account();
+    const { state, pays, who, back } = chatgpt.account();
     if (state === 'spent') return spent(back);
     if (state === 'capped') return capped();
-    if (state === 'out') return signedOut();
-    return pays === 'plan' || pays === agreed ? null : dearer();
+    if (state === 'free') return forFree();
+    if (state === 'missing' || state === 'old') return absent();
+    if (state !== 'ready') return signedOut();
+    if (who !== agreed?.who) return someoneElse();
+    return pays === 'plan' || pays === agreed.pays || (pays === 'unknown' && agreed.pays === 'credits') ? null : dearer();
   }
 
   /** Begins as many as there is room for. */
   function go(): void {
     const waiting = queued();
-    if (stopped || pause || stuck || !waiting.length) return;
+    if (stopped || pause || stuck || isLooking || !waiting.length) return;
+    const { state } = chatgpt.account();
+    if (!hasLooked && (tries || state === 'looking' || state === 'offline')) {
+      isLooking = true;
+      void chatgpt.look().catch(failed).finally(() => { isLooking = false; hasLooked = true; go(); });
+      return;
+    }
+    if (state === 'offline') { hold(offline().message); return; }
+    if (state === 'signing') { hold('Đang chờ bạn đăng nhập ChatGPT'); return; }
     const no = obstacle();
-    if (no) { turnAway(waiting, no.message); return; }
+    if (no) {
+      const now = performance.now();
+      const isDue = ({ until }: Job) => until <= now;
+      if (!waiting.every(isDue)) { clearTimeout(word); word = setTimeout(go, WORD); }
+      turnAway(waiting.filter(isDue), no.message);
+      return;
+    }
     // After a pause one goes ahead to see how it is now.
     const room = (tries ? 1 : AT_ONCE) - (jobs.size - waiting.length);
     for (const job of waiting.slice(0, Math.max(0, room))) {
@@ -100,15 +141,11 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     }
   }
 
-  /**
-   * Every one of them gets the reason in place of its picture. Their requests go on only when the person asks for that: something has to be settled first, and
-   * they are saved once more before the person has.
-   */
+  /** Every one of them gets the reason in place of its picture. */
   function turnAway(those: Job[], reason: string): void {
     for (const job of those) {
       job.hasBegun = true;
-      asked.get(job.slug)?.delete(job.request);
-      const run: Promise<void> = land(job, reasonFile(job.file), reason).then(() => undefined, failed).finally(() => { runs.delete(run); done(job); });
+      const run: Promise<void> = land(job, reasonFile(job.file), reason).then(() => undefined, failed).finally(() => { runs.delete(run); done(job); go(); });
       runs.add(run);
     }
   }
@@ -118,14 +155,23 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     if (jobs.get(key) === job) { jobs.delete(key); ended.set(key, ++clock); }
     if (stopped) return;
     tell();
+    if (jobs.size) return;
+    rested();
     // What is left to the person is another number now.
-    if (!jobs.size) void chatgpt.look();
+    void chatgpt.look();
   }
 
   function hold(why: string): void {
     if (pause || stopped) return;
+    hasLooked = false;
     pause = { why, timer: setTimeout(wake, pauseAfter(tries++)) };
     tell();
+  }
+  /** Nothing stands in the way any more, as far as anybody knows. */
+  function rested(): void {
+    clearTimeout(pause?.timer);
+    pause = null;
+    tries = 0;
   }
   function wake(): void {
     if (!pause) return;
@@ -138,7 +184,7 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
   async function work(job: Job): Promise<void> {
     const { file, prompt, things, isTyped, stop: { signal } } = job;
     try {
-      const { picture, taken } = await chatgpt.draw({ prompt, things, isTyped, files: await Promise.all(job.places.map(real)) }, signal);
+      const { picture, taken } = await chatgpt.draw({ prompt, things, isTyped, files: await Promise.all(job.places.map(real)), who: agreed?.who ?? null }, signal);
       // There is a line, whatever the others have found.
       tries = 0;
       wake();
@@ -147,35 +193,50 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     } catch (error) {
       if (signal.aborted) return;
       if (!(error instanceof Trouble)) failed(error);
-      const { message, reach, cause } = error instanceof Trouble ? error : new Trouble(UNEXPECTED);
-      if (cause) failed(cause);
-      // It keeps its place in the line.
-      if (reach === 'wait') { job.hasBegun = false; hold(message); return; }
+      const { message, reach, kind } = error instanceof Trouble ? error : new Trouble(UNEXPECTED);
+      if (kind) log(`chatgpt: no picture, ${kind}`);
+      // Whoever has the project now sees to it.
+      if (reach !== 'one' && isLost) { drop(job); return; }
+      const isInVain = reach === 'wait' && ++job.vain >= MOST_TRIES;
+      if (reach === 'wait' && !isInVain) { again(job); hold(message); return; }
       // The others would only be told the same, one after the other.
       if (reach === 'all') { turnAway([job, ...queued()], message); return; }
-      await land(job, reasonFile(file), message);
+      await land(job, reasonFile(file), isInVain ? IN_VAIN : message);
     }
     done(job);
+  }
+
+  /** It goes to the end of the line: when it is not ChatGPT but this very picture, the others shall not wait for it. */
+  function again(job: Job): void {
+    const key = `${job.slug}/${job.file}`;
+    if (jobs.get(key) !== job) return;
+    job.hasBegun = false;
+    jobs.delete(key);
+    jobs.set(key, job);
   }
 
   async function real(place: Place): Promise<string> {
     const path = await find(place).catch(() => null);
     if (path) return path;
-    throw new Trouble(`Không thấy file ${place[0] === 'styles' ? 'ảnh mẫu' : 'ảnh gửi kèm'} “${place.at(-1)}” trong project nên chưa nhờ ChatGPT vẽ.`);
+    throw new Trouble(`Không thấy file ${place[0] === 'styles' ? 'ảnh mẫu' : 'ảnh gửi kèm'} “${place.at(-1)}” trong project nên chưa nhờ ChatGPT vẽ.`, 'one', 'no file');
   }
 
   /**
    * Lays a file into the inbox. When the disk takes nothing it is tried again for as long as it takes, and until then nothing new is begun: what finds no place
-   * would be paid for in vain. False when nothing came of it, because nobody wants it any more or the board is gone.
+   * would be paid for in vain. False when nothing came of it, because nobody wants it any more or the board is gone. Whoever removes a board here says so, see
+   * `leave`. One that is just not there may be back in a moment: its disk has fallen asleep, or Git is at work.
    */
   async function land({ slug, stop: { signal } }: Job, file: string, data: string | Buffer): Promise<boolean> {
     let isStuck = false;
+    let missed = 0;
     try {
       for (let n = 0; !stopped && !signal.aborted; n++) {
         try {
-          const isThere = await put(slug, file, data);
-          if (!isThere) leave(slug);
-          return isThere;
+          if (await put(slug, file, data)) return true;
+          if (++missed >= MOST_MISSED) { log(`painting: ${file} finds no board any more`); leave(slug); return false; }
+          if (!isStuck) { isStuck = true; stuck++; }
+          noRoom = AWAY;
+          tell();
         } catch (error) {
           if (!isStuck) { isStuck = true; stuck++; failed(error); }
           noRoom = whyNot(error);
@@ -187,8 +248,8 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     } finally { if (isStuck && !--stuck) { tell(); go(); } }
   }
 
-  /** Brings the jobs of these requests in line with their files. */
-  async function align(slug: string, ids: Id[]): Promise<void> {
+  /** Brings the jobs of these requests in line with their files. `isWord`: the person has just asked for them. */
+  async function align(slug: string, ids: Id[], isWord = false): Promise<void> {
     const start = ++clock;
     const [{ full, styles }, there] = await Promise.all([read(slug), inbox(slug)]);
     if (stopped) return;
@@ -214,8 +275,9 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
         if (!places || hasCome) continue;
         const order = { prompt: shot.prompt, places, things: shot.items.length, isTyped: shot.wish !== '' };
         const job = jobs.get(key);
-        if (job) { if (!job.hasBegun) Object.assign(job, order); continue; }
-        jobs.set(key, { slug, request: id, file, ...order, stop: new AbortController(), hasBegun: false });
+        const until = isWord ? 0 : performance.now() + WORD;
+        if (job) { if (!job.hasBegun) Object.assign(job, order, isWord && { until }); continue; }
+        jobs.set(key, { slug, request: id, file, ...order, stop: new AbortController(), hasBegun: false, vain: 0, until });
         isNew = true;
       }
     }
@@ -226,6 +288,8 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
   function drop(job: Job): void {
     jobs.delete(`${job.slug}/${job.file}`);
     job.stop.abort(GIVEN_UP);
+    // What comes next has nothing to do with the trouble of before.
+    if (!jobs.size) rested();
     tell();
   }
 
@@ -240,20 +304,30 @@ export function createPainting({ chatgpt, read, inbox, find, put, why: whyNot, c
     painter, leave,
     async look() { await chatgpt.look(); return painter(); },
     async signIn() { await chatgpt.signIn(); return painter(); },
-    async draw(slug, requests, pays) {
-      agreed = pays;
+    async draw(slug, requests, terms) {
+      agreed = terms;
+      isLost = false;
+      // The person has just seen that it draws: the pause was about something that is over.
+      if (chatgpt.account().state === 'ready') rested();
       const mine = asked.get(slug) ?? new Set<Id>();
       asked.set(slug, mine);
       for (const id of requests) mine.add(id);
-      await align(slug, requests);
+      await align(slug, requests, true);
       return painter();
     },
     follow(slug) { const ids = [...asked.get(slug) ?? []]; if (ids.length) align(slug, ids).catch(failed); },
-    letGo() { asked.clear(); for (const job of queued()) drop(job); },
+    heard() {
+      const { state } = chatgpt.account();
+      // The line is back, or somebody has signed in: nobody has to wait for the end of the pause.
+      if (state === 'ready' && last !== 'ready' && pause && !isLooking) wake();
+      last = state;
+    },
+    isAtWork: () => !pause && !stuck && [...jobs.values()].some(({ hasBegun }) => hasBegun),
+    letGo() { isLost = true; asked.clear(); for (const job of queued()) drop(job); },
     pictures: () => [...jobs.values()].reduce((sum, { things }) => sum + things, 0),
     async stop() {
       stopped = true;
-      clearTimeout(pause?.timer);
+      for (const timer of [pause?.timer, word]) clearTimeout(timer);
       for (const { stop } of jobs.values()) stop.abort(GIVEN_UP);
       await chatgpt.stop();
       // One that still tries to write to a disk that takes nothing holds nobody back.

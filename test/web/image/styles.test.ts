@@ -17,7 +17,7 @@ const [COLUMNS, ROWS] = [3, 2];
 const read = (file: string): Pixels => { const { width, height, data } = decodePng(readFileSync(join(FOLDER, file))); return { width, height, data: new Uint8ClampedArray(data) }; };
 const solid = ({ data }: Pixels) => { let count = 0; for (let i = 3; i < data.length; i += 4) if (data[i]! > 127) count++; return count; };
 
-for (const file of readdirSync(FOLDER)) test(`six items of ${file.replace('.png', '')} come back whole, and nobody has to look at them`, () => {
+for (const file of readdirSync(FOLDER).filter((name) => name.endsWith('.png'))) test(`six items of ${file.replace('.png', '')} come back whole, and nobody has to look at them`, () => {
   const sheet = read(file);
   const { cuts, transparent, doubts } = takeApart(sheet, COLUMNS, ROWS, 6);
   assert.deepEqual([transparent, doubts, cuts.filter(Boolean).length], [true, [], 6]);

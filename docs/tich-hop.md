@@ -1,8 +1,9 @@
 # Gắn Asset Board vào iVisual
 
 Tài liệu cho đội iVisual. Module gồm một trang web tĩnh và một server Node nhỏ chạy trên máy người dùng, cùng khuôn với tab
-Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt` (mục
-[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ), mặc định tắt). Trang cần Chromium 120 trở lên, server cần Node 22 trở lên.
+Design. Không có gói npm, không gọi mạng ngoài, không chứa mật khẩu hay tài khoản nào, trừ khi app tự bật `chatgpt` hoặc `reports` (hai mục
+[Nhờ ChatGPT vẽ](#nhờ-chatgpt-vẽ) và [Gửi quyết định và lỗi](#gửi-quyết-định-và-lỗi), mặc định đều tắt). Trang cần Chromium 120 trở lên, server
+cần Node 22 trở lên.
 
 Trang là một canvas tự do: ảnh, ô chờ ảnh và mũi tên nằm trên canvas, các khung nổi ở mép. Canvas co theo cỡ của khung, nhỏ nhất là
 560 × 420 px.
@@ -151,6 +152,17 @@ dùng cách đăng nhập này, và ghi rõ là chưa bao giờ cho phép với 
 Mở cùng một thư mục ở app Asset Board và ở iVisual thì yêu cầu đang do ChatGPT vẽ có `by: "chatgpt"` và file `.md` của nó ghi là không còn gì
 để làm, nên agent không vẽ trùng. Bản module trước 0.2.0 báo file đó là của bản mới hơn và không ghi đè.
 
+## Gửi quyết định và lỗi
+
+App Asset Board cho Mac và `mo-board.mjs` gửi được những gì người dùng quyết định và lỗi họ gặp về một bảng tính Google, xem
+[gui-ve-drive.md](gui-ve-drive.md). Việc này tắt sẵn, chỉ bật khi gọi `startServer({ reports: { folder } })` và bản build có địa chỉ nhận trong
+`package.json`, hoặc truyền thẳng `reports: { address, folder }`. `node dist/server/main.js` không có tuỳ chọn này.
+
+- `folder` là thư mục riêng của app, ngoài dự án: ở đó có câu trả lời của người dùng và những dòng đang chờ gửi.
+- Trang hỏi mỗi lần được mở, ở từng tab, cho tới khi người dùng trả lời. Chưa đồng ý thì không ghi và không gửi gì.
+- Server bỏ đường dẫn, địa chỉ web và e-mail khỏi mọi câu trước khi ghi. Ảnh không bao giờ được gửi.
+- App báo lỗi của riêng nó bằng `server.failed(ở_đâu, lỗi)`.
+
 ## File trong dự án
 
 Board tự ghi `asset-board/.gitignore` cho những chỗ không đưa vào Git, app không phải làm gì.
@@ -176,7 +188,8 @@ asset-board/
 ## An toàn
 
 - Server chỉ nghe trên `127.0.0.1`, chặn trang web khác gọi vào, và cần mã truy cập cho mọi việc.
-- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board.
+- Chỉ đọc ghi trong `asset-board/` của dự án, kể cả khi có liên kết trỏ ra ngoài. Bật `chatgpt` thì thêm ảnh ChatGPT vừa vẽ cho board, bật `reports` thì thêm
+  thư mục mà app chỉ cho.
 - Công cụ ảnh của iVisual để lại file ẩn cạnh ảnh có thông tin người chia sẻ máy. Board không đọc và không chép file đó.
 
 ## Khi cập nhật module

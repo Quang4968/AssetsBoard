@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AppState, Artist, Ask, Painter } from '../../../src/shared/types.ts';
-import { ApiError } from '../../../src/web/app/api.ts';
+import { ApiError, NeverMind } from '../../../src/web/app/api.ts';
 import { wayOf } from '../../../src/web/app/way.ts';
-import { bring, host, item, open, painter, request, settle, shot, variant, world, type World } from './fake.ts';
+import { bring, host, item, open, outside, painter, request, settle, shot, world, type World } from './fake.ts';
 
 const board = (patch: Partial<Painter> | null = {}, requests = [] as ReturnType<typeof request>[]): World => {
   const disk = world([{ slug: 'a', items: [item('i1'), item('i2')], requests, board: { variants: 1 } }, { slug: 'b' }]);
@@ -12,6 +12,8 @@ const board = (patch: Partial<Painter> | null = {}, requests = [] as ReturnType<
   return disk;
 };
 const ask: Ask = { kind: 'items', items: ['i1', 'i2'] };
+/** What the person has agreed to. */
+const terms = { who: 'lan@example.test plus -', pays: 'plan' } as const;
 const told = (disk: World) => { disk.emit({ type: 'painter', painter: disk.painter! }); return settle(); };
 
 test('who draws: what the person has chosen, else what is usual here, and never what is not there', () => {
@@ -39,7 +41,7 @@ test('while it draws a quiet line says how far it is, and why nothing goes on', 
   const { disk, store } = await open(board());
   const { request: id } = await store.makeRequest(ask);
   const line = () => store.get().working;
-  await store.paint([id]);
+  await store.paint([id], terms);
   await settle();
   assert.deepEqual([line(), disk.log.at(-1)], ['ChatGPT đang vẽ, còn 2 ảnh', `draw a ${id} plan`]);
   disk.painter = { ...disk.painter!, waits: 'Mất kết nối' };
@@ -70,20 +72,85 @@ test('what it was asked for and does not draw any more is told once the board is
 test('after the server was started anew it draws nothing, and the page hears of that', async () => {
   const { disk, store } = await open(board());
   const { request: id } = await store.makeRequest(ask);
-  await store.paint([id]);
+  await store.paint([id], terms);
   disk.painter = { ...disk.painter!, drawing: [] };
   disk.emit({ type: 'hello', writer: true, painter: disk.painter });
   await settle();
   assert.deepEqual([store.get().left, store.get().working], [[id], null]);
-  await store.paint([id]);
+  await store.paint([id], terms);
   assert.deepEqual(store.get().left, []);
+});
+
+test('while nobody hears the server nobody can say that anything is drawn', async () => {
+  const { disk, store } = await open(board());
+  const { request: id } = await store.makeRequest(ask);
+  await store.paint([id], terms);
+  await settle();
+  assert.equal(store.get().working, 'ChatGPT đang vẽ, còn 2 ảnh');
+  disk.lose();
+  await settle();
+  assert.equal(store.get().working, null);
+});
+
+test('what nobody draws is offered again after an undo, and no more once the chat has it', async () => {
+  const mine = (id: string) => request(id, [shot(`${id}-s01`, ['i1'])], { by: 'chatgpt', format: 3 });
+  const { store } = await open(board({}, [mine('R001'), mine('R002')]));
+  const left = async () => { await settle(); return store.get().left; };
+  assert.deepEqual(await left(), ['R001', 'R002']);
+  store.stopRequest('R001');
+  assert.deepEqual(await left(), ['R002']);
+  store.undo();
+  assert.deepEqual(await left(), ['R001', 'R002'], 'its frame waits again, and still nobody draws it');
+  store.setView({ artist: 'chat' });
+  await store.resumeRequests(['R001']);
+  assert.deepEqual(await left(), ['R002']);
+});
+
+test('one that is about to be handed over is no news, whatever is read meanwhile', async () => {
+  const { disk, store } = await open(board());
+  store.setView({ artist: 'chatgpt' });
+  const { request: id } = await store.makeRequest(ask);
+  await outside(disk, () => {});
+  assert.deepEqual(store.get().left, []);
+  store.undo();
+  await settle();
+  assert.deepEqual(store.get().left, [], 'given up before anybody was asked');
+  store.redo();
+  await settle();
+  assert.deepEqual(store.get().left, [id], 'made anew it has to be handed over as well');
+});
+
+test('an undo while it is still being settled who draws is meant for this request, and no other board gets it', async () => {
+  const { disk, store } = await open(board());
+  store.setView({ artist: 'chatgpt' });
+  store.editItem('i1', { name: 'Gấu' });
+  await settle();
+  let settled = () => {};
+  const asking = store.makeRequest(ask, () => new Promise((done) => { settled = done; }));
+  await settle();
+  const turning = store.openBoard('b');
+  store.undo();
+  await settle();
+  assert.deepEqual([store.get().open!.slug, store.get().open!.items[0]!.name, store.get().open!.requests.length], ['a', 'Gấu', 0]);
+  settled();
+  await Promise.all([asking, turning]);
+  assert.deepEqual([store.get().open!.slug, disk.boards.get('b')!.requests.size], ['b', 0]);
+  const [made] = [...disk.boards.get('a')!.requests.values()].map(({ request: one }) => one.shots.map(({ state }) => state));
+  assert.deepEqual([made, disk.boards.get('a')!.items.get('i1')!.name], [['cancelled'], 'Gấu']);
+});
+
+test('whoever thinks better of it leaves nothing behind', async () => {
+  const { disk, store, texts } = await open(board());
+  await assert.rejects(store.makeRequest({ kind: 'new', text: 'rồng' }, () => Promise.reject(new NeverMind())), NeverMind);
+  await store.flush();
+  assert.deepEqual([store.get().open!.items.length, disk.boards.get('a')!.requests.size, texts()], [2, 0, []]);
 });
 
 test('a word that does not get through leaves the request to be drawn later', async () => {
   const { disk, store } = await open(board());
   const { request: id } = await store.makeRequest(ask);
   disk.before = (call) => { if (call.startsWith('draw')) throw new ApiError(502, 'ChatGPT trên máy này không trả lời.'); };
-  await assert.rejects(store.paint([id]), /không trả lời/);
+  await assert.rejects(store.paint([id], terms), /không trả lời/);
   assert.deepEqual(store.get().left, [id]);
 });
 
@@ -136,5 +203,4 @@ test('the choice outlives the page', async () => {
   assert.equal(store.get().view.artist, null);
   store.setView({ artist: 'chat' });
   assert.equal((await open(disk, { frame: host() })).store.get().view.artist, 'chat');
-  assert.equal(variant('v').state, 'new');
 });

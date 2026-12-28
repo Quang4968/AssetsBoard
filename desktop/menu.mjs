@@ -5,6 +5,8 @@ import { homedir } from 'node:os';
 const LINE = { type: 'separator' };
 /** Its button, not its key: that one would end up in the text of whoever is writing. */
 const SHOW_KEYS = `document.querySelector('.help-button')?.click()`;
+/** In the window with the keys stands the button for what is told to whoever makes this app, where anything is. */
+const SHOW_REPORTS = `${SHOW_KEYS}; document.querySelector('.help-reports')?.click()`;
 /** A slider or a tick has the keyboard as well, but no text. */
 const IS_WRITING = `Boolean(document.activeElement?.matches('textarea, [contenteditable], input:not([type="range"], [type="checkbox"], [type="color"], [type="file"])'))`;
 
@@ -25,7 +27,7 @@ const both = (label, keys, edits, keyCode, ...modifiers) => ({
 /** As a line of the menu, where a single & would be swallowed. */
 const short = (folder) => (folder.startsWith(`${homedir()}/`) ? `~${folder.slice(homedir().length)}` : folder).replaceAll('&', '&&');
 
-export function showMenu({ folder, home, recent, open, choose, reveal, reload }) {
+export function showMenu({ folder, home, recent, open, choose, reveal, reload, tells }) {
   const others = recent.filter((one) => one !== folder);
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: app.name, submenu: [
@@ -52,7 +54,10 @@ export function showMenu({ folder, home, recent, open, choose, reveal, reload })
     { label: 'Cửa sổ', role: 'window', submenu: [
       { role: 'minimize', label: 'Thu nhỏ' }, { role: 'zoom', label: 'Phóng to' }, LINE, { role: 'front', label: 'Đưa tất cả lên trước' },
     ] },
-    { label: 'Trợ giúp', role: 'help', submenu: [{ label: 'Phím tắt', click: (_item, win) => { void win?.webContents.executeJavaScript(SHOW_KEYS); } }] },
+    { label: 'Trợ giúp', role: 'help', submenu: [
+      { label: 'Phím tắt', click: (_item, win) => { void win?.webContents.executeJavaScript(SHOW_KEYS); } },
+      ...(tells ? [{ label: 'Dữ liệu gửi về nhóm làm app…', click: (_item, win) => { void win?.webContents.executeJavaScript(SHOW_REPORTS); } }] : []),
+    ] },
   ]));
 }
 

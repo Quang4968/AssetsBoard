@@ -74,6 +74,8 @@ export class CodexError extends Error {
 
 /** ms. It answers in a second or two; only what asks OpenAI takes longer. */
 const PATIENCE = 30_000;
+/** ms. One that has not ended by then is ended by force. */
+const FORCE = 1000;
 /** So much of what it complains about is kept, for the log. */
 const COMPLAINTS = 600;
 /** Codex may ask things too, like whether it may run a command. Nobody is here to answer, and nothing we want of it needs that. */
@@ -81,9 +83,10 @@ const NOBODY = { code: -32601, message: 'Nobody can answer that here.' };
 
 /**
  * Starts Codex and greets it. An option that its version does not know would keep it from starting at all, so it gets only this one, which is as old as Codex:
- * whoever uses it with another provider has an account there, and that one draws nothing. `version`: of this program, which tells OpenAI who is asking.
+ * whoever uses it with another provider has an account there, and that one draws nothing. `version`: of this program, which tells OpenAI who is asking. `begun`
+ * gets the line at once, for whoever cannot wait until Codex has greeted back.
  */
-export async function openLine([command, ...before]: Program, version: string, hear: (note: Note) => void): Promise<Line> {
+export async function openLine([command, ...before]: Program, version: string, hear: (note: Note) => void, begun: (line: Line) => void = () => {}): Promise<Line> {
   const child = spawn(command, [...before, '-c', 'model_provider="openai"', 'app-server'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: tmpdir() });
   const waiting = new Map<number, { done(value: any): void; fail(error: Error): void }>();
   let last = 0;
@@ -126,7 +129,16 @@ export async function openLine([command, ...before]: Program, version: string, h
     write({ id, method, params });
   });
 
-  const line: Line = { ask, gone, end() { child.stdin.end(); child.kill(); } };
+  const line: Line = {
+    ask, gone,
+    end() {
+      child.stdin.end();
+      child.kill();
+      const force = setTimeout(() => child.kill('SIGKILL'), FORCE);
+      void gone.then(() => clearTimeout(force));
+    },
+  };
+  begun(line);
   try {
     await ask('initialize', { clientInfo: { name: 'asset_board', title: 'Asset Board', version }, capabilities: null });
   } catch (error) { line.end(); throw error; }

@@ -2,14 +2,16 @@
 import { readFile, rm, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname } from 'node:path';
+import { newLetters } from '../core/ids.ts';
 import type { Painter } from '../shared/types.ts';
-import { CodexError, findCodex, openLine, type Line, type Note, type Program } from './codex.ts';
+import { CodexError, findCodex, openLine, type Found, type Line, type Note, type Program } from './codex.ts';
+import { plainly } from './private.ts';
 import { sleep } from './tasks.ts';
-import { capped, isNotLetIn, isOffline, noPicture, spent, Trouble, type About, type TurnError } from './trouble.ts';
+import { absent, capped, isNotLetIn, isOffline, noPicture, someoneElse, spent, Trouble, type About, type TurnError } from './trouble.ts';
 
 export type Account = Omit<Painter, 'drawing' | 'waits'>;
-/** What one picture is drawn from: the words, and the pictures that go along in the order the words speak of them. */
-export interface Order extends About { prompt: string; files: string[] }
+/** What one picture is drawn from: the words, and the pictures that go along in the order the words speak of them. `who`: with this account and no other, see Painter. */
+export interface Order extends About { prompt: string; files: string[]; who: string | null }
 /** `taken`: it is safe elsewhere. Until then the file of Codex stays: it has cost the person something. */
 export interface Drawn { picture: Buffer; taken(): Promise<void> }
 
@@ -31,8 +33,9 @@ export interface Options {
   /** Something about the account is another now. */
   changed(): void;
   log(line: string): void;
-  /** Default: the Codex of the ChatGPT app. */
+  /** Default: the Codex of the ChatGPT app, wherever `find` finds that. */
   program?: Program;
+  find?: () => Promise<Found>;
   /**
    * ms. After `idle` without anything to do Codex ends, `signing` is the time to sign in, a picture that is not there after `late` is not waited for, and a line
    * to OpenAI that has been broken for `cut` counts as gone.
@@ -40,7 +43,9 @@ export interface Options {
   times?: Partial<typeof USUAL>;
 }
 
-const NOBODY: Account = { state: 'looking', account: null, plan: null, pays: 'plan', used: null, back: null };
+const NOBODY: Account = { state: 'looking', account: null, plan: null, company: null, who: null, pays: 'unknown', used: null, back: null };
+/** Somebody is signed in, and OpenAI has said or may say how much is left to them. */
+const COUNTED: Account['state'][] = ['ready', 'spent', 'capped', 'offline'];
 const SIGN_IN = /^https:\/\/(?:[\w-]+\.)*(?:openai|chatgpt)\.com\//;
 const USUAL = { idle: 120_000, signing: 600_000, late: 360_000, cut: 30_000 };
 /** ms. What is left to the person is good to know, but nobody shall wait long for it. */
@@ -69,21 +74,43 @@ When the tool refuses or fails, answer only with its message, word for word.`;
 const WITHOUT = ['shell_tool', 'apps', 'plugins', 'multi_agent', 'goals', 'hooks', 'browser_use', 'computer_use'];
 
 interface Model { id: string; hidden?: boolean; isDefault?: boolean; supportedReasoningEfforts?: { reasoningEffort: string }[] }
-/** A Codex that runs. `helpers`: programs that the person has set up for their own conversations. `byes`: what it still has to hear. */
-interface Run { line: Line; models: Model[]; helpers: string[]; begun: number; busy: number; byes: Set<Promise<unknown>> }
+/** Who is signed in. `type`: how, e.g. `chatgpt`. */
+type Who = Pick<Account, 'account' | 'plan' | 'company'> & { type: string; who: string };
+/**
+ * A Codex that runs. `who`: whoever was signed in when it started, or signed in through it: it hears of nobody else. `helpers`: programs that the person has set
+ * up for their own conversations. `byes`: what it still has to hear. `isOver`: it is about to end.
+ */
+interface Run { line: Line; who: Who | null; models: Model[]; helpers: string[]; begun: number; busy: number; byes: Set<Promise<unknown>>; isOver: boolean }
 
 const seconds = (time: unknown): string | null => (typeof time === 'number' && time > 0 ? new Date(time * 1000).toISOString() : null);
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** In place of an answer that never came. */
+const SILENT = 'silent';
+/** Two keys cannot be told apart, and each picture costs money: so a yes to one holds until this program ends. */
+const NOW = newLetters(8);
 
-export function createChatGpt({ version, openAddress, changed, log, program, times }: Options): ChatGpt {
+async function readWho(line: Line): Promise<Who | null> {
+  const { account } = await line.ask<{ account: { type: string; email?: string | null; planType?: string | null; workspaceName?: string | null } | null }>('account/read', { refreshToken: false });
+  if (!account) return null;
+  const { type, email = null, planType: plan = null, workspaceName: company = null } = account;
+  return { type, account: email, plan, company, who: type === 'chatgpt' ? [email, plan, company].map((one) => one ?? '-').join(' ') : `${type} ${NOW}` };
+}
+
+export function createChatGpt({ version, openAddress, changed, log, program, find = findCodex, times }: Options): ChatGpt {
   const { idle: IDLE, signing: SIGNING, late: LATE, cut: CUT } = { ...USUAL, ...times };
   let now = NOBODY;
+  /** The one that runs, and the same as soon as it is there. */
   let run: Promise<Run> | null = null;
+  let current: Run | null = null;
   const lines = new Set<Line>();
   /** Who listens to which conversation. */
   const hearers = new Map<string, (note: Note) => void>();
   let looking: Promise<void> | null = null;
   let signing: { address: string; id: string; timer: NodeJS.Timeout } | null = null;
+  /** The page to sign in is being asked for. */
+  let opening: Promise<void> | null = null;
+  /** What OpenAI has said of the limits of this account, all of it. */
+  let limits: Limits = {};
   let idle: NodeJS.Timeout | undefined;
   let stopped = false;
 
@@ -96,19 +123,20 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
   // ---------------------------------------------------------------- the program
 
   async function begin(): Promise<Run> {
-    const { programs, isOld } = program ? { programs: [program], isOld: false } : await findCodex();
+    const { programs, isOld } = program ? { programs: [program], isOld: false } : await find();
     for (const one of programs) {
       try {
-        const line = await openLine(one, version, hear);
-        lines.add(line);
-        if (stopped) line.end();
-        void line.gone.then(() => { lines.delete(line); });
-        const [models, config] = await Promise.all([
+        let mine: Run | null = null;
+        // The person has closed the program, and nobody shall wait for the next one.
+        if (stopped) break;
+        const line = await openLine(one, version, (note) => hear(note, mine), (it) => { lines.add(it); void it.gone.then(() => { lines.delete(it); }); });
+        const [who, models, config] = await Promise.all([
+          readWho(line),
           line.ask('model/list').then(({ data }) => data as Model[]).catch(() => []),
           line.ask('config/read').then(({ config: all }) => all as { mcp_servers?: object }).catch(() => ({ mcp_servers: {} })),
         ]);
-        return { line, models, helpers: Object.keys(config.mcp_servers ?? {}), begun: 0, busy: 0, byes: new Set() };
-      } catch (error) { log(`chatgpt: ${one[0]} does not answer: ${wordsOf(error)}`); }
+        return (mine = { line, who, models, helpers: Object.keys(config.mcp_servers ?? {}), begun: 0, busy: 0, byes: new Set(), isOver: false });
+      } catch (error) { log(`chatgpt: ${plainly(one[0])} does not answer: ${plainly(wordsOf(error))}`); }
     }
     // One that is there and does not answer is of no more use than one from before Codex.
     throw new Absent(isOld || programs.length > 0);
@@ -120,65 +148,95 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
     if (stopped) return Promise.reject(new CodexError('gone', 'the server has stopped'));
     if (run) return run;
     const mine = run = begin();
-    const over = () => { if (run === mine) run = null; };
-    mine.then(({ line }) => line.gone.then(over), over);
+    const over = () => { if (run === mine) run = current = null; };
+    mine.then((it) => { if (run === mine) current = it; void it.line.gone.then(over); }, over);
     return mine;
   }
 
-  async function finish({ line, byes }: Run): Promise<void> {
-    await Promise.race([Promise.allSettled(byes), sleep(LAST_WORDS)]);
-    line.end();
+  /** For a picture: it counts from here on. The one that runs may have been let go of a moment ago. */
+  async function openToDraw(): Promise<Run> { for (;;) { const it = await open(); if (!it.isOver) { it.busy++; return it; } } }
+
+  async function finish(it: Run): Promise<void> {
+    it.isOver = true;
+    await Promise.race([Promise.allSettled(it.byes), sleep(LAST_WORDS)]);
+    it.line.end();
   }
 
   /** Lets go of the one that runs. It ends once nothing is drawn with it any more. */
   async function letGo(): Promise<void> {
-    const last = await run?.catch(() => null);
-    run = null;
+    const mine = run;
+    run = current = null;
+    const last = await mine?.catch(() => null);
     if (last && !last.busy) await finish(last);
   }
 
   /** Nobody may want anything for a long time. */
   function rest(): void {
     clearTimeout(idle);
-    if (!hearers.size && !signing) (idle = setTimeout(() => void letGo(), IDLE)).unref();
+    // The page to sign in comes back to the very Codex that has opened it.
+    const isBusy = () => hearers.size > 0 || signing !== null || opening !== null;
+    if (!isBusy()) (idle = setTimeout(() => { if (!isBusy()) void letGo(); }, IDLE)).unref();
   }
 
   // ---------------------------------------------------------------- the account
 
-  function hear({ method, params }: Note): void {
-    if (method === 'account/login/completed') void signedIn(params.success === true);
-    else if (method === 'account/rateLimits/updated') hearLimits(params.rateLimits);
+  function hear({ method, params }: Note, from: Run | null): void {
+    if (method === 'account/login/completed') { if ((params.loginId ?? signing?.id) === signing?.id) void signedIn(params.success === true); }
+    else if (method === 'account/rateLimits/updated') hearLimits(params.rateLimits, from);
     else if (typeof params.threadId === 'string') hearers.get(params.threadId)?.({ method, params });
   }
 
   /** It comes with every answer of OpenAI. That is how the end of what the plan allows is noticed in the middle of many pictures. */
-  function hearLimits(limits: Limits | undefined): void {
-    // There are others, for single models.
-    if (!limits || (limits.limitId ?? 'codex') !== 'codex' || !(limits.primary || limits.secondary) || !['ready', 'spent', 'capped'].includes(now.state) || now.pays === 'api') return;
-    be({ ...now, ...standing(limits) });
+  function hearLimits(news: Limits | undefined, from: Run | null): void {
+    // There are others, for single models. And a Codex that still finishes a picture of somebody who has signed out since says nothing about the one who is here now.
+    const isOurs = news && (news.limitId ?? 'codex') === 'codex' && from?.who?.who === now.who;
+    if (!isOurs || !COUNTED.includes(now.state) || now.pays === 'api') return;
+    // It names only what is another now. What is left out is as it was.
+    limits = { ...limits, ...Object.fromEntries(Object.entries(news).filter(([, value]) => value !== null && value !== undefined)) };
+    // An answer without a number tells nothing but that there is a line again.
+    const next = standing(limits);
+    be(next.pays === 'unknown' ? { ...now, state: now.state === 'offline' ? 'ready' : now.state } : { ...now, ...next });
   }
 
   async function lookAnew(): Promise<void> {
-    // A Codex that runs does not notice when somebody signs in or changes the account in the app.
-    if (!hearers.size && !signing) await letGo();
+    // In a moment it is another question.
+    if (opening) return;
     try {
-      const { line } = await open();
-      const { account } = await line.ask<{ account: { type: string; email?: string | null; planType?: string } | null }>('account/read', { refreshToken: false });
+      if (signing) {
+        // The person may have signed in in the app after all, and only a Codex that has just started knows of that.
+        const fresh = await begin();
+        fresh.line.end();
+        if (signing && !fresh.who) return;
+        const mine = signing;
+        signing = null;
+        clearTimeout(mine?.timer);
+        // Otherwise the page has done its work meanwhile.
+        if (mine) await (await run?.catch(() => null))?.line.ask('account/login/cancel', { loginId: mine.id }).catch(() => undefined);
+      }
+      // A Codex that runs does not notice when somebody signs in or changes the account in the app. What it still draws it brings to an end.
+      await letGo();
+      const mine = await open();
+      const it = mine.who = await readWho(mine.line);
       if (signing) return;
-      if (!account) { be({ ...NOBODY, state: 'out' }); return; }
-      const who = { ...NOBODY, account: account.email ?? null, plan: account.planType ?? null };
-      if (account.type !== 'chatgpt') { be({ ...who, state: 'ready', pays: 'api' }); return; }
-      if (account.planType === 'free') { be({ ...who, state: 'free' }); return; }
-      const limits = await line.ask<{ ordinaryUsageAllowed?: boolean | null; rateLimits?: Limits }>('account/rateLimits/read', {}, QUICK).catch(wordsOf);
-      if (typeof limits !== 'string') { be({ ...who, ...standing(limits.rateLimits, limits.ordinaryUsageAllowed) }); return; }
-      log(`chatgpt: ${limits}`);
+      if (!it) { be({ ...NOBODY, state: 'out' }); return; }
+      const { type, ...rest } = it;
+      const isSame = now.who === it.who && COUNTED.includes(now.state);
+      if (!isSame) limits = {};
+      /** All that is known of this account, also what was heard since the question was asked. */
+      const known = (): Account => (now.who === it.who && COUNTED.includes(now.state) ? now : { ...NOBODY, ...rest });
+      if (type !== 'chatgpt') { be({ ...known(), state: 'ready', pays: 'api' }); return; }
+      if (it.plan === 'free') { be({ ...known(), state: 'free' }); return; }
+      const answer = mine.line.ask<{ ordinaryUsageAllowed?: boolean | null; rateLimits?: Limits }>('account/rateLimits/read', {}, QUICK);
+      const said = await answer.catch((error: unknown) => (error instanceof CodexError && error.kind === 'silent' ? SILENT : wordsOf(error)));
+      if (typeof said !== 'string') { limits = said.rateLimits ?? {}; be({ ...known(), ...standing(limits, said.ordinaryUsageAllowed) }); return; }
+      log(`chatgpt: ${plainly(said)}`);
       // The account is only what Codex keeps on this machine. Here is where it shows whether OpenAI still takes it, and whether it can be reached.
-      if (isNotLetIn(limits)) be({ ...NOBODY, state: 'out' });
-      else if (isOffline(limits) || /no answer/.test(limits)) be({ ...who, state: 'offline' });
+      if (isNotLetIn(said)) be({ ...NOBODY, state: 'out' });
+      else if (said === SILENT || isOffline(said)) be({ ...known(), state: 'offline' });
       // How much is left is all that is not known now. What was known before still holds.
-      else be(now.account === who.account && ['spent', 'capped'].includes(now.state) ? now : { ...who, state: 'ready' });
+      else { const { state, ...all } = known(); be({ ...all, state: state === 'spent' || state === 'capped' ? state : 'ready' }); }
     } catch (error) {
-      if (!(error instanceof Absent)) log(`chatgpt: ${wordsOf(error)}`);
+      if (!(error instanceof Absent)) log(`chatgpt: ${plainly(wordsOf(error))}`);
       be({ ...NOBODY, state: error instanceof Absent && !error.isOld ? 'missing' : 'old' });
     } finally { rest(); }
   }
@@ -188,14 +246,21 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
     if (!signing) return;
     clearTimeout(signing.timer);
     signing = null;
-    if (isDone) await look(); else { be({ ...NOBODY, state: 'out' }); rest(); }
+    if (!isDone) { be({ ...NOBODY, state: 'out' }); rest(); return; }
+    // One that has begun before may have seen nobody yet.
+    await looking;
+    await look();
   }
 
-  async function signIn(): Promise<void> {
+  /** A second press while the page is on its way opens one page and not two. */
+  const signIn = (): Promise<void> => (opening ??= openPage().finally(() => { opening = null; if (!signing) rest(); }));
+  async function openPage(): Promise<void> {
     if (signing) { openAddress(signing.address); return; }
+    // A look that has begun would end this Codex, and with it the page.
+    await looking;
     const { line } = await open();
     const { authUrl, loginId } = await line.ask<{ authUrl: string; loginId: string }>('account/login/start', { type: 'chatgpt' }).catch((error) => {
-      log(`chatgpt: ${error.message}`);
+      log(`chatgpt: ${plainly(wordsOf(error))}`);
       throw new Trouble('Chưa mở được trang đăng nhập. Mở app ChatGPT, đăng nhập ở đó rồi quay lại đây.');
     });
     // Whatever stands there is opened on this machine.
@@ -213,10 +278,13 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
   /** `spoilt`: models that this account may not use after all. */
   async function draw(order: Order, signal: AbortSignal, spoilt: string[] = []): Promise<Drawn> {
     signal.throwIfAborted();
-    const mine = await open().catch(() => { throw new Trouble('Không thấy ChatGPT trên máy này nữa. Mở app ChatGPT rồi vẽ lại.', 'all'); });
-    mine.busy++;
-    if (++mine.begun >= WORN) run = null;
-    try { return await drawWith(mine, order, signal, spoilt); } catch (error) {
+    const mine = await openToDraw().catch(() => { throw absent(); });
+    if (++mine.begun >= WORN && current === mine) run = current = null;
+    try {
+      // It has started since the person was asked, and by then somebody has signed in with another account: that one was never agreed to.
+      if ((mine.who?.who ?? null) !== order.who) { void look(); throw someoneElse(); }
+      return await drawWith(mine, order, signal, spoilt);
+    } catch (error) {
       // The next look would find the same account on this machine and call it ready.
       if (error instanceof Trouble && error.isSignedOut) be({ ...NOBODY, state: 'out' });
       // OpenAI has told by now whose limit it is.
@@ -224,7 +292,7 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
       throw error;
     } finally {
       mine.busy--;
-      if (!mine.busy && (await run?.catch(() => null)) !== mine) void finish(mine);
+      if (!mine.busy && current !== mine) void finish(mine);
       rest();
     }
   }
@@ -261,8 +329,8 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
         });
         give = () => fail(signal.reason);
         signal.addEventListener('abort', give);
-        late = setTimeout(() => fail(new Trouble('ChatGPT vẽ quá lâu mà chưa xong nên Asset Board không chờ nữa.')), LATE);
-        void line.gone.then(() => fail(new Trouble('ChatGPT vừa bị tắt giữa chừng.')));
+        late = setTimeout(() => fail(new Trouble('ChatGPT vẽ quá lâu mà chưa xong nên Asset Board không chờ nữa.', 'one', 'late')), LATE);
+        void line.gone.then(() => fail(new Trouble('ChatGPT vừa bị tắt giữa chừng.', 'one', 'gone')));
       });
       // It may fail before anybody waits for it.
       picture.catch(() => undefined);
@@ -291,11 +359,11 @@ export function createChatGpt({ version, openAddress, changed, log, program, tim
       stopped = true;
       clearTimeout(idle);
       clearTimeout(signing?.timer);
-      const last = await run?.catch(() => null);
-      if (last) await finish(last);
       const all = [...lines];
-      for (const line of all) line.end();
-      await Promise.all(all.map(({ gone }) => gone));
+      // One that is still starting has nothing to hear.
+      for (const line of all) if (line !== current?.line) line.end();
+      if (current) await finish(current);
+      await Promise.race([Promise.all(all.map(({ gone }) => gone)), sleep(LAST_WORDS + 1500)]);
     },
   };
 }
@@ -308,7 +376,8 @@ class Absent extends Error {
 
 /** Codex itself says no, before anything is drawn. */
 function broken(error: unknown): never {
-  throw new Trouble(error instanceof CodexError && error.kind === 'refused' ? 'App ChatGPT trên máy này không nhận lệnh vẽ. Cập nhật app ChatGPT rồi vẽ lại.' : 'ChatGPT trên máy này không trả lời.', 'one', error);
+  const kind = error instanceof CodexError ? error.kind : 'broken';
+  throw new Trouble(kind === 'refused' ? 'App ChatGPT trên máy này không nhận lệnh vẽ. Cập nhật app ChatGPT rồi vẽ lại.' : 'ChatGPT trên máy này không trả lời.', 'one', kind);
 }
 
 /** The list has the newest first. */
@@ -328,15 +397,19 @@ interface Limits {
   spendControlReached?: boolean | null;
 }
 
-/** Whether something is left, and what it costs. `isAllowed`: OpenAI's own word on whether the plan still allows for it; without it the numbers have to do. */
+/**
+ * Whether something is left, and what it costs. `isAllowed`: OpenAI's own word on whether the plan still allows for it; without it the numbers have to do. Without
+ * these either nobody knows, unless there are credits: some companies pay for each use, and have nothing else.
+ */
 function standing(limits: Limits | undefined, isAllowed?: boolean | null): Pick<Account, 'state' | 'pays' | 'used' | 'back'> {
   const { primary, secondary, credits, rateLimitReachedType, spendControlReached } = limits ?? {};
   // A plan counts in two spans, some hours and a week. The one that runs out first says when it goes on.
   const [most] = [primary, secondary].filter((one) => one !== null && one !== undefined).sort((a, b) => b.usedPercent - a.usedPercent);
   const all = { state: 'ready', pays: 'plan', used: most ? Math.round(most.usedPercent) : null, back: seconds(most?.resetsAt) } as const;
   if (spendControlReached || rateLimitReachedType?.startsWith('workspace_')) return { ...all, state: 'capped', back: null };
-  const isOver = isAllowed === false || (typeof isAllowed !== 'boolean' && (most?.usedPercent ?? 0) >= 100);
-  if (!isOver || credits?.unlimited) return all;
+  const isSaid = typeof isAllowed === 'boolean';
+  const isOver = isAllowed === false || (!isSaid && (most ? most.usedPercent >= 100 : credits?.hasCredits === true));
+  if (!isOver || credits?.unlimited) return isSaid || most || credits?.unlimited ? all : { ...all, pays: 'unknown' };
   return credits?.hasCredits ? { ...all, pays: 'credits' } : { ...all, state: 'spent' };
 }
 
@@ -344,7 +417,7 @@ function standing(limits: Limits | undefined, isAllowed?: boolean | null): Pick<
 async function take({ savedPath, result }: { savedPath?: string; result?: string }, threadId: string): Promise<Drawn> {
   const data = savedPath ? await readFile(savedPath).catch(() => null) : null;
   const picture = data?.length ? data : result ? Buffer.from(result, 'base64') : null;
-  if (!picture) throw new Trouble('ChatGPT báo đã vẽ xong mà không thấy file ảnh.');
+  if (!picture) throw new Trouble('ChatGPT báo đã vẽ xong mà không thấy file ảnh.', 'one', 'no file');
   return {
     picture,
     async taken() {

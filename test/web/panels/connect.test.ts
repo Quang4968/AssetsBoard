@@ -51,7 +51,7 @@ act('another account, or another price, is agreed to anew', async () => {
   await begin('ready');
   await press('Vẽ bằng tài khoản này', 'dialog');
   await js('await asking');
-  await be({ account: 'moi@example.test' });
+  await be({ account: 'moi@example.test', who: 'moi@example.test plus -' });
   await asks();
   await see(`document.querySelector('dialog.connect')?.open`, 'the window for the other account');
   assert.match(await text(), /moi@example\.test/);
@@ -63,12 +63,102 @@ act('another account, or another price, is agreed to anew', async () => {
   assert.match(await text(), /Vẽ tiếp sẽ trừ vào credit đã mua của tài khoản moi@example\.test/);
   await press('Vẽ bằng credit', 'dialog');
   await js('await asking');
-  await be({ pays: 'api', account: null, plan: null, used: null });
+  await be({ pays: 'api', account: null, plan: null, who: 'apiKey x', used: null });
   await asks();
   await see(`document.querySelector('dialog.connect')?.innerText.includes('tính tiền theo giá API')`, 'the window for a key');
   await press('Vẽ, trả tiền theo ảnh', 'dialog');
   await js('await asking');
   assert.deepEqual(await drawn(), ['plan', 'plan', 'credits', 'api']);
+});
+
+act('the same address with another plan or another company is asked for anew, and named', async () => {
+  await begin('ready', { plan: 'business', company: 'Tidy', who: 'lan@example.test business Tidy' });
+  assert.match(await text(), /Tài khoản lan@example\.test, gói Business của Tidy\./);
+  assert.doesNotMatch(await text(), /huấn luyện/);
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await js('await asking');
+  await be({ plan: 'plus', company: null, who: 'lan@example.test plus -' });
+  await asks();
+  await see(`document.querySelector('dialog.connect')?.innerText.includes('gói Plus')`, 'the window for the account of their own');
+  assert.match(await text(), /huấn luyện AI/);
+  await be({ pays: 'unknown', used: null });
+  assert.match(await text(), /chưa nói còn bao nhiêu lượt.*hỏi bạn trước khi dùng tới credit/);
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await js('await asking');
+  assert.deepEqual(await drawn(), ['plan', 'unknown']);
+});
+
+act('what somebody types when the window comes agrees to nothing', async () => {
+  await begin('ready');
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await js('await asking');
+  await be({ pays: 'credits', used: 100 });
+  await js(`desk.prompt.open(''); disk.before = (call) => (call === 'painter' ? new Promise((done) => setTimeout(done, 200)) : undefined); store.lookAtPainter()`);
+  await page.click('#prompt-text');
+  await page.type('gấu bông');
+  await page.key('Enter');
+  // They go on with the next one, and the window comes in the middle of it.
+  for (const sign of 'voi con đi học về nhà') { await page.type(sign); await js('await new Promise((done) => setTimeout(done, 30))'); }
+  await see(`document.querySelector('dialog.connect')?.open`, 'the window');
+  for (let n = 0; n < 4; n++) { await page.key(' '); await page.key('Enter'); }
+  assert.deepEqual([await isOpen(), await title(), await drawn()], [true, 'Đã hết lượt trong gói', ['plan']]);
+  assert.equal(await js('document.activeElement.id'), 'connect-title');
+  await press('Vẽ bằng credit', 'dialog');
+  await see(`disk.log.some((call) => call.endsWith('credits'))`, 'and a press that is meant does');
+});
+
+act('whoever went to iVisual comes back to ChatGPT with one press', async () => {
+  await begin('ready');
+  await press('Vẽ bằng tài khoản này', 'dialog');
+  await js('await asking');
+  await js(`desk.prompt.open('')`);
+  for (const [from, line, to] of [['ChatGPT', 'iVisual, chép rồi dán vào chat', 'chat'], ['iVisual', 'ChatGPT trên máy này', 'chatgpt']] as const) {
+    await press(`Người vẽ: ${from}`, '.prompt');
+    await press(line, '.menu');
+    await see(`store.get().view.artist === '${to}'`, `${to} draws`);
+  }
+  assert.equal(await isOpen(), false);
+});
+
+act('two presses open one window, and the second half of a double click does not shut it', async () => {
+  await open('board=empty&painter=out');
+  await js(`{ window.one = desk.act.ask({ kind: 'new', text: 'gấu' }); window.two = desk.act.askAgain(['R001']); 0 }`);
+  await see(`document.querySelector('dialog.connect')?.open`, 'the window');
+  await page.click(5, 5);
+  assert.deepEqual([await js(`document.querySelectorAll('dialog.connect').length`), await isOpen()], [1, true]);
+  await js('await new Promise((done) => setTimeout(done, 700))');
+  await page.click(5, 5);
+  await see(`!document.querySelector('dialog.connect')`, 'a click beside it puts it away');
+  assert.equal(await js('await one'), false);
+  await js('await two');
+  assert.equal(await isOpen(), false, 'one answer for both');
+});
+
+act('when the person comes back from the app the window looks at once, also while the page to sign in is open', async () => {
+  await begin('ready');
+  const looks = () => js<number>(`disk.log.filter((call) => call === 'painter').length`);
+  for (const state of ['ready', 'signing']) {
+    await be({ state });
+    const before = await looks();
+    await js(`dispatchEvent(new Event('focus'))`);
+    await see(`disk.log.filter((call) => call === 'painter').length > ${before}`, `a look while it is ${state}`);
+  }
+});
+
+act('whoever has just got the app has to press nothing: the window finds out by itself', async () => {
+  await begin('missing', { account: null, plan: null, who: null });
+  // The server tells nobody: it does not know before it is asked.
+  await js(`disk.painter = { ...disk.painter, state: 'ready', account: 'lan@example.test', plan: 'plus', who: 'lan@example.test plus -' }`);
+  await see(`document.querySelector('dialog.connect .title').textContent === 'Đã nối với ChatGPT'`, 'the account', 8000);
+});
+
+act('why the page to sign in did not open stays to be read', async () => {
+  await begin('out');
+  await js(`disk.before = (call) => { if (call === 'signIn') throw new Error('Chưa mở được trang đăng nhập.'); }`);
+  await press('Đăng nhập ChatGPT', 'dialog');
+  await see(`document.querySelector('dialog.connect .bad-text').hidden === false`, 'the reason');
+  await js(`dispatchEvent(new Event('focus')); await new Promise((done) => setTimeout(done, 200))`);
+  assert.match(await text(), /Chưa mở được trang đăng nhập/);
 });
 
 act('put away nothing is made and the words stay; the other way out goes to iVisual', async () => {
@@ -109,15 +199,41 @@ act('where the server does not know ChatGPT nothing speaks of it', async () => {
 act('a red frame counts what a press brings, and gives its words back', async () => {
   await open('painter=ready');
   await js(`{ const it = disk.boards.get('do-choi').requests.get('R002kqvm'); it.request = { ...it.request, by: 'chatgpt', format: 3 }; disk.emit({ type: 'changed', slug: 'do-choi' }); }`);
-  const label = () => js<string>(`document.querySelector('.tile.failed .btn')?.textContent`);
   await see(`store.get().open.requests[0].by === 'chatgpt'`, 'the request of ChatGPT');
   await be({ drawing: ['R002kqvm-s01.png'] });
   await see(`document.querySelector('.tile.failed .btn')?.textContent === 'Thử lại 2 ảnh'`, 'only those that failed');
   await be({ drawing: [] });
   await see(`document.querySelector('.tile.failed .btn')?.textContent === 'Thử lại 4 ảnh'`, 'nobody draws the others either');
-  assert.equal(await label(), 'Thử lại 4 ảnh');
   await js(`store.setView({ chosen: [document.querySelector('.tile.failed').dataset.id] }); desk.canvas.focus()`);
   await page.key('l');
   await see('desk.prompt.isOpen()', 'the box');
   assert.equal(await js(`document.getElementById('prompt-text').value`), 'Đồng hồ quả quýt, đồng, dây xích');
+});
+
+act('the words of a part that was refused are about that part again, and those of a picture out of two are about both', async () => {
+  await open('painter=ready');
+  const refused = (more: string) => js(`{
+    const { items, requests } = store.get().open;
+    const [one, two] = items.flatMap(({ id, variants }) => variants.map((variant) => ({ item: id, id: variant.id })));
+    const { shots: [shot], ...rest } = requests[0];
+    const lost = { ...shot, file: 'R009abcd-s01.png', items: [one.item], columns: 1, rows: 1, from: one.id, also: [], wish: 'nơ màu đỏ', fill: {}, state: 'failed', reason: 'không vẽ được', ...(${more})(one, two) };
+    const { pictures } = disk.boards.get('do-choi');
+    for (const file of ['vung-x.png', 'vung-x-trong.png']) pictures.set('images/' + file, pictures.get('images/' + one.id + '.png'));
+    disk.boards.get('do-choi').requests.set('R009abcd', { request: { ...rest, id: 'R009abcd', by: 'chatgpt', format: 3, shots: [lost] }, text: '' });
+    disk.emit({ type: 'changed', slug: 'do-choi' });
+  }`);
+  const words = async () => {
+    await see(`store.get().open.requests.some(({ id }) => id === 'R009abcd')`, 'the request');
+    await see(`document.querySelector('.tile.failed[data-id^="R009abcd"]')`, 'its frame');
+    await js(`desk.act.words(document.querySelector('.tile.failed[data-id^="R009abcd"]').dataset.id)`);
+    await see(`desk.prompt.isOpen() && document.getElementById('prompt-text').value === 'nơ màu đỏ'`, 'the box');
+  };
+  await refused(`() => ({ area: 'vung-x.png' })`);
+  await words();
+  assert.equal(await js(`document.querySelector('.prompt-area').hidden`), false, 'only the outlined part');
+  await js(`desk.prompt.fold(); disk.boards.get('do-choi').requests.delete('R009abcd'); disk.emit({ type: 'changed', slug: 'do-choi' })`);
+  await see(`!store.get().open.requests.some(({ id }) => id === 'R009abcd')`, 'the first one to go');
+  await refused(`(_one, two) => ({ also: [two.id] })`);
+  await words();
+  assert.equal(await js(`[...document.querySelectorAll('.prompt-from .seg button')].find((one) => one.getAttribute('aria-pressed') === 'true').textContent`), 'Gộp thành một');
 });

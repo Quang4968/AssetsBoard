@@ -10,7 +10,7 @@ type Now = Pick<AppState, 'open' | 'view'>;
 export const shown = ({ open, view }: Now): Tile[] =>
   (open ? tilesOf(open) : []).filter(({ variant }) => isShown(variant, view.rejected));
 
-/** The chosen pictures that are there, in the order they were chosen. One that is still to come can be moved or given up, nothing else. */
+/** The chosen pictures that are there, in the order they were chosen. One that is still to come is none of them: it can be moved or given up, and once it has failed its words can be had back. */
 export function chosenPictures({ open, view }: Now): Id[] {
   const there = new Set(open?.items.flatMap(({ variants }) => variants.map(({ id }) => id)));
   return view.chosen.filter((id) => there.has(id));

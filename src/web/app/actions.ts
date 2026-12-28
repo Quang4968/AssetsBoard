@@ -5,11 +5,11 @@ import { coming, pictureOf, wordsOf } from '../../core/request.ts';
 import { sourcesOf } from '../../core/status.ts';
 import { isLeftOut } from '../../core/tally.ts';
 import { listed } from '../../core/text.ts';
-import type { BoardFull, Id, Item, Spot } from '../../shared/types.ts';
+import type { BoardFull, Id, Item, Spot, Terms } from '../../shared/types.ts';
 import { openEditor } from '../edit/window.ts';
 import { openCompare } from '../panels/compare.ts';
 import { connect } from '../panels/connect.ts';
-import { readPicture } from './api.ts';
+import { NeverMind, readPicture } from './api.ts';
 import { chooseItem } from './choose.ts';
 import type { Actions, Desk } from './desk.ts';
 import { READ_ONLY, sentence, styleOf } from './state.ts';
@@ -33,11 +33,31 @@ export function createActions(desk: Desk): Actions {
     store.notify('done', `Đã lưu ${listed(files, 'ảnh khác', 3)}${opens ? '' : ` vào ${folder}`}.`, { folder });
   };
 
-  /** Hands the line of these requests over and says how. `what`: how the person is told of it. ChatGPT needs no line, and what it does is told as long as it is at it. */
-  async function hand(line: string, what: string, asks: Id[]): Promise<void> {
-    if (now()?.requests.find(({ id }) => id === asks[0])?.by) { await store.paint(asks); return; }
+  /**
+   * On which terms ChatGPT draws what is about to be asked for. Null when somebody else shall draw. Begun with the press and not when its turn comes: a second
+   * press meanwhile gets the same answer, and the person is asked once.
+   */
+  function termsFor(): Promise<Terms | null> {
+    const find = async () => {
+      if (wayOf(store.get()) !== 'chatgpt') return null;
+      const answer = await connect(desk);
+      if (!answer) throw new NeverMind();
+      return answer === 'chat' ? null : answer;
+    };
+    const terms = find();
+    // Whoever needs them hears of it when that fails.
+    terms.catch(() => undefined);
+    return terms;
+  }
+
+  /**
+   * Hands the line of these requests over and says how. `what`: how the person is told of it. ChatGPT needs no line but the `terms`, and what it does is told as
+   * long as it is at it.
+   */
+  async function hand(line: string, what: string, asks: Id[], terms: Terms | null): Promise<void> {
+    if (terms) { await store.paint(asks, terms); return; }
     const how = await store.sendToChat(line);
-    const left = isLeftOut(now(), line, store.get().painter);
+    const left = isLeftOut(now(), line, store.get());
     // With all of them in the line there is nothing more to offer.
     if (!left) for (const { id, offersAll } of store.get().notices) if (offersAll) store.dismiss(id);
     if (how === 'sent') store.notify('done', `Đã đưa ${what} vào ô chat. Bấm gửi ở đó, ảnh sẽ về các ô chờ.`, { asks });
@@ -83,7 +103,7 @@ export function createActions(desk: Desk): Actions {
       const lost = coming(open).find(({ id }) => id === picture)?.shot;
       const from = lost ? sourcesOf(lost).filter((id) => pictureOf(open, id)) : [picture];
       store.setView({ chosen: from });
-      desk.prompt.open(words);
+      desk.prompt.open(words, ...(lost ? [{ together: from.length > 1, area: from.length === 1 ? lost.area : null }] : []));
       desk.canvas.reveal([picture]);
     },
     async asModel(pictures) {
@@ -170,10 +190,10 @@ export function createActions(desk: Desk): Actions {
       const key = JSON.stringify(ask);
       if (asking.has(key)) return false;
       asking.add(key);
+      // Before anything is made: a request that nobody can draw would only be in the way.
+      const terms = store.planRequest(ask).problem ? null : termsFor();
       try {
-        // Before anything is made: a request that nobody can draw would only be in the way.
-        if (wayOf(store.get()) === 'chatgpt' && !(await connect(desk))) return false;
-        const { line, request } = await store.makeRequest(ask);
+        const { line, request } = await store.makeRequest(ask, async () => { await terms; });
         stands?.(request);
         // An undo that waited for it comes right behind it, and then the chat shall draw nothing.
         await Promise.resolve();
@@ -182,19 +202,20 @@ export function createActions(desk: Desk): Actions {
         // New versions come beside what is on screen: as many as there is room for, the first one always. Everything else is shown whole.
         if (ask.kind === 'again') for (const some of [made, made.slice(0, 1)]) desk.canvas.reveal(some); else desk.canvas.look(made);
         // The request is there now. When its line gets nowhere the person is told that, and asking once more would make another one.
-        await hand(line, 'yêu cầu', [request]).catch(fail);
+        await hand(line, 'yêu cầu', [request], await terms).catch(fail);
         return true;
-      } catch (error) { fail(error); return false; } finally { asking.delete(key); }
+      } catch (error) { if (!(error instanceof NeverMind)) fail(error); return false; } finally { asking.delete(key); }
     },
     async askAgain(requests) {
       const key = requests.join();
       if (asking.has(key)) return;
       asking.add(key);
       const what = requests.length > 1 ? `cả ${requests.length} yêu cầu` : 'lại yêu cầu';
+      const terms = termsFor();
       try {
-        if (wayOf(store.get()) === 'chatgpt' && !(await connect(desk))) return;
-        await hand(await store.resumeRequests(requests), what, requests);
-      } catch (error) { fail(error); } finally { asking.delete(key); }
+        const line = await store.resumeRequests(requests, async () => { await terms; });
+        await hand(line, what, requests, await terms);
+      } catch (error) { if (!(error instanceof NeverMind)) fail(error); } finally { asking.delete(key); }
     },
     show(id) {
       const open = now();

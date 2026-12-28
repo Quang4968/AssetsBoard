@@ -14,7 +14,7 @@ const THINGS: [name: string, note: string, shape: [number, number]][] = [
 ];
 const NEW = ['Đồng hồ quả quýt', 'Chậu xương rồng', 'Radio cũ', 'Ô gấp', 'Vali da', 'Lồng đèn'];
 
-export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null }
+export interface FakeOptions { board?: 'some' | 'empty' | 'none'; items?: number; theme?: 'light' | 'dark'; reading?: boolean; painter?: Painter['state'] | null; reports?: 'asked' | 'on' | 'off' | null }
 export interface Fake {
   store: Store & { flush(): Promise<void>; stop(): void };
   disk: World;
@@ -79,7 +79,7 @@ async function redrawn(original: Blob, inside: Blob, width: number, height: numb
   });
 }
 
-export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null }: FakeOptions = {}): Promise<Fake> {
+export async function fakeProject({ board = 'some', items: count = 18, theme = 'light', reading = false, painter: state = null, reports = null }: FakeOptions = {}): Promise<Fake> {
   const pictures = new Map<string, Blob>();
   const thing = async (n: number, k: number, patch: Partial<Variant> = {}): Promise<Variant> => {
     const [, , [w, h]] = THINGS[n % THINGS.length]!;
@@ -115,6 +115,7 @@ export async function fakeProject({ board = 'some', items: count = 18, theme = '
   for (const [path, blob] of pictures) if (path.includes('/')) disk.boards.get('do-choi')?.pictures.set(path, blob);
   for (const [n, file] of refs.entries()) disk.refs.set(`mem-abcd/${file}`, await drawn(200, 200, (g) => drawThing(g, n + 3, 10, 10, 180, 180)));
   disk.writer = !reading;
+  if (reports) disk.reports = { machine: 'KQZTB', isOn: reports === 'asked' ? null : reports === 'on' };
   if (state) disk.painter = painter({ state, back: new Date(Date.now() + 90 * 60_000).toISOString() });
 
   const api = disk.api();

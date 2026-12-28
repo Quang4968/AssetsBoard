@@ -48,8 +48,11 @@ export interface PromptView {
   isOpen(): boolean;
   /** It is open, or there are words in it that were not sent. The sentence of a batch is saved with the board. */
   isInUse(): boolean;
-  /** Opens it with the keyboard in the text. `text` takes the place of what stands there; pictures it names stand in it as `@[id]`. */
-  open(text?: string): void;
+  /**
+   * Opens it with the keyboard in the text. `text` takes the place of what stands there; pictures it names stand in it as `@[id]`. `how` it is about the chosen
+   * pictures: one new picture out of all of them, or only a part of the only one, see Ask.area.
+   */
+  open(text?: string, how?: { together: boolean; area: string | null }): void;
   /** Opens it for the one chosen picture, of which only the outlined part shall be drawn anew. `file`: see Ask.area. */
   openFor(area: { picture: Id; file: string }): void;
   fold(): void;
@@ -87,9 +90,9 @@ export interface Actions {
   family(picture: Id): Id[];
   /** Files a person brings, put down at a point of the canvas, or onto a picture: then they go to its item. */
   bring(files: File[], at: Spot, onto?: Id): Promise<void>;
-  /** Makes the request and hands its line to the chat or the clipboard. False when nothing came of it; the person knows why. `stands`: the request is there. */
+  /** Makes the request and has ChatGPT draw it, or hands its line to the chat or the clipboard. False when nothing came of it; the person knows why. `stands`: the request is there. */
   ask(ask: Ask, stands?: (request: Id) => void): Promise<boolean>;
-  /** Hands these open requests over in one line. */
+  /** The same for requests that are open: all of them at once. */
   askAgain(requests: Id[]): Promise<void>;
   /** Takes an item off the board. */
   remove(item: Id): void;

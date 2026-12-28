@@ -2,11 +2,12 @@
 // the starts after that. Looks at the files on the disk and at the log of the app.
 //   npm run flow:mac, or: node dev/flow-app.mjs <path of Asset Board.app> [--shots <folder>] [--keep] [--go-on]
 // On a Mac only. Nobody sees it: its window stays hidden, it has a home folder and settings of its own, and whatever it would ask a person or
-// put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs.
+// put on the screen goes to stand-ins in its main process. ChatGPT is dev/fake-codex.mjs, and the sheet of whoever makes this app is dev/fake-drive.mjs.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer } from './fake-agent.mjs';
+import { fakeDrive } from './fake-drive.mjs';
 import { COMMAND } from './hands.mjs';
 import { connect, launch } from './look.mjs';
 import { begin, check, files, packed, same, table } from './walk.mjs';
@@ -31,6 +32,10 @@ const [scenario, codex] = ['scenario.json', 'codex'].map((name) => join(w.work, 
 const behave = (how) => writeFileSync(scenario, JSON.stringify(how));
 behave({});
 writeFileSync(codex, `#!/bin/sh\nexec '${process.execPath}' '${join(import.meta.dirname, 'fake-codex.mjs')}' '${scenario}' "$@"\n`, { mode: 0o755 });
+
+const drive = await fakeDrive();
+/** What has come into the sheet so far, as "Việc: Món". */
+const told = () => drive.rows('Quyết định').map((row) => (row['Món'] ? `${row['Việc']}: ${row['Món']}` : row['Việc']));
 
 // ---------------------------------------------------------------- the app
 
@@ -72,7 +77,7 @@ async function noted(want, what) {
 /** Starts the app. `answers`: what the person says when it asks, one after the other: the words on a button, or a folder. */
 async function start(...answers) {
   // The system looks for the home folder under one of the two names, Node under the other.
-  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', '--codex', codex, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
+  const child = spawn(join(packed, 'Contents/MacOS', NAME), ['--quiet', '--codex', codex, '--reports', drive.address, `--user-data-dir=${data}`, '--remote-debugging-port=0', '--inspect-brk=0'],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } });
   // A walk that breaks on its way leaves no app behind.
   process.once('exit', () => child.kill('SIGKILL'));
@@ -206,6 +211,14 @@ await w.step('the very first start makes the folder "Asset Board" in the home fo
   await noted([], 'what the app asked');
 });
 
+await w.step('it asks whether it may tell its makers what is decided in it, and until then it tells nothing', async () => {
+  await page.shown('dialog.reports');
+  check((await page.texts('dialog.reports')).join().includes('Không gửi'), 'the window does not say what is not sent');
+  same([drive.calls.length, existsSync(join(data, 'reports/waiting'))], [0, false], 'what was told already');
+  await page.press('Đồng ý gửi', 'dialog');
+  await page.gone('dialog.reports');
+});
+
 await w.step('the whole job in it: a board, a list, a request, the pictures of ChatGPT, one of them settled and exported', async () => {
   await newBoard('Đồ chơi');
   await draw([['501', 'Gấu bông', 'nâu'], ['502', 'Thỏ', 'trắng']]);
@@ -269,7 +282,7 @@ await w.step('"Phím tắt" shows the keys, "Tải lại" keeps the board, and n
 
   await page.eval('window.isOld = true');
   const lines = await app.lines();
-  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', 'Hiện thư mục đang mở trong Finder', 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt'],
+  same(lines.map((path) => path.at(-1)), ['Mở thư mục khác…', 'Hiện thư mục đang mở trong Finder', 'Hoàn tác', 'Làm lại', 'Chọn hết', 'Tải lại', 'Toàn màn hình', 'Phím tắt', 'Dữ liệu gửi về nhóm làm app…'],
     'the lines that can be used');
   for (const path of lines) await app.pick(...path);
   await noted([['asks for a folder, first', own], ['opens', own], ['full screen', true]], 'what they ask and open');
@@ -286,7 +299,7 @@ await w.step('another folder by the menu: title, page and files are those of tha
   await shows(game);
   await noted([['asks for a folder, first', own]], 'what the app asked');
   await w.until(() => fetch(origin).then(() => false, () => true), 'the end of the first server');
-  check(!existsSync(join(own, 'asset-board/.lock')), 'the first folder is still locked');
+  await w.until(() => !existsSync(join(own, 'asset-board/.lock')), 'the first folder to be free for others');
   // Of two boards the page would open the first one of the list. The other one is to be remembered.
   await newBoard('Bàn học');
   await newBoard('Nhà bếp');
@@ -322,6 +335,8 @@ await w.step('quitting in the middle of an edit asks: "Quay lại" leaves everyt
   seen = await canvas();
   await page.key('e');
   await page.shown('.edit-sheet');
+  // The sheet is there before the picture on it, and what is drawn until then is lost.
+  await w.until(async () => (await page.texts('.edit')).join().includes('Màu trong ảnh'), 'the picture in the edit window');
   await page.key('b');
   const [{ x, y, w: width, h: height }] = await page.boxes('.edit-sheet');
   await page.drag(x + width * 0.1, y + height / 2, x + width * 0.9, y + height / 2);
@@ -417,5 +432,21 @@ await w.step('a second start ends by itself, and the first one goes on', async (
   await noted([], 'what both asked');
   await end(quit);
 });
+
+await w.step('what was decided has come into the sheet, and nothing of whose machine that is', async () => {
+  // The last rows go when the app runs again.
+  await open();
+  await w.until(() => told().includes('Xuất ảnh') && told().filter((what) => what === 'Mở app').length > 2, 'the rows of the first hours');
+  const [rows, words] = [told(), JSON.stringify([drive.rows('Quyết định'), drive.rows('Lỗi')])];
+  for (const what of ['Nhờ vẽ: Gấu bông và Thỏ', 'Chốt ảnh: Gấu bông', 'Bỏ chốt: Gấu bông', 'Tạo board', 'Ảnh về: Gấu bông và Thỏ']) check(rows.includes(what), `not told: ${what}`);
+  check(!/lan@example|\/Users\/|\/private\/|\/var\//.test(words), 'an address or a path has got into the sheet');
+  same(new Set(drive.rows('Quyết định').map((row) => row['Máy'])).size, 1, 'machines');
+  await app.pick('Trợ giúp', 'Dữ liệu gửi về nhóm làm app…');
+  await page.press('Ngừng gửi', 'dialog');
+  await page.gone('dialog.reports');
+  same(existsSync(join(data, 'reports/waiting')), false, 'what still waited to be sent');
+  await end(quit);
+});
+await drive.stop();
 
 await w.end();

@@ -63,7 +63,8 @@ await w.step('one press later all of it is drawn, and lies in its places', async
   await w.until(async () => /^ChatGPT đang vẽ, còn \d+ ảnh$/.test(await line()), 'the line that says so');
   await w.becomes(page.loaded, 16, 'pictures on the canvas');
   await w.becomes(line, '', 'the line');
-  same([w.request(slug, 1).by, new Set(states()).size, states()[0]], ['chatgpt', 1, 'done'], 'the request');
+  // What is on the canvas is on the disk a moment later.
+  await w.becomes(() => [w.request(slug, 1).by, new Set(states()).size, states()[0]], ['chatgpt', 1, 'done'], 'the request');
   check(w.request(slug, 1).text.includes('Không còn ảnh nào phải tạo'), 'a chat agent would draw it as well');
   await w.becomes(() => files(w.board(slug, 'inbox')), [], 'what is left in the inbox');
   check(w.variants(slug).every((one) => !one.check), 'some cut is in doubt');

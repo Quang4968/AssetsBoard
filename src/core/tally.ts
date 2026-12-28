@@ -1,5 +1,5 @@
 /** What is still to come of the requests of a board. */
-import type { BoardFull, Id, Painter, Request, Shot } from '../shared/types.ts';
+import type { AppState, BoardFull, Id, Request, Shot } from '../shared/types.ts';
 import { isNeeded } from './request.ts';
 import { listed } from './text.ts';
 
@@ -45,16 +45,20 @@ export function tally(full: BoardFull): Tally[] {
   }).reverse();
 }
 
-/** As much of what the server says of ChatGPT as it takes to see what it is at work on. */
-type AtWork = Pick<Painter, 'drawing'> | null;
-/** Whether ChatGPT is at work on all of it that is still to come. */
-const isUnderWay = ({ request, failed }: Tally, painter: AtWork): boolean =>
-  request.by === 'chatgpt' && !failed && request.shots.every(({ state, file }) => state !== 'waiting' || painter?.drawing.includes(file));
+/** What is known of ChatGPT on this machine, and of the requests that it draws no more. */
+type AtWork = Pick<AppState, 'painter' | 'left'>;
+const NOBODY: AtWork = { painter: null, left: [] };
+/**
+ * Whether ChatGPT is at work on all of it that is still to come. Not told by the files it names as being drawn: for a moment each picture is drawn already and
+ * not on the board yet.
+ */
+const isUnderWay = ({ request, failed }: Tally, { painter, left }: AtWork): boolean =>
+  request.by === 'chatgpt' && painter !== null && !failed && !left.includes(request.id);
 
 /** Those of them that this machine can ask for again, the one made first comes first. What ChatGPT draws right now would only be taken away from it. */
-export const askable = (all: Tally[], painter: AtWork = null): Id[] =>
-  all.filter((one) => one.waiting + one.failed > 0 && !one.elsewhere && !isUnderWay(one, painter)).map(({ request }) => request.id).reverse();
+export const askable = (all: Tally[], now: AtWork = NOBODY): Id[] =>
+  all.filter((one) => one.waiting + one.failed > 0 && !one.elsewhere && !isUnderWay(one, now)).map(({ request }) => request.id).reverse();
 
 /** Whether a request is open that is not in this line for the chat. A line names the file of each of its requests. */
-export const isLeftOut = (open: BoardFull | null, line: string, painter: AtWork = null): boolean =>
-  open !== null && askable(tally(open), painter).some((id) => !line.includes(`${id}.md`));
+export const isLeftOut = (open: BoardFull | null, line: string, now: AtWork = NOBODY): boolean =>
+  open !== null && askable(tally(open), now).some((id) => !line.includes(`${id}.md`));

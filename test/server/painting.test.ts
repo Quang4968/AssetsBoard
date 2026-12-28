@@ -1,15 +1,18 @@
 /** What requests wait for is drawn by ChatGPT and laid into the inbox. A real server with a real project; the other side is dev/fake-codex.mjs. */
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { suite, test, type TestContext } from 'node:test';
 import { AT_ONCE } from '../../src/shared/types.ts';
-import type { BoardFull, Painter, Pays, Request, Shot } from '../../src/shared/types.ts';
+import type { BoardFull, Painter, Pays, Request, Shot, Terms } from '../../src/shared/types.ts';
 import type { ChatGpt } from '../../src/server/chatgpt.ts';
 import { createPainting, type Parts } from '../../src/server/painting.ts';
-import { noPicture, Trouble } from '../../src/server/trouble.ts';
-import { asked, codex, item, listen, pageOf, png, request, serve, sleep, tempFolder, until, variant } from './help.ts';
+import { openProject } from '../../src/server/project.ts';
+import { noPicture } from '../../src/server/trouble.ts';
+import { asked, codex, item, later, listen, pageOf, png, request, serve, sleep, tempFolder, until, variant } from './help.ts';
 
+/** What the person agrees to: the account that the stand-in has, unless it is told otherwise. */
+const terms = (pays: Pays = 'plan', who = 'lan@example.test plus -'): Terms => ({ who, pays });
 const STYLE = { format: 1, id: 'mem', name: 'Mềm', rules: 'soft', refs: ['a.png'] };
 const shot = (id: string, n: number, more: Partial<Shot> = {}): Shot =>
   ({ ...request(id, ['gau']).shots[0]!, file: `${id}-s${String(n).padStart(2, '0')}.png`, prompt: `gấu bông số ${n}`, ...more });
@@ -32,8 +35,8 @@ async function board(t: TestContext, scenario: object = {}) {
       await save(one);
       return one;
     },
-    draw: (...requests: string[]) => page.ok<Painter>('POST', `${home}/draw`, { requests, pays: 'plan' }),
-    agree: (pays: Pays, ...requests: string[]) => page.ok<Painter>('POST', `${home}/draw`, { requests, pays }),
+    draw: (...requests: string[]) => page.ok<Painter>('POST', `${home}/draw`, { requests, terms: terms() }),
+    agree: (to: Terms, ...requests: string[]) => page.ok<Painter>('POST', `${home}/draw`, { requests, terms: to }),
     /** Without what is still being written. */
     inbox: () => (existsSync(inbox) ? readdirSync(inbox).filter((file) => !file.startsWith('.')).sort() : []),
     said: (file: string) => readFileSync(join(inbox, file), 'utf8'),
@@ -99,13 +102,14 @@ suite('drawing', { concurrency: true }, () => {
   });
 
   test(`${AT_ONCE} at a time, the first ones first`, async (t) => {
-    const it = await board(t, { delay: 150 });
+    const it = await board(t, { hold: true });
     await it.make('R001kqvm', AT_ONCE + 2);
     await it.draw('R001kqvm');
     await until(() => it.prompts().length === AT_ONCE);
     await sleep(60);
     assert.equal(it.prompts().length, AT_ONCE, 'the others wait for their turn');
     assert.equal(it.server.drawing(), AT_ONCE + 2);
+    it.set({ hold: false });
     await until(() => it.inbox().length === AT_ONCE + 2);
     assert.deepEqual(new Set(it.prompts().slice(0, AT_ONCE)), new Set(Array.from({ length: AT_ONCE }, (_, n) => `gấu bông số ${n + 1}`)));
   });
@@ -140,10 +144,13 @@ suite('drawing', { concurrency: true }, () => {
   });
 
   test('what waits for its turn is drawn in the words its request has by then', async (t) => {
-    const it = await board(t, { delay: 120 });
+    const it = await board(t, { hold: true });
     const one = await it.make('R001kqvm', AT_ONCE + 1);
     await it.draw('R001kqvm');
     await it.save({ ...one, shots: one.shots.map((other) => ({ ...other, prompt: `${other.prompt}, nơ đỏ` })) });
+    // The server takes the new words in behind the answer.
+    await sleep(100);
+    it.set({ hold: false });
     await until(() => it.inbox().length === AT_ONCE + 1);
     assert.equal(it.prompts().at(-1), `gấu bông số ${AT_ONCE + 1}, nơ đỏ`);
   });
@@ -166,8 +173,9 @@ suite('drawing', { concurrency: true }, () => {
   test('nothing left: all that waits is told the same at once, and nothing more is begun', async (t) => {
     const it = await board(t, { draw: 'spent', delay: 80 });
     await it.make('R001kqvm', AT_ONCE + 5);
-    it.set({ spent: true });
     await it.draw('R001kqvm');
+    await until(() => it.prompts().length === AT_ONCE);
+    it.set({ spent: true });
     await until(() => it.inbox().length === AT_ONCE + 5);
     assert.ok(it.inbox().every((file) => /^Hết lượt vẽ của ChatGPT, có lại lúc /.test(it.said(file))));
     assert.equal(it.prompts().length, AT_ONCE);
@@ -200,8 +208,80 @@ suite('drawing', { concurrency: true }, () => {
     assert.deepEqual(it.prompts(), []);
     for (const file of it.inbox()) one = await it.takeIn(one, file, 'failed');
     await it.save({ ...one, shots: one.shots.map((other) => ({ ...other, state: 'waiting' })) });
-    await it.agree('credits', 'R001kqvm');
+    await it.agree(terms('credits'), 'R001kqvm');
     await until(() => it.inbox().filter((file) => file.endsWith('.png')).length === 2);
+  });
+
+  test('the first press after agreeing to credits is enough, also for a picture that was refused before', async (t) => {
+    const it = await board(t, { draw: { 'số 1': 'refuse', '': 'well' }, credits: true });
+    let one = await it.make('R001kqvm', 2);
+    await it.draw('R001kqvm');
+    await until(() => it.inbox().length === 2);
+    one = await it.takeIn(await it.takeIn(one, 'R001kqvm-s02.png'), 'R001kqvm-s01.error.txt', 'failed');
+    it.set({ draw: 'well', spent: true });
+    assert.equal((await it.page.ok<Painter>('GET', '/api/painter')).pays, 'credits');
+    // The page saves the request first. The server knows only the old word by then, and must not answer it with that.
+    const again = { ...one, shots: one.shots.map((other) => (other.state === 'failed' ? { ...other, state: 'waiting' as const } : other)) };
+    await it.save(again);
+    await sleep(80);
+    assert.deepEqual(it.inbox(), []);
+    await it.agree(terms('credits'), 'R001kqvm');
+    await until(() => it.inbox().length === 1);
+    assert.deepEqual(it.inbox(), ['R001kqvm-s01.png']);
+  });
+
+  test('without a word behind it a request that is taken up again, as by an undo, is told why nothing comes', async (t) => {
+    const it = await board(t, { credits: true });
+    const one = await it.make('R001kqvm', 1);
+    await it.draw('R001kqvm');
+    await until(() => it.inbox().length === 1);
+    assert.deepEqual(it.inbox(), ['R001kqvm-s01.png']);
+    await it.page.ok('DELETE', `${it.home}/inbox/R001kqvm-s01.png`);
+    it.set({ spent: true });
+    assert.equal((await it.page.ok<Painter>('GET', '/api/painter')).pays, 'credits');
+    await it.save({ ...one, shots: [{ ...one.shots[0]!, state: 'cancelled' }] });
+    await it.save(one);
+    await until(() => it.inbox().length === 1);
+    assert.match(it.said('R001kqvm-s01.error.txt'), /credit/);
+  });
+
+  test('the whole project is away for a while, with its disk: what was drawn finds its place when it is back', async (t) => {
+    const it = await board(t, { delay: 150 });
+    await it.make('R001kqvm', 2);
+    await it.draw('R001kqvm');
+    await until(() => it.prompts().length === 2);
+    const [home, away] = ['asset-board', 'anderswo'].map((name) => join(it.server.project, name)) as [string, string];
+    renameSync(home, away);
+    await until(async () => (await it.page.ok<Painter>('GET', '/api/painter')).waits !== null);
+    renameSync(away, home);
+    assert.equal(it.server.drawing(), 2);
+    assert.equal(readdirSync(join(it.path, '../generated_images')).length, 2, 'Codex still has them');
+  });
+
+  test('a request of which a part was turned away is still given up as a whole', async (t) => {
+    const it = await board(t, { credits: true, draw: 'silent' });
+    const one = await it.make('R001kqvm', AT_ONCE + 2);
+    await it.draw('R001kqvm');
+    await until(() => it.prompts().length === AT_ONCE);
+    // The plan ends while they are drawn, and one of them makes room.
+    it.set({ spent: true });
+    await it.page.ok('GET', '/api/painter');
+    const without = (n: number) => ({ ...one, shots: one.shots.map((other, at) => (at < n ? { ...other, state: 'cancelled' as const } : other)) });
+    await it.save(without(1));
+    await until(() => it.inbox().length === 2);
+    assert.ok(it.inbox().every((file) => /credit/.test(it.said(file))));
+    await it.save(without(AT_ONCE + 2));
+    await until(() => it.server.drawing() === 0);
+    await until(() => asked(it.path).filter(({ method }) => method === 'turn/interrupt').length === AT_ONCE);
+  });
+
+  test('somebody else is signed in now: nothing is begun, and the person hears of it', async (t) => {
+    const it = await board(t);
+    await it.make('R001kqvm', 2);
+    await it.agree(terms('plan', 'khac@example.test plus -'), 'R001kqvm');
+    await until(() => it.inbox().length === 2);
+    assert.match(it.said('R001kqvm-s01.error.txt'), /đổi sang tài khoản khác/);
+    assert.deepEqual(it.prompts(), []);
   });
 
   test('not for it: a request of the chat, one of another machine, and one whose picture has left the board', async (t) => {
@@ -216,12 +296,13 @@ suite('drawing', { concurrency: true }, () => {
   });
 
   test('a board that is removed meanwhile takes its pictures along, and leaves no folder behind', async (t) => {
-    const it = await board(t, { delay: 150 });
+    const it = await board(t, { hold: true });
     await it.make('R001kqvm', AT_ONCE + 1);
     await it.draw('R001kqvm');
     await until(() => it.prompts().length === AT_ONCE);
     await it.page.ok('DELETE', it.home);
     assert.equal(it.server.drawing(), 0);
+    it.set({ hold: false });
     await sleep(250);
     assert.deepEqual([existsSync(join(it.server.project, 'asset-board/boards', it.slug)), it.prompts().length], [false, AT_ONCE]);
   });
@@ -253,7 +334,7 @@ suite('who may ask', { concurrency: true }, () => {
     const page = pageOf(server);
     assert.equal((await page.project()).paints, false);
     await page.create('Đồ chơi');
-    for (const [method, path, body] of [['GET', '/api/painter'], ['POST', '/api/painter/signin'], ['POST', '/api/painter/app'], ['POST', '/api/boards/do-choi/draw', { requests: ['R001'], pays: 'plan' }]] as const) {
+    for (const [method, path, body] of [['GET', '/api/painter'], ['POST', '/api/painter/signin'], ['POST', '/api/painter/app'], ['POST', '/api/boards/do-choi/draw', { requests: ['R001'], terms: terms() }]] as const) {
       const { status, json } = await page.call(method, path, body);
       assert.deepEqual([status, json.error], [404, 'Ở đây không nhờ ChatGPT vẽ được. Hãy chép yêu cầu rồi dán vào chat.'], path);
     }
@@ -265,9 +346,9 @@ suite('who may ask', { concurrency: true }, () => {
     const it = await board(t);
     await it.make('R001kqvm', 1);
     assert.equal((await it.page.project()).paints, true);
-    const ask = { requests: ['R001kqvm'], pays: 'plan' };
+    const ask = { requests: ['R001kqvm'], terms: terms() };
     assert.equal((await it.page.call('POST', `${it.home}/draw`, ask, { authorization: 'Bearer nonsense' })).status, 401);
-    for (const odd of [{ ...ask, requests: ['../R001'] }, { ...ask, requests: 'R001kqvm' }, { requests: ['R001kqvm'] }, { ...ask, pays: 'gold' }, null]) {
+    for (const odd of [{ ...ask, requests: ['../R001'] }, { ...ask, requests: 'R001kqvm' }, { requests: ['R001kqvm'] }, { ...ask, terms: { who: 'a', pays: 'gold' } }, { ...ask, terms: { pays: 'plan' } }, null]) {
       assert.equal((await it.page.call('POST', `${it.home}/draw`, odd)).status, 400, JSON.stringify(odd));
     }
     assert.equal((await it.page.call('POST', '/api/boards/khong-co/draw', ask)).status, 404);
@@ -290,65 +371,121 @@ suite('who may ask', { concurrency: true }, () => {
 
   test('neither the account nor the words of a request get into the log', async (t) => {
     const lines: string[] = [];
-    const it = codex(t, { draw: { bí: 'crash', '': 'refuse' } });
+    const it = codex(t, { draw: { nổ: 'crash', lời: 'words', đường: 'path', mạng: 'network', '': 'refuse' }, limits: 'odd' });
     const server = await serve(t, tempFolder(t), { log: (line) => { lines.push(line); }, chatgpt: { program: it.program, openAddress() {} } });
     const page = pageOf(server);
     const { slug } = await page.create('Đồ chơi') as BoardFull;
     await page.ok('PUT', `/api/boards/${slug}/items`, [item('Gấu', { id: 'gau' })]);
-    const one = request('R001kqvm', ['gau'], { by: 'chatgpt', shots: [shot('R001kqvm', 1, { prompt: 'món bí mật' }), shot('R001kqvm', 2)] });
+    const one = request('R001kqvm', ['gau'], { by: 'chatgpt', shots: ['món bí mật', 'gấu', 'lời', 'đường', 'mạng'].map((prompt, n) => shot('R001kqvm', n + 1, { prompt })) });
     await page.ok('PUT', `/api/boards/${slug}/requests/R001kqvm`, { request: one, text: '' });
-    await page.ok('POST', `/api/boards/${slug}/draw`, { requests: ['R001kqvm'], pays: 'plan' });
-    await until(() => readdirSync(join(server.project, 'asset-board/boards', slug, 'inbox')).length === 2);
-    assert.doesNotMatch(lines.join('\n'), /bí mật|example\.test/);
+    await page.ok('POST', `/api/boards/${slug}/draw`, { requests: ['R001kqvm'], terms: terms('unknown') });
+    const came = () => readdirSync(join(server.project, 'asset-board/boards', slug, 'inbox')).length;
+    await until(() => came() === 5);
+    const last = request('R002kqvm', ['gau'], { by: 'chatgpt', shots: [shot('R002kqvm', 1, { prompt: 'món bí mật nổ' })] });
+    await page.ok('PUT', `/api/boards/${slug}/requests/R002kqvm`, { request: last, text: '' });
+    await page.ok('POST', `/api/boards/${slug}/draw`, { requests: ['R002kqvm'], terms: terms('unknown') });
+    await until(() => came() === 6);
+    const log = lines.join('\n');
+    assert.match(log, /chatgpt: no picture, refused[^]*chatgpt: no picture, gone/);
+    assert.match(log, /chatgpt: Decode error for/);
+    assert.doesNotMatch(log, /bí mật|example\.test|user-AbC|rather talk|Cartoon|\/Users\/lan/);
   });
 });
 
 /** The queue alone, with a ChatGPT and a disk that do what they are told. */
-function queue(count: number, more: Partial<Parts> = {}) {
+function queue(t: TestContext, count: number, more: Partial<Parts> = {}) {
   const one = request('R001kqvm', ['gau'], { by: 'chatgpt', shots: Array.from({ length: count }, (_, n) => shot('R001kqvm', n + 1)) });
   const full = { slug: 'a', items: [item('Gấu', { id: 'gau' })], requests: [one], unreadable: [], elsewhere: [] } as unknown as BoardFull;
   const [begun, landed, kept, waits]: [string[], string[], string[], (string | null)[]] = [[], [], [], []];
-  const it = { begun, landed, kept, waits, full, answer: (_prompt: string): Error | null => null, disk: (): Error | boolean => true };
+  const [said, crowds]: [string[], number[]] = [[], []];
+  let atWork = 0;
+  const it = {
+    begun, landed, kept, waits, full, /** What was put where no picture came. */ said, /** So many were at work whenever one more was begun. */ crowds, state: 'ready' as Painter['state'], looks: 0, answer: (_prompt: string): Error | null => null, disk: (): Error | boolean => true,
+    ask: () => painting.draw('a', ['R001kqvm'], terms('plan', 'a')),
+  };
   const chatgpt: ChatGpt = {
-    account: () => ({ state: 'ready', account: null, plan: 'plus', pays: 'plan', used: 1, back: null }), async look() {}, async signIn() {}, async stop() {},
+    account: () => ({ state: it.state, account: null, plan: 'plus', company: null, who: 'a', pays: 'plan', used: 1, back: null }), async look() { it.looks++; }, async signIn() {}, async stop() {},
     async draw({ prompt }) {
       begun.push(prompt);
-      await sleep(5);
-      const error = it.answer(prompt);
-      if (error) throw error;
-      return { picture: png(), async taken() { kept.push(prompt); } };
+      crowds.push(++atWork);
+      try {
+        await sleep(5);
+        const error = it.answer(prompt);
+        if (error) throw error;
+        return { picture: png(), async taken() { kept.push(prompt); } };
+      } finally { atWork--; }
     },
   };
   const painting = createPainting({
-    chatgpt, read: async () => ({ full, styles: [] }), inbox: async () => landed, find: async () => null, why: () => 'Ổ đĩa đã đầy.', failed() {}, pauses: [20, 40],
-    async put(_slug, file) { const says = it.disk(); if (says instanceof Error) throw says; if (says) landed.push(file); return says; },
+    chatgpt, read: async () => ({ full, styles: [] }), inbox: async () => landed, find: async () => null, why: () => 'Ổ đĩa đã đầy.', failed() {}, log() {}, pauses: [20, 40],
+    async put(_slug, file, data) {
+      const says = it.disk();
+      if (says instanceof Error) throw says;
+      if (says) landed.push(file);
+      if (says && typeof data === 'string') said.push(data);
+      return says;
+    },
     changed() { const { waits: now } = painting.painter(); if (now !== waits.at(-1)) waits.push(now); }, ...more,
   });
+  // Also when the test fails, or its pauses would go on for ever.
+  later(t, painting.stop);
   return Object.assign(it, painting);
 }
 
 suite('what takes a while', { concurrency: true }, () => {
-  test('without a line nothing fails: it waits, one goes ahead to see, and then all go on', async () => {
-    const it = queue(AT_ONCE + 4);
+  test('without a line nothing fails: it waits, one goes ahead to see, and then all go on', async (t) => {
+    const it = queue(t, 2 * AT_ONCE + 4, { pauses: [20, 1500] });
     let isCut = true;
     it.answer = () => (isCut ? noPicture({ codexErrorInfo: { httpConnectionFailed: {} } }, '') : null);
-    await it.draw('a', ['R001kqvm'], 'plan');
+    await it.ask();
     await until(() => it.waits.includes('Mất kết nối với ChatGPT, có mạng lại sẽ tự vẽ tiếp'));
     assert.equal(it.begun.length, AT_ONCE);
     await until(() => it.begun.length > AT_ONCE);
-    await sleep(3);
+    await sleep(100);
     assert.equal(it.begun.length, AT_ONCE + 1, 'only one of them tries');
-    assert.deepEqual([it.landed, it.painter().drawing.length], [[], AT_ONCE + 4], 'nobody is told that a picture failed');
+    assert.deepEqual([it.landed, it.painter().drawing.length], [[], 2 * AT_ONCE + 4], 'nobody is told that a picture failed');
     isCut = false;
-    await until(() => it.landed.length === AT_ONCE + 4);
-    assert.deepEqual(it.painter().waits, null);
+    it.crowds.length = 0;
+    await until(() => it.landed.length === 2 * AT_ONCE + 4);
+    assert.deepEqual([it.painter().waits, Math.max(...it.crowds)], [null, AT_ONCE], 'as many at once as before');
   });
 
-  test('a disk that takes nothing: the picture is kept, and no further one is paid for', async () => {
-    const it = queue(AT_ONCE + 4);
+  test('after a pause it is asked first whether there is a line: a picture that is only tried costs something', async (t) => {
+    const it = queue(t, 3);
+    it.state = 'offline';
+    await it.ask();
+    await until(() => it.looks >= 3);
+    assert.deepEqual([it.begun, it.isAtWork(), it.painter().waits], [[], false, 'Mất kết nối với ChatGPT, có mạng lại sẽ tự vẽ tiếp']);
+    it.state = 'spent';
+    await until(() => it.landed.length === 3);
+    assert.deepEqual([it.begun, it.landed[0]], [[], 'R001kqvm-s01.error.txt'], 'when the line is back nothing is left, and nobody draws on credits');
+  });
+
+  test('one that never comes is given up in the end, and the others do not wait for it', async (t) => {
+    const it = queue(t, AT_ONCE + 4);
+    it.answer = (prompt) => (prompt.endsWith(' 1') ? noPicture({ codexErrorInfo: 'serverOverloaded' }, '') : null);
+    await it.ask();
+    await until(() => it.landed.length === AT_ONCE + 4);
+    assert.deepEqual([it.landed.at(-1), it.begun.filter((prompt) => prompt.endsWith(' 1')).length], ['R001kqvm-s01.error.txt', 5]);
+    assert.deepEqual([it.painter().waits, it.isAtWork(), it.kept.length], [null, false, AT_ONCE + 3]);
+  });
+
+  test('whoever signs in meanwhile does not wait for the end of a pause', async (t) => {
+    const it = queue(t, 2, { pauses: [60_000] });
+    it.state = 'signing';
+    it.heard();
+    await it.ask();
+    await until(() => it.waits.includes('Đang chờ bạn đăng nhập ChatGPT'));
+    it.state = 'ready';
+    it.heard();
+    await until(() => it.landed.length === 2);
+  });
+
+  test('a disk that takes nothing: the picture is kept, and no further one is paid for', async (t) => {
+    const it = queue(t, AT_ONCE + 4);
     let isFull = true;
     it.disk = () => (isFull ? new Error('ENOSPC') : true);
-    await it.draw('a', ['R001kqvm'], 'plan');
+    await it.ask();
     await until(() => it.waits.includes('Ổ đĩa đã đầy.'));
     await sleep(120);
     assert.deepEqual([it.begun.length, it.kept.length], [AT_ONCE, 0], 'the files of Codex stay as long as there is no other');
@@ -357,22 +494,54 @@ suite('what takes a while', { concurrency: true }, () => {
     assert.deepEqual([it.kept.length, it.painter().waits], [AT_ONCE + 4, null]);
   });
 
-  test('a board whose folder is gone is left alone, and its file of a request that Git has away for a moment is not', async () => {
-    const it = queue(AT_ONCE + 4);
+  test('a board whose folder is gone is left alone, and its file of a request that Git has away for a moment is not', async (t) => {
+    const it = queue(t, AT_ONCE + 4);
     it.disk = () => false;
-    await it.draw('a', ['R001kqvm'], 'plan');
+    await it.ask();
     await until(() => !it.painter().drawing.length);
     assert.deepEqual([it.begun.length, it.landed], [AT_ONCE, []]);
-    const other = queue(2);
-    await other.draw('a', ['R001kqvm'], 'plan');
+    const other = queue(t, 2);
+    await other.ask();
     other.full.requests = [];
     other.follow('a');
     await until(() => other.landed.length === 2);
   });
 
-  test('another server has the project now: what was not begun is left to that one', async () => {
-    const it = queue(AT_ONCE + 4);
-    await it.draw('a', ['R001kqvm'], 'plan');
+  test('a board that is only away for a moment, with its disk or its branch, gets its pictures', async (t) => {
+    const it = queue(t, AT_ONCE + 2);
+    let tries = 0;
+    it.disk = () => ++tries > AT_ONCE + 2;
+    await it.ask();
+    await until(() => it.waits.some((why) => why?.startsWith('Không thấy thư mục của board')));
+    await until(() => it.landed.length === AT_ONCE + 2);
+    assert.deepEqual([it.kept.length, it.begun.length], [AT_ONCE + 2, AT_ONCE + 2], 'none was thrown away or drawn twice');
+  });
+
+  test('a pause ends when the person asks for something and it draws again', async (t) => {
+    const it = queue(t, 2, { pauses: [60_000] });
+    let isCut = true;
+    it.answer = () => (isCut ? noPicture({ codexErrorInfo: { httpConnectionFailed: {} } }, '') : null);
+    await it.ask();
+    await until(() => it.painter().waits !== null);
+    isCut = false;
+    await it.ask();
+    await until(() => it.landed.length === 2);
+    assert.equal(it.painter().waits, null);
+  });
+
+  test('another server has the project now: what was begun here and finds no line is not begun once more', async (t) => {
+    const it = queue(t, 3);
+    it.answer = () => noPicture({ codexErrorInfo: { httpConnectionFailed: {} } }, '');
+    await it.ask();
+    it.letGo();
+    await until(() => !it.painter().drawing.length);
+    await sleep(80);
+    assert.deepEqual([it.begun.length, it.landed], [3, []]);
+  });
+
+  test('another server has the project now: what was not begun is left to that one', async (t) => {
+    const it = queue(t, AT_ONCE + 4);
+    await it.ask();
     it.letGo();
     assert.equal(it.painter().drawing.length, AT_ONCE);
     await until(() => it.landed.length === AT_ONCE);
@@ -380,21 +549,68 @@ suite('what takes a while', { concurrency: true }, () => {
     assert.equal(it.begun.length, AT_ONCE);
   });
 
-  test('something nobody thought of is told as such, and goes no further than its picture', async () => {
-    const it = queue(2);
+  test('a picture that comes while its board is being read is not drawn once more', async (t) => {
+    let isSlow = false;
+    const it = queue(t, 1, { read: async () => { const read = { full: structuredClone(it.full), styles: [] }; if (isSlow) await sleep(150); return read; }, inbox: async () => [] });
+    await it.ask();
+    isSlow = true;
+    // Read before the picture came, and looked at when it is there.
+    it.follow('a');
+    await until(() => it.landed.length === 1);
+    await sleep(250);
+    assert.deepEqual([it.begun.length, it.painter().drawing], [1, []]);
+  });
+
+  test('something nobody thought of is told as such, and goes no further than its picture', async (t) => {
+    const it = queue(t, 2);
     it.answer = (prompt) => (prompt.endsWith('1') ? new TypeError('x is not a function') : null);
-    await it.draw('a', ['R001kqvm'], 'plan');
+    await it.ask();
     await until(() => it.landed.length === 2);
     assert.deepEqual(it.landed.toSorted(), ['R001kqvm-s01.error.txt', 'R001kqvm-s02.png']);
-    assert.ok(!(it.answer('1') instanceof Trouble));
+    assert.deepEqual(it.said, ['Asset Board gặp lỗi khi nhờ ChatGPT vẽ. Vẽ lại; vẫn lỗi thì đóng Asset Board rồi mở lại.'], 'its reason goes into Git, and nobody understands the other one');
   });
 });
 
-test('whoever draws keeps the project, also while nobody looks at it', async (t) => {
-  const it = await board(t, { draw: 'silent' });
-  await it.make('R001kqvm', 1);
-  await it.draw('R001kqvm');
-  // No page listens. Without the drawing the lock would be given back after a while, see lock.test.ts.
-  const other = await serve(t, it.server.project, { port: 0 });
-  assert.equal((await pageOf(other, 'page-9').project()).writer, false);
+suite('one project, two servers', { concurrency: true }, () => {
+  /** A program with the project open, and a ChatGPT that never finishes. Its page left long ago. */
+  function program(t: TestContext, folder: string, alone: number) {
+    const drawn: string[] = [];
+    const account = () => ({ state: 'ready', account: null, plan: 'plus', company: null, who: 'a', pays: 'plan', used: 1, back: null }) as const;
+    const chatgpt = (): ChatGpt => ({
+      account, async look() {}, async signIn() {}, async stop() {},
+      draw: ({ prompt }, signal) => { drawn.push(prompt); return new Promise((_, fail) => { signal.addEventListener('abort', () => fail(signal.reason as Error)); }); },
+    });
+    const project = openProject(folder, { readKey: '', opens: false, usual: 'chatgpt' }, () => {}, 60_000, { refresh: 40, retry: 30, dead: 200, alone }, chatgpt);
+    later(t, () => project.stop());
+    return { drawn, project };
+  }
+  const reader = { page: 'one', sent: () => {} };
+  async function begin(t: TestContext, count: number, alone = 150) {
+    const folder = tempFolder(t);
+    const one = program(t, folder, alone);
+    const { slug } = await one.project.createBoard(reader, 'Đồ chơi', null);
+    await one.project.changeThing('one', `boards/${slug}`, () => one.project.boards.saveItems('one', slug, [item('Gấu', { id: 'gau' })]));
+    const wanted = request('R001kqvm', ['gau'], { by: 'chatgpt', shots: Array.from({ length: count }, (_, n) => shot('R001kqvm', n + 1)) });
+    await one.project.changeThing('one', `boards/${slug}`, () => one.project.boards.saveRequest('one', slug, wanted, 'để đọc'));
+    await one.project.painting!.draw(slug, ['R001kqvm'], terms('plan', 'a'));
+    return { ...one, folder, slug, lock: join(folder, 'asset-board/.lock') };
+  }
+
+  test('whoever draws keeps the project, also while nobody looks at it', async (t) => {
+    const it = await begin(t, 1);
+    await sleep(600);
+    assert.ok(existsSync(it.lock));
+    await it.project.change(() => it.project.boards.remove(it.slug));
+    it.project.painting!.leave(it.slug);
+    await until(() => !existsSync(it.lock));
+  });
+
+  test('another one that has taken the project over draws what was not begun here', async (t) => {
+    const it = await begin(t, AT_ONCE + 2);
+    assert.equal(it.project.painting!.painter().drawing.length, AT_ONCE + 2);
+    // This machine was asleep for a while, and by now somebody else is at it.
+    const other = JSON.stringify({ pid: 1, host: 'may-khac', time: new Date(Date.now() + 60_000).toISOString() });
+    await until(() => { writeFileSync(it.lock, other); return it.project.painting!.painter().drawing.length === AT_ONCE; });
+    assert.equal(it.drawn.length, AT_ONCE);
+  });
 });

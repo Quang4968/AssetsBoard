@@ -16,7 +16,9 @@ function chatgpt(t: TestContext, scenario: object = {}, more: Partial<Options> =
   return { ...it, ...one, opened: opened!, states: states!, log: log!, calls, first: (method: string) => calls(method)[0]! };
 }
 const go = new AbortController().signal;
-const order = (prompt: string, files: string[] = [], more: Partial<Order> = {}): Order => ({ prompt, files, things: 1, isTyped: false, ...more });
+/** The account that the stand-in has, unless it is told otherwise. */
+const LAN = 'lan@example.test plus -';
+const order = (prompt: string, files: string[] = [], more: Partial<Order> = {}): Order => ({ prompt, files, things: 1, isTyped: false, who: LAN, ...more });
 const isPng = ({ picture }: Drawn) => picture.subarray(1, 4).toString() === 'PNG';
 
 suite('the account', { concurrency: true }, () => {
@@ -24,7 +26,7 @@ suite('the account', { concurrency: true }, () => {
     const { account, look, states } = chatgpt(t, { used: 40 });
     assert.equal(account().state, 'looking');
     await look();
-    assert.deepEqual([account(), states], [{ state: 'ready', account: 'lan@example.test', plan: 'plus', pays: 'plan', used: 40, back: new Date(1798283645e3).toISOString() }, ['ready']]);
+    assert.deepEqual([account(), states], [{ state: 'ready', account: 'lan@example.test', plan: 'plus', company: null, who: LAN, pays: 'plan', used: 40, back: new Date(1798283645e3).toISOString() }, ['ready']]);
     await look();
     assert.deepEqual(states, ['ready'], 'nothing new is not told');
   });
@@ -47,6 +49,36 @@ suite('the account', { concurrency: true }, () => {
     assert.deepEqual(await how({}), ['ready', 'plan', 'plus', 21], 'credits lie there untouched as long as the plan allows');
     assert.deepEqual(await how({ spent: true }), ['ready', 'credits', 'plus', 100]);
     assert.deepEqual(await how({ account: { type: 'apiKey' } }), ['ready', 'api', null, null]);
+    assert.deepEqual(await how({ account: undefined, spent: false, credits: true, limits: 'none' }), ['ready', 'credits', 'plus', null], 'some companies pay for each use and have nothing else');
+    assert.deepEqual(await how({ account: { type: 'chatgpt', email: 'x@example.test', planType: 'plus' }, credits: false }), ['ready', 'unknown', 'plus', null], 'never taken for the plan');
+  });
+
+  test('an answer about the limits that nobody can read changes nothing of what was known', async (t) => {
+    const { account, look, set } = chatgpt(t, { spent: true, credits: true });
+    await look();
+    assert.deepEqual([account().state, account().pays], ['ready', 'credits']);
+    set({ limits: 'odd' });
+    await look();
+    assert.deepEqual([account().state, account().pays, account().used], ['ready', 'credits', 100]);
+    set({ limits: 'offline' });
+    await look();
+    assert.deepEqual([account().state, account().pays], ['offline', 'credits']);
+    set({ account: { type: 'chatgpt', email: 'khac@example.test', planType: 'plus' }, limits: 'odd' });
+    await look();
+    assert.deepEqual([account().state, account().pays], ['ready', 'unknown'], 'and nothing is known of another account');
+  });
+
+  test('one address with two plans is two accounts, and so is the one of a company', async (t) => {
+    const { account, look, set } = chatgpt(t);
+    const who = async (more: object) => { set({ account: { type: 'chatgpt', email: 'lan@example.test', planType: 'plus', ...more } }); await look(); return account().who; };
+    const all = [await who({}), await who({ planType: 'business', workspaceName: 'Tidy' }), await who({ planType: 'business', workspaceName: 'Khác' })];
+    assert.deepEqual([all[0], account().company, new Set(all).size], [LAN, 'Khác', 3]);
+    set({ account: { type: 'apiKey' } });
+    await look();
+    const other = chatgpt(t, { account: { type: 'apiKey' } });
+    await other.look();
+    assert.equal(account().who, other.account().who, 'as long as this program runs');
+    assert.ok(!all.includes(account().who));
   });
 
   test('OpenAI has the last word: a sign-in it takes no more, and no line to it', async (t) => {
@@ -66,6 +98,8 @@ suite('the account', { concurrency: true }, () => {
     await look();
     assert.equal(account().state, 'old');
     assert.match(log.join(), /does not answer/);
+    const without = async (isOld: boolean) => { const it = chatgpt(t, {}, { program: undefined, find: async () => ({ programs: [], isOld }) }); await it.look(); return it.account().state; };
+    assert.deepEqual([await without(false), await without(true)], ['missing', 'old'], 'no app, or one from before it brought Codex along');
   });
 
   test('signing in: the page opens in the browser, and the end of it is heard without asking', async (t) => {
@@ -77,22 +111,47 @@ suite('the account', { concurrency: true }, () => {
     await signIn();
     assert.deepEqual(opened, [opened[0], opened[0]], 'the same page once more');
     await look();
-    assert.equal(account().state, 'signing', 'looking meanwhile does not end it');
+    assert.equal(account().state, 'signing', 'looking meanwhile does not end it, as long as nobody is signed in');
     set({ account: { type: 'chatgpt', email: 'moi@example.test', planType: 'pro' } });
     await until(() => account().state === 'ready');
     assert.deepEqual([account().account, states], ['moi@example.test', ['out', 'signing', 'ready']]);
   });
 
+  test('whoever signs in in the app after all, and not in the page that is open, is seen at the next look', async (t) => {
+    const { account, look, signIn, set, calls } = chatgpt(t, { account: null, signIn: 'never' });
+    await look();
+    await signIn();
+    set({ account: undefined });
+    await look();
+    assert.deepEqual([account().state, account().account], ['ready', 'lan@example.test']);
+    await until(() => calls('account/login/cancel').length);
+  });
+
+  test('the page to sign in keeps its Codex for as long as the person needs, whenever the button was pressed', async (t) => {
+    const { account, look, signIn, opened, set, calls } = chatgpt(t, { account: null }, { times: { idle: 60 } });
+    // In the middle of a look, and twice.
+    const looking = look();
+    await Promise.all([looking, signIn(), signIn()]);
+    assert.deepEqual([opened.length, calls('account/login/start').length], [1, 1]);
+    const { pid } = calls('account/login/start')[0]!;
+    await sleep(250);
+    process.kill(pid, 0);
+    assert.equal(account().state, 'signing');
+    set({ account: undefined });
+    await until(() => account().state === 'ready');
+  });
+
   test('signing in that comes to nothing: given up in the browser, or left alone for too long', async (t) => {
-    const { account, look, signIn, set } = chatgpt(t, { account: null }, { times: { signing: 300 } });
+    const { account, look, signIn, set } = chatgpt(t, { account: null });
     await look();
     await signIn();
     set({ signIn: 'fails' });
     await until(() => account().state === 'out');
-    set({ signIn: undefined });
-    await signIn();
-    assert.equal(account().state, 'signing');
-    await until(() => account().state === 'out');
+    const alone = chatgpt(t, { account: null }, { times: { signing: 300 } });
+    await alone.look();
+    await alone.signIn();
+    assert.equal(alone.account().state, 'signing');
+    await until(() => alone.account().state === 'out');
   });
 
   test('an address that is none of OpenAI is never opened', async (t) => {
@@ -139,7 +198,7 @@ suite('a picture', { concurrency: true }, () => {
   });
 
   test('why there is none is said in a sentence, and whom it concerns', async (t) => {
-    const ways = ['refuse', 'spent', 'limit', 'out', 'busy', 'offline', 'unplugged', 'words', 'path', 'nothing', 'crash'];
+    const ways = ['refuse', 'spent', 'limit', 'out', 'busy', 'offline', 'unplugged', 'network', 'words', 'path', 'nothing', 'crash'];
     const { draw, look, account } = chatgpt(t, { draw: Object.fromEntries(ways.map((way) => [`món ${way}`, way])) });
     const said: Record<string, [string, string]> = {};
     for (const way of ways) await draw(order(`món ${way}`), go).then(() => assert.fail(way), (error: Trouble) => { assert.ok(error instanceof Trouble, `${way}: ${error}`); said[way] = [error.message, error.reach]; });
@@ -150,6 +209,7 @@ suite('a picture', { concurrency: true }, () => {
     assert.match(said.busy![0], /bận, lát nữa tự vẽ tiếp$/);
     assert.match(said.offline![0], /có mạng lại sẽ tự vẽ tiếp$/);
     assert.equal(said.unplugged![0], said.offline![0], 'also when only the image tool found that out');
+    assert.match(said.network![0], /: I can't create the Cartoon Network logo\.$/, 'the model speaks of a network, and there is a line all the same');
     assert.match(said.words![0], /: I would rather talk about it first\.$/);
     assert.equal(said.path![0], 'ChatGPT không vẽ được ảnh này.', 'a reason goes into Git, a path of this machine must not');
     assert.match(said.nothing![0], /không có ảnh/);
@@ -181,11 +241,55 @@ suite('a picture', { concurrency: true }, () => {
     await assert.rejects(draw(order('voi'), go), /Tài khoản công ty đã hết hạn mức/);
   });
 
-  test('a line that breaks for a moment is nothing, one that stays broken is not waited for', async (t) => {
-    const { draw, set } = chatgpt(t, { draw: 'hiccup' }, { times: { cut: 150 } });
+  test('a Codex that starts in the middle of the work draws for nobody but the account that was agreed to', async (t) => {
+    const { draw, look, set, account, calls } = chatgpt(t, {}, { times: { idle: 60 } });
+    await look();
     assert.ok(isPng(await draw(order('voi'), go)));
-    set({ draw: 'cut' });
-    await assert.rejects(draw(order('voi'), go), (error: Trouble) => error.reach === 'wait');
+    const { pid } = calls('initialize').at(-1)!;
+    set({ account: { type: 'apiKey' } });
+    assert.ok(isPng(await draw(order('voi'), go)), 'the one that runs has the account it had');
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    const before = calls('turn/start').length;
+    await assert.rejects(draw(order('voi'), go), (error: Trouble) => error.reach === 'all' && /tài khoản khác/.test(error.message));
+    assert.equal(calls('turn/start').length, before);
+    await until(() => account().pays === 'api');
+    assert.ok(isPng(await draw(order('voi', [], { who: account().who }), go)));
+  });
+
+  test('the end of the plan is noticed also after a look that found no line', async (t) => {
+    const { draw, look, set, account } = chatgpt(t, { credits: true });
+    await look();
+    set({ limits: 'offline' });
+    await look();
+    assert.equal(account().state, 'offline');
+    set({ limits: undefined, used: 100 });
+    await draw(order('voi'), go);
+    await until(() => account().pays === 'credits');
+    assert.equal(account().state, 'ready');
+  });
+
+  test('news about the limits name only what is another now: what they leave out is as it was', async (t) => {
+    const { draw, look, set, account } = chatgpt(t, { credits: true, sparse: true });
+    await look();
+    set({ used: 100 });
+    await draw(order('voi'), go);
+    await until(() => account().used === 100);
+    assert.deepEqual([account().state, account().pays], ['ready', 'credits'], 'the credits have not gone');
+  });
+
+  test('a picture that begins while somebody looks anew is drawn', async (t) => {
+    const { draw, look, account } = chatgpt(t);
+    await look();
+    for (let n = 0; n < 5; n++) {
+      const [, drawn] = await Promise.all([look(), draw(order('voi'), go)]);
+      assert.ok(isPng(drawn));
+    }
+    assert.equal(account().state, 'ready');
+  });
+
+  test('a line that breaks for a moment is nothing, one that stays broken is not waited for', async (t) => {
+    assert.ok(isPng(await chatgpt(t, { draw: 'hiccup' }, { times: { cut: 1500 } }).draw(order('voi'), go)));
+    await assert.rejects(chatgpt(t, { draw: 'cut' }, { times: { cut: 100 } }).draw(order('voi'), go), (error: Trouble) => error.reach === 'wait');
   });
 
   test('after a crash the next one is drawn by a new Codex', async (t) => {
@@ -244,6 +348,22 @@ suite('a picture', { concurrency: true }, () => {
     await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
     assert.ok(isPng(await draw(order('voi'), go)));
   });
+});
+
+test('whoever closes the program does not wait for a Codex that is still starting, or that does not want to end', async (t) => {
+  for (const scenario of [{ deaf: true }, { stubborn: true }]) {
+    const { look, stop, calls } = chatgpt(t, scenario);
+    const looking = look();
+    await until(() => calls('initialize').length);
+    if ('stubborn' in scenario) await looking;
+    const start = Date.now();
+    await stop();
+    assert.ok(Date.now() - start < 2500, `${JSON.stringify(scenario)}: ${Date.now() - start} ms`);
+    await looking;
+    const { pid } = calls('initialize')[0]!;
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    assert.equal(calls('initialize').length, 1, 'and no other one is started');
+  }
 });
 
 test('words of ChatGPT itself are short and without the wrapping of a server', () => {

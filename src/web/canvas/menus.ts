@@ -54,10 +54,10 @@ export function pictureMenu(desk: Desk, at: Point, ids: Id[]): void {
 /** Pictures that are still to come belong to a request, and only the whole of it can be asked for again or given up. */
 function requestLines({ store, act }: Desk, ids: Id[]): MenuLine[] {
   const state = store.get();
-  const { open, project, painter } = state;
+  const { open, project } = state;
   const all = coming(open!);
   const requests = new Set(all.filter(({ id }) => ids.includes(id)).map(({ request }) => request.id));
-  const own = askable(tally(open!), painter).filter((id) => requests.has(id));
+  const own = askable(tally(open!), state).filter((id) => requests.has(id));
   const places = all.filter(({ request }) => requests.has(request.id)).length;
   const off = !project?.writer;
   return [

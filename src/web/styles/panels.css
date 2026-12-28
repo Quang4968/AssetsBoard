@@ -130,10 +130,14 @@
 /* Windows */
 .connect { width: 460px; }
 .connect .card-head { padding: 14px 14px 6px 18px; }
-.connect .title { font-size: 15px; }
+.connect .title { font-size: 15px; outline: none; }
+.connect-ways .btn:disabled { opacity: 1; }
 .connect-title { display: flex; align-items: center; gap: 9px; }
 .connect-body { display: grid; gap: 14px; padding: 2px 18px 18px; user-select: text; }
 .connect-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.reports-what { display: grid; gap: 8px; margin: 0; }
+.reports-what dt { font-weight: 600; }
+.reports-what dd { margin: 2px 0 0; }
 .ask { width: 380px; }
 .ask form { display: grid; gap: 14px; padding: 18px; }
 .ask-buttons, .paste-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }

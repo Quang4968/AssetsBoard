@@ -42,7 +42,7 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
   const intake = createIntake({ state, disk, saving, edits, api, pictures });
   const painting = createPainting({ state, api });
   const boards = createBoards({ state, disk, saving, edits, intake, painting, api, host });
-  const requests = createRequests({ state, disk, saving, edits, intake, now });
+  const requests = createRequests({ state, disk, saving, edits, intake, painting, now });
   const byHand = createByHand({ state, saving, edits, api, pictures, now });
   const versions = createVersions({ state, saving, edits, api, pictures, now });
   const exporting = createExporting({ state, api, pictures });
@@ -79,6 +79,11 @@ export function createStore(parts: StoreParts): Store & { flush(): Promise<void>
       state.look(patch);
       for (const name of TASTES) if (patch[name] !== undefined) remember(name, String(patch[name]));
     },
+    agree: told(async (isOn) => {
+      await api.agree(isOn);
+      const { project } = state.get();
+      if (project?.reports) state.set({ project: { ...project, reports: { ...project.reports, isOn } } });
+    }),
     sendToChat: chat.sendToChat, reveal: chat.reveal,
   };
 }

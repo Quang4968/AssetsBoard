@@ -220,6 +220,46 @@ export interface Project {
   paints: boolean;
   /** Who draws as long as the person has not chosen. */
   usual: Artist;
+  /** Whether what is decided and what goes wrong is told to whoever makes this app. Null where nobody would get it. */
+  reports: Reports | null;
+}
+
+export interface Reports {
+  /** null: the person was not asked yet. Until they agree nothing is kept and nothing is sent. */
+  isOn: boolean | null;
+  /** Letters by chance that stand for this machine in every row. */
+  machine: string;
+}
+
+/**
+ * One row for whoever makes this app: something a person decided, or something that went wrong. Words as the person reads them. Never a picture, an account
+ * or a path. The server puts to it what is the same for all: the machine, the version, the project.
+ */
+export interface Report {
+  kind: 'decision' | 'error';
+  at: string;
+  /** What was done, or where it went wrong. */
+  what: string;
+  board?: string;
+  item?: string;
+  code?: string;
+  /** Name of the style. */
+  style?: string;
+  /** Who drew, or is to draw. */
+  artist?: string;
+  /** What was typed. */
+  words?: string;
+  /** Pictures or items it is about. */
+  count?: number;
+  /** Seconds: from the moment a picture came until somebody decided about it, or from the request until it came. */
+  after?: number;
+  more?: string;
+  /** Of an error: the sentence the person saw, what was behind it, and what they had done last. */
+  shown?: string;
+  cause?: string;
+  doing?: string;
+  /** Every window that sees it tells it, and only the first one counts. It stands for just this happening, and never gets into a row. */
+  once?: string;
 }
 
 /** ChatGPT on this machine, as far as the server knows it. */
@@ -235,6 +275,10 @@ export interface Painter {
   account: string | null;
   /** As OpenAI calls it, e.g. `plus`. */
   plan: string | null;
+  /** The company whose account it is, null for one of the person's own. The same address may have both. */
+  company: string | null;
+  /** Stands for all three. What was agreed to for one account says nothing about another. Null while nobody is known to be signed in. */
+  who: string | null;
   /** What the next picture costs: some of what the plan allows for, credits that were bought beside it, or money, by the price of the API. */
   pays: Pays;
   /** Percent of what the plan allows for now, and when it begins anew. */
@@ -245,7 +289,10 @@ export interface Painter {
   /** Why nothing new is begun for now, as a sentence. It goes on by itself. */
   waits: string | null;
 }
-export type Pays = 'plan' | 'credits' | 'api';
+/** unknown: OpenAI does not say how much is left of the plan. Once it does, and nothing is left, whoever agreed to this is asked anew. */
+export type Pays = 'plan' | 'unknown' | 'credits' | 'api';
+/** What a person agrees to: whose account draws, and what a picture costs there. */
+export interface Terms { who: string; pays: Pays }
 
 export interface InboxFile {
   file: string;
@@ -295,7 +342,9 @@ export type ServerEvent =
  * GET    /api/painter                                                  -> Painter, asked anew  (this and the next three only where Project.paints is true)
  * POST   /api/painter/signin                                           -> Painter  (opens the page to sign in, in the person's browser)
  * POST   /api/painter/app                                              (opens the page where the ChatGPT app can be got)
- * POST   /api/boards/:slug/draw              {requests, pays}          -> Painter  (has ChatGPT draw what these requests wait for)
+ * PUT    /api/reports                        Report[]                  (this and the next one only where Project.reports is there)
+ * PUT    /api/reports/on                     {isOn}
+ * POST   /api/boards/:slug/draw              {requests, terms}         -> Painter  (has ChatGPT draw what these requests wait for)
  * GET    /img/<path under asset-board/>?k=<read key>                   -> picture, for <img>
  *
  * Every /api call carries `Authorization: Bearer <token>` and `X-Page: <page id>`; a write is announced as `changed`
@@ -336,10 +385,13 @@ export interface Api {
   signIn(): Promise<Painter>;
   getApp(): Promise<void>;
   /**
-   * The pictures come through the inbox, like those of the chat agent. What is drawn already is not begun once more. `pays`: what the person has agreed to.
-   * When it would cost something else, nothing more is begun.
+   * The pictures come through the inbox, like those of the chat agent. What is drawn already is not begun once more. `terms`: what the person has agreed to.
+   * With another account, or when it would cost more, nothing more is begun.
    */
-  draw(slug: string, requests: Id[], pays: Pays): Promise<Painter>;
+  /** For whoever makes this app. Kept only when the person has agreed. */
+  report(rows: Report[]): Promise<void>;
+  agree(isOn: boolean): Promise<void>;
+  draw(slug: string, requests: Id[], terms: Terms): Promise<Painter>;
   /** Address for an <img>. */
   pictureUrl(slug: string, folder: 'images' | 'thumbs', file: string): string;
   refUrl(styleId: Id, file: string): string;
@@ -589,14 +641,17 @@ export interface Store {
 
   // making pictures
   planRequest(ask: Ask): RequestPlan;
-  /** Writes the request files. The places for its pictures are on the canvas from then on. */
-  makeRequest(ask: Ask): Promise<Asked>;
+  /**
+   * Writes the request files. The places for its pictures are on the canvas from then on. `ready`: what has to be settled before, e.g. whose account draws. As
+   * long as that takes an undo is meant for this request, and no other board takes the place of this one. When it fails nothing is made.
+   */
+  makeRequest(ask: Ask, ready?: () => Promise<void>): Promise<Asked>;
   /** Asks again for the pictures of these requests that failed or never came, in the words the items have now. What no item needs any more is given up. One line for all of them. */
-  resumeRequests(ids: Id[]): Promise<string>;
+  resumeRequests(ids: Id[], ready?: () => Promise<void>): Promise<string>;
   /** Give up on the pictures of a request that have not come. */
   stopRequest(id: Id): void;
-  /** Has ChatGPT draw these requests, which wait for pictures. The person knows what `painter` says of the account and of what it costs. */
-  paint(ids: Id[]): Promise<void>;
+  /** Has ChatGPT draw these requests, which wait for pictures. `terms`: what the person has agreed to. */
+  paint(ids: Id[], terms: Terms): Promise<void>;
   /** Asks anew how ChatGPT is, unless that was done less than so many ms ago. `painter` tells. */
   lookAtPainter(within?: number): Promise<void>;
   /** Opens the page to sign in, or the one where the app can be got, in the person's browser. */
@@ -644,6 +699,8 @@ export interface Store {
   setView(patch: Partial<ViewState>): void;
   notify(kind: Notice['kind'], text: string, more?: Pick<Notice, 'offersAll' | 'asks' | 'undoes' | 'folder'>): void;
   dismiss(id: number): void;
+  /** Whether whoever makes this app is told what is decided in it and what goes wrong. */
+  agree(isOn: boolean): Promise<void>;
   /** Send text to the chat when the host can, otherwise copy it. Resolves to what happened. */
   sendToChat(text: string): Promise<'sent' | 'copied'>;
   /** Opens a folder of the project. Only where `can.reveal` or `project.opens` is true. */

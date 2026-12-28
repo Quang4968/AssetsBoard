@@ -1,5 +1,5 @@
 /**
- * The folder where the chat agent leaves its pictures. A picture is announced when it is all there: the same size and time
+ * The folder where the chat agent leaves its pictures, and painting.ts those of ChatGPT. A picture is announced when it is all there: the same size and time
  * in two looks, and an end that fits its kind. One that does not get there is announced as broken after a while, so that
  * nobody waits for it in vain. The image tool also writes a hidden file there that names people; hidden files are never
  * listed, opened or served.

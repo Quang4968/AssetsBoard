@@ -97,14 +97,14 @@ export function listenToKeys(desk: Desk): void {
   /** With more pictures than it can take, a key says so. */
   const atMost = (most: number, run: (ids: Id[]) => void, text: string): Key => (event) => pictures(run, most)(event)
     ?? (chosen().length > most ? () => store.notify('info', text) : null);
+  const oneOnly = (done: string, letter: string): string => `Mỗi lần chỉ ${done} một ảnh. Chọn một ảnh rồi nhấn ${letter}.`;
   /** Of several pictures it is not clear which one is meant. */
-  const single = (run: (picture: Id) => void, done: string, letter: string): Key =>
-    atMost(1, ([one]) => run(one!), `Mỗi lần chỉ ${done} một ảnh. Chọn một ảnh rồi nhấn ${letter}.`);
+  const single = (run: (picture: Id) => void, done: string, letter: string): Key => atMost(1, ([one]) => run(one!), oneOnly(done, letter));
   /** Also of one that could not be drawn: its words are what is changed then. */
   const words: Key = () => {
     const [one, ...others] = withWords(store.get());
     if (one === undefined) return null;
-    return () => { if (others.length) store.notify('info', 'Mỗi lần chỉ lấy lại được câu mô tả của một ảnh. Chọn một ảnh rồi nhấn L.'); else act.words(one); };
+    return () => { if (others.length) store.notify('info', oneOnly('lấy lại được câu mô tả của', 'L')); else act.words(one); };
   };
   const plain: Record<string, Key> = {
     Escape: escape, Tab: tab, ArrowLeft: arrow(-1, 0), ArrowRight: arrow(1, 0), ArrowUp: arrow(0, -1), ArrowDown: arrow(0, 1),
@@ -112,7 +112,7 @@ export function listenToKeys(desk: Desk): void {
     r: pictures(act.again), n: pictures(act.more), l: words,
     e: single(act.edit, 'sửa được', 'E'), c: single(act.crop, 'cắt được', 'C'),
     v: atMost(2, act.compare, 'Mỗi lần chỉ so được hai ảnh. Chọn hai ảnh rồi nhấn V.'),
-    a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(root),
+    a: () => () => desk.canvas.arrange(), f: ({ shiftKey }) => (shiftKey ? look : fit), p: () => list, '/': () => box, '?': () => () => openHelp(desk),
   };
   const zoom = (steps: 1 | -1): Key => () => () => desk.canvas.zoomBy(steps);
   const withCommand: Record<string, Key> = {

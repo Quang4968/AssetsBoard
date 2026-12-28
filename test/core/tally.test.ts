@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cancel, chatLine, coming } from '../../src/core/request.ts';
 import { askable, isLeftOut, tally } from '../../src/core/tally.ts';
-import type { BoardFull, Request } from '../../src/shared/types.ts';
+import type { BoardFull, Request, Painter } from '../../src/shared/types.ts';
 import { LATER, board, item, picked, request, shot, variant } from './sample.ts';
 
 /** "R001: a, b, came 1, waiting 2, failed 1" */
@@ -69,9 +69,10 @@ test('what ChatGPT is at work on is not asked for again: it would only be taken 
   const mine = (id: string, ...states: ('waiting' | 'failed' | 'done')[]) =>
     ({ ...request(id, states.map((state, n) => shot(`${id}-s0${n + 1}`, ['a'], state))), by: 'chatgpt' as const });
   const full = holding(mine('R001', 'waiting', 'done'), mine('R002', 'waiting', 'waiting'), mine('R003', 'waiting', 'failed'), request('R004', [shot('R004-s01', ['a'], 'waiting')]));
-  const drawing = ['R001-s01.png', 'R002-s01.png', 'R003-s01.png', 'R004-s01.png'];
-  assert.deepEqual(askable(tally(full), { drawing }), ['R002', 'R003', 'R004'], 'one of R002 is drawn by nobody, one of R003 failed, and R004 is for the chat');
-  assert.deepEqual(askable(tally(full), null), ['R001', 'R002', 'R003', 'R004']);
+  // Not told by what it is drawing: a picture that has just been finished is not on the board yet, and for that moment nothing shall jump about.
+  const now = { painter: { drawing: [] } as unknown as Painter, left: ['R002'] };
+  assert.deepEqual(askable(tally(full), now), ['R002', 'R003', 'R004'], 'R002 is drawn by nobody, one of R003 failed, and R004 is for the chat');
+  assert.deepEqual(askable(tally(full)), ['R001', 'R002', 'R003', 'R004'], 'where nobody knows ChatGPT it is up to somebody else');
   const [only, line] = [holding(mine('R001', 'waiting')), chatLine('/p', 'do-choi', ['R009'])];
-  assert.deepEqual([isLeftOut(only, line, { drawing }), isLeftOut(only, line)], [false, true], 'and no notice offers to hand it over with another one');
+  assert.deepEqual([isLeftOut(only, line, now), isLeftOut(only, line)], [false, true], 'and no notice offers to hand it over with another one');
 });

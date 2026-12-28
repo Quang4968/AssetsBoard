@@ -30,13 +30,23 @@ Board nhờ app ChatGPT trên máy bạn vẽ, bằng tài khoản ChatGPT của
 
 - Máy ngủ hay mất mạng giữa chừng thì board chờ rồi tự vẽ tiếp. Đóng app giữa chừng thì lần sau mở lại, bấm **Vẽ tiếp**.
 - Hết lượt trong gói thì board dừng và báo lúc nào có lại. Tài khoản có mua credit thì board hỏi trước khi dùng tới credit.
-- Muốn đổi tài khoản thì đổi trong app ChatGPT. Xem tài khoản đang dùng: mở khung mô tả, **Người vẽ > Tài khoản ChatGPT…**
+- Muốn đổi tài khoản thì đổi trong app ChatGPT. Sang tài khoản hoặc gói khác, board dừng và hỏi lại rồi mới vẽ tiếp. Xem tài khoản đang
+  dùng: mở khung mô tả, **Người vẽ > Tài khoản ChatGPT…**
 - Mô tả, ảnh mẫu và ảnh cần vẽ lại được gửi tới OpenAI. Với gói cá nhân, OpenAI có thể dùng chúng để huấn luyện AI nếu bạn chưa tắt việc đó
   trong cài đặt của ChatGPT. Ảnh của game chưa ra mắt thì nên dùng tài khoản công ty.
 - Vẫn muốn nhờ iVisual thì chọn **Người vẽ > iVisual**. Lựa chọn được nhớ theo từng thư mục.
 - Làm chung board qua Git thì mọi người cùng lên bản này: bản 0.1.0 không mở được yêu cầu do ChatGPT vẽ.
 
 Trong bản chạy trên trình duyệt, máy Mac cũng chọn được ChatGPT ở **Người vẽ**, mặc định vẫn là iVisual. Trên Windows chưa có.
+
+## Dữ liệu gửi về nhóm làm app
+
+Lần đầu mở, board có thể hỏi bạn có đồng ý gửi lựa chọn và lỗi về cho nhóm làm app không. Chỉ khi bạn bấm **Đồng ý gửi** thì board mới gửi: bạn
+nhờ vẽ, chốt, loại, sửa, xuất ảnh nào, lúc nào và sau bao lâu; tên dự án, board, món, phong cách và mô tả trên board, kể cả của người làm chung;
+lỗi gặp phải và ChatGPT có nối được không. Board không gửi ảnh, tài khoản, e-mail và đường dẫn trên máy.
+
+Đổi lại lúc nào cũng được: mở cửa sổ **Phím tắt** (`?`), bấm **Dữ liệu gửi về nhóm làm app…** Ai lo phần nhận dữ liệu thì xem
+[docs/gui-ve-drive.md](docs/gui-ve-drive.md).
 
 ## Dùng trong trình duyệt, cả trên Windows
 
@@ -121,6 +131,7 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `npm run flow` | Đi hết các việc trên Chrome ẩn bằng chuột và phím như người dùng thật, rồi xem file trên đĩa |
 | `npm run build` | Tạo `dist/` để giao cho đội iVisual |
 | `npm run mac` | Đóng app cho Mac thành file `.dmg` trong `release/`. Chỉ chạy trên máy Mac, lần đầu tải khung app Electron về `tmp/` (116 MB) |
+| `npm run drive` | Thử đường gửi quyết định và lỗi về bảng tính trên Drive |
 | `npm run flow:mac` | Đóng app rồi đi thử trong đó, không hiện cửa sổ nào |
 
 | Chỗ | Nội dung |
@@ -134,4 +145,5 @@ Module đứng riêng, không dùng gói npm nào. Đội iVisual xem [docs/tich
 | `src/web/app/` | Trạng thái, lưu file, nhận ảnh về, và `desk.ts`: các phần của trang nhờ nhau việc gì |
 | `src/web/image/`, `src/web/host/` | Cắt ảnh, nói chuyện với iVisual |
 | `desktop/` | App cho Mac: cửa sổ, menu, nhớ thư mục đang mở, và cách đóng gói |
+| `drive/` | Script nhận quyết định và lỗi, dán vào bảng tính trên Google |
 | `dev/` | Trang giả làm iVisual, agent giả, các vòng đi thử `flow*.mjs`, công cụ chụp màn hình |

@@ -220,7 +220,7 @@ export function promptBox(desk: Desk): Panel & PromptView {
       brought = null;
       draw();
     },
-    open(next) {
+    open(next, how) {
       const state = store.get();
       if (!state.open) return;
       follow(state);
@@ -228,6 +228,8 @@ export function promptBox(desk: Desk): Panel & PromptView {
       if (next !== undefined) putAside();
       if (next !== undefined || asked.isSent() || (isBatch() && foundIn(state).length)) put(next ?? '');
       if (next) brought = text.words();
+      const [first] = foundIn(state);
+      if (how) { together = how.together; area = how.area !== null && first ? { picture: first.variant.id, file: how.area } : null; }
       text.share();
       unfold();
     },

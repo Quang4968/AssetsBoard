@@ -8,7 +8,7 @@ process.removeAllListeners('warning'); // stripTypeScriptTypes is still marked e
 const root = import.meta.dirname;
 const args = process.argv.slice(2);
 const out = args.includes('--out') ? args[args.indexOf('--out') + 1] : join(root, 'dist');
-const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const { version, reports } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
 /** `./a.ts` in an import becomes `./a.js`, the name the file has in dist/. */
 const imports = (code) => code.replace(/(\bfrom\s*|\bimport\s*\(?\s*|new URL\(\s*)(['"])(\.{1,2}\/[^'"]+)\.ts\2/g, '$1$2$3.js$2');
@@ -38,7 +38,7 @@ if (existsSync(out) && readdirSync(out).length && !isBuild(out)) {
 rmSync(out, { recursive: true, force: true });
 // First, so that a build that breaks off halfway is still known as one.
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'package.json'), `${JSON.stringify({ name: 'asset-board', version, private: true, type: 'module', engines: { node: '>=22' } }, null, 2)}\n`);
+writeFileSync(join(out, 'package.json'), `${JSON.stringify({ name: 'asset-board', version, private: true, type: 'module', engines: { node: '>=22' }, reports }, null, 2)}\n`);
 for (const name of ['shared', 'core', 'server', 'web']) part(join(root, 'src', name), join(out, name));
 if (args.includes('--dev')) part(join(root, 'dev/web'), join(out, 'web/dev'), (code) => code.replaceAll("'../../src/", "'../../"));
 console.log(`built ${count} files into ${relative(root, out) || out}/`);

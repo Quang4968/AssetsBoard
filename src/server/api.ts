@@ -2,10 +2,12 @@
 import { readBoard, readItem, readLayout, readRequest, readStyle } from '../core/files.ts';
 import { isOutline, isSafeName } from '../core/ids.ts';
 import { HOME } from '../shared/types.ts';
+import type { Report } from '../shared/types.ts';
 import { broken, Refusal } from './errors.ts';
 import { isInboxName, isReason } from './inbox.ts';
 import type { Painting } from './painting.ts';
 import type { OpenProject, Reader } from './project.ts';
+import type { Reporting } from './reports.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
 import { saveSingle } from './singles.ts';
 
@@ -36,7 +38,7 @@ const matching = <T extends { id: string }>(value: T, id: string): T => { if (va
 export type AskApi = (method: string, parts: string[], call: Call) => Promise<unknown>;
 
 /** `openAddress`: opens a page in the browser of the person. There whenever `project.painting` is. */
-export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}): AskApi {
+export function createApi(project: OpenProject, openFolder?: (path: string) => void, openAddress: (address: string) => void = () => {}, reports?: Reporting): AskApi {
   const { disk, boards, styles, inbox, exports, painting, summary, load, change, changeThing, createBoard } = project;
   const onBoard = <T>(call: Call, slug: string, run: () => Promise<T>) => changeThing(call.page, `boards/${slug}`, run);
   const picture = (folder: 'images' | 'thumbs'): Route[2] => async (call, slug, file) => {
@@ -53,7 +55,7 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
   const inInbox = (slug: string, file: string) => { if (isInboxName(file)) return ['boards', slug, 'inbox', file]; throw noFile(); };
 
   const routes: Route[] = [
-    ['GET', 'project', (call) => summary(call)],
+    ['GET', 'project', async (call) => ({ ...await summary(call), reports: reports?.state() ?? null })],
     ['POST', 'boards', async (call) => {
       const { name: title, styleId = null } = Object(await call.json()) as { name?: unknown; styleId?: unknown };
       if (typeof title !== 'string' || !title.trim()) throw new Refusal(400, 'Board cần có tên.');
@@ -86,14 +88,15 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       return onBoard(call, slug, async () => { await boards.saveRequest(call.page, slug, value, text); painting?.follow(slug); });
     }],
     ['POST', 'boards/:/draw', async (call, slug) => {
-      const { requests, pays } = Object(await call.json()) as { requests?: unknown; pays?: unknown };
+      const { requests, terms } = Object(await call.json()) as { requests?: unknown; terms?: unknown };
       const ids = list(requests).map(name);
-      const price = (['plan', 'credits', 'api'] as const).find((one) => one === pays);
-      if (!price) throw broken();
+      const { who, pays: price } = Object(terms) as { who?: unknown; pays?: unknown };
+      const pays = (['plan', 'unknown', 'credits', 'api'] as const).find((one) => one === price);
+      if (!pays || typeof who !== 'string') throw broken();
       const { draw } = painter();
       // Of two windows only the one that writes: the other one would have the same pictures drawn again.
       await change(() => boards.mustExist(slug));
-      return draw(slug, ids, price);
+      return draw(slug, ids, { who, pays });
     }],
     ['GET', 'painter', () => painter().look()],
     ['POST', 'painter/signin', () => painter().signIn()],
@@ -131,6 +134,17 @@ export function createApi(project: OpenProject, openFolder?: (path: string) => v
       const place = ['styles', id, 'refs', png(file)];
       const data = await call.png();
       return change(() => disk.write(place, data));
+    }],
+    // Nothing of the project is written with these two, so they need no lock.
+    ['PUT', 'reports', async (call) => {
+      const rows = list(await call.json());
+      if (!rows.every((row) => ['decision', 'error'].includes((row as Report | null)?.kind ?? ''))) throw broken();
+      reports?.tell(rows as Report[]);
+    }],
+    ['PUT', 'reports/on', async (call) => {
+      const { isOn } = Object(await call.json()) as { isOn?: unknown };
+      if (typeof isOn !== 'boolean') throw broken();
+      await reports?.agree(isOn);
     }],
     ['POST', 'open', async (call) => {
       if (!openFolder) throw new Refusal(404, 'Ở đây không tự mở thư mục được. Hãy chép đường dẫn rồi mở bằng tay.');

@@ -217,3 +217,16 @@ test('two people settled on different pictures of an item that needs one: both s
       ['a1 new -', ['a2 picked', 'a3 picked'], ['1', '2']], 'the export says that there is one too many');
   }
 });
+
+test('who draws a request: whoever was asked for that last, also when the other side has a picture of it by now', () => {
+  const failed = request('R1', [shot('R1-s01', ['a'], 'failed'), shot('R1-s02', ['a'], 'waiting')]);
+  const base = { ...start(), requests: [failed] };
+  const goesOn = { ...base, requests: [{ ...failed, format: 3, by: 'chatgpt' as const, shots: failed.shots.map((one) => ({ ...one, state: 'waiting' as const, reason: null })) }] };
+  const came = { ...base, requests: [{ ...failed, shots: failed.shots.map((one, n) => (n ? { ...one, state: 'done' as const } : one)) }] };
+  for (const [mine, theirs] of [[goesOn, came], [came, goesOn]] as const) {
+    const [one] = mergeBoard(base, mine, read(theirs)).requests;
+    assert.deepEqual([one!.by, one!.format, one!.shots[1]!.state], ['chatgpt', 3, 'done']);
+  }
+  const taken = mergeBoard(goesOn, { ...goesOn, requests: [failed] }, read(goesOn)).requests[0]!;
+  assert.deepEqual([taken.by, taken.format], [undefined, 1], 'and back to the chat');
+});

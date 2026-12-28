@@ -45,7 +45,7 @@ function namesBar({ store }: Desk): Panel {
 }
 
 function toolsBar(desk: Desk): Panel {
-  const { store, root } = desk;
+  const { store } = desk;
   const tool = (mark: IconName, name: string, key: string, act: () => void) => iconButton(mark, name, act, { title: `${name} (${key})` });
   const undo = tool('undo', 'Hoàn tác', command('Z'), () => store.undo());
   const redo = tool('redo', 'Làm lại', both('Z'), () => store.redo());
@@ -53,7 +53,7 @@ function toolsBar(desk: Desk): Panel {
   const percent = h('button', { type: 'button', class: 'icon-btn percent', title: `Cỡ 100% (${command('0')})`, onclick: () => desk.canvas.zoomTo(1) });
   const arrange = iconButton('flow', 'Tự xếp', () => arrangeMenu(desk, arrange), { title: 'Tự xếp (A)', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   const [waiting, files] = [waitingButton(store), exportButton(store)];
-  const help = iconButton('help', 'Phím tắt', () => openHelp(root), { title: 'Phím tắt (?)', class: 'icon-btn help-button' });
+  const help = iconButton('help', 'Phím tắt', () => openHelp(desk), { title: 'Phím tắt (?)', class: 'icon-btn help-button' });
   const sep = () => h('span', { class: 'sep' });
 
   const zoom = () => {

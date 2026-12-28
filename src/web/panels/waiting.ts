@@ -45,7 +45,7 @@ export function waitingPanel(desk: Desk): Panel {
       update(one) {
         const { request, items, came, waiting, failed, reasons, elsewhere } = one;
         const state = store.get();
-        const { project, painter } = state;
+        const { project } = state;
         const isNeeded = waiting + failed > 0;
         setText(when, `Tạo lúc ${moment(request.createdAt)}, ${items.length} món`);
         setText(what, listed(items, 'món khác', 4));
@@ -57,7 +57,7 @@ export function waitingPanel(desk: Desk): Panel {
         keyed(why, reasons, (reason) => reason, (reason) => ({ el: h('li', null, reason), update() {} }));
         where.hidden = !elsewhere;
         // ChatGPT is at it: there is nothing to ask for.
-        repeat.hidden = elsewhere || !askable([one], painter).length;
+        repeat.hidden = elsewhere || !askable([one], state).length;
         setText(repeat, again(wayOf(state)));
         repeat.disabled = stop.disabled = !project?.writer;
       },
@@ -67,13 +67,13 @@ export function waitingPanel(desk: Desk): Panel {
   return {
     el,
     update(state: AppState) {
-      const { open, project, painter } = state;
+      const { open, project } = state;
       if (!open) return;
       const way = wayOf(state);
       const left = tally(open);
       // With the last of them the card has nothing more to say.
       if (!left.length) { close(); return; }
-      own = askable(left, painter);
+      own = askable(left, state);
       all.el.hidden = own.length < 2;
       all.say(again(way, own.length), way);
       all.el.disabled = !project?.writer;

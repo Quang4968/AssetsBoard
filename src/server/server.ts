@@ -3,17 +3,20 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import type { HostStart } from '../shared/types.ts';
 import { createApi, isFile } from './api.ts';
 import { createChatGpt } from './chatgpt.ts';
 import type { Program } from './codex.ts';
-import { answerTo, broken, Refusal } from './errors.ts';
+import { answerTo, broken, codeOf, Refusal } from './errors.ts';
 import { readAddress, readBody, sendBytes, sendJson, type Address } from './http.ts';
 import { JSON_LIMIT } from './json.ts';
 import { createKeys } from './keys.ts';
 import { PICTURE_LIMIT, pictureType } from './pictures.ts';
+import { createHider } from './private.ts';
 import { openProject } from './project.ts';
+import { createReports, type ReportsOptions } from './reports.ts';
 import { programOf, readPage } from './static.ts';
 import { sleep } from './tasks.ts';
 
@@ -38,6 +41,11 @@ export interface ServerOptions {
    * `program`: a stand-in for Codex, for tests.
    */
   chatgpt?: { openAddress: (address: string) => void; isUsual?: boolean; program?: Program };
+  /**
+   * Tells whoever makes this app what is decided in it and what goes wrong, once the person at this machine has agreed. Default: it does not, and nobody is
+   * asked. No picture, account or path is ever in it.
+   */
+  reports?: ReportsOptions;
   log?: (line: string) => void;
 }
 
@@ -50,6 +58,12 @@ export interface RunningServer {
   address(start?: { theme?: 'light' | 'dark'; board?: string }): string;
   /** So many pictures are still to come from ChatGPT. They are drawn no further once the server stops. */
   drawing(): number;
+  /** Whether anything is told to whoever makes this app once the person has agreed, see `reports`. */
+  tells: boolean;
+  /** Something went wrong in the program around the server. It is told like everything else that does, see `reports`. */
+  failed(what: string, error: unknown): void;
+  /** ChatGPT draws right now. While it only waits, for a line or for room on the disk, the machine may as well fall asleep. */
+  isDrawing(): boolean;
   /** Lets a page that is closing right now save its last changes, then gives the project free for others. */
   stop(): Promise<void>;
 }
@@ -74,10 +88,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const keys = createKeys(options.token);
   const log = (line: string) => options.log?.(keys.hide(line));
   const { chatgpt } = options;
-  const version = await versionOf(dist);
+  const { version = '0', reports: told } = await buildOf(dist);
   const about = { readKey: keys.readKey, opens: Boolean(options.openFolder), usual: chatgpt?.isUsual ? 'chatgpt' : 'chat' } as const;
   const project = openProject(folder, about, log, undefined, undefined, chatgpt && ((changed) => createChatGpt({ ...chatgpt, version, changed, log })));
-  const api = createApi(project, options.openFolder, chatgpt?.openAddress);
+  const places = [[folder, 'dự án:'], [dist, 'app:'], [homedir(), '~']] as [string, string][];
+  const hide = (text: string) => createHider([...places, ...names.map((name): [string, string] => [`http://${name}`, 'trang:'])])(keys.hide(text));
+  const to = options.reports?.address ?? told?.address;
+  const reports = options.reports && to ? createReports({ ...options.reports, address: to, version, project: folder === homedir() ? 'thư mục nhà' : basename(folder), hide, log }) : undefined;
+  const api = createApi(project, options.openFolder, chatgpt?.openAddress, reports);
 
   let names: string[] = [];
   let ending = false;
@@ -142,7 +160,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     answer(request, response).catch((error: unknown) => {
       const { status, sentence, expected } = answerTo(error);
       // The path only: the part after `?` may hold a key.
-      log(`${request.method} ${request.url?.split('?')[0]} ${status}${expected ? '' : ` ${error instanceof Error ? error.stack : error}`}`);
+      const call = `${request.method} ${request.url?.split('?')[0]}`;
+      log(`${call} ${status}${expected ? '' : ` ${error instanceof Error ? error.stack : error}`}`);
+      // What stands behind a sentence about the disk only the server knows.
+      if (!expected || codeOf(error)) reports?.failed(`Máy chủ, ${call.replace(' /api/', ' ')}`, error);
       if (response.headersSent) response.destroy(); else sendJson(response, status, { error: sentence });
     });
   });
@@ -167,6 +188,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return `${origin}${PAGE}#ikame=${Buffer.from(JSON.stringify(data)).toString('base64url')}`;
     },
     drawing: () => project.painting?.pictures() ?? 0,
+    tells: reports !== undefined,
+    failed: (what, error) => reports?.failed(what, error),
+    isDrawing: () => project.painting?.isAtWork() ?? false,
     stop() {
       stopping ??= (async () => {
         log('stopping');
@@ -174,6 +198,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         ending = true;
         const closed = new Promise<void>((done) => { server.close(() => done()); });
         try { await project.stop(); } finally {
+          await reports?.stop();
           // Answers on their way get a moment, then every line is cut.
           const idle = setInterval(() => server.closeIdleConnections(), 20);
           const cut = setTimeout(() => server.closeAllConnections(), 500);
@@ -187,10 +212,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
 }
 
-/** The number of this build, which stands beside it. */
-const versionOf = async (dist: string): Promise<string> => {
-  try { return String((JSON.parse(await readFile(join(dist, 'package.json'), 'utf8')) as { version?: unknown }).version ?? 0); } catch { return '0'; }
-};
+/** What stands beside this build: its number, and where whoever makes it wants to be told, see drive/nhan.gs. */
+async function buildOf(dist: string): Promise<{ version?: string; reports?: { address?: string } }> {
+  try { return JSON.parse(await readFile(join(dist, 'package.json'), 'utf8')); } catch { return {}; }
+}
 
 function parse(body: Buffer): unknown {
   try { return JSON.parse(body.toString('utf8')); } catch { throw broken(); }

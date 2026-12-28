@@ -5,6 +5,7 @@ import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
 import { wayOf, type Way } from '../app/way.ts';
 import { connect, showAccount } from './connect.ts';
+import { attempt } from './kit.ts';
 import { sum } from './promptwords.ts';
 
 export interface FootRow {
@@ -45,7 +46,7 @@ export function footRow(desk: Desk, { send, repeat }: Ways): FootRow {
     const isOurs = wayOf(store.get()) === 'chatgpt';
     return [
       // Whoever comes to it for the first time hears what that means.
-      { text: 'ChatGPT trên máy này', on: isOurs, act: () => { if (!isOurs) void connect(desk); } },
+      { text: 'ChatGPT trên máy này', on: isOurs, act: () => { if (!isOurs) void attempt(store, () => connect(desk)); } },
       { text: store.get().can.askAgent ? 'Chat của iVisual' : 'iVisual, chép rồi dán vào chat', on: !isOurs, act: () => store.setView({ artist: 'chat' }) },
       '-',
       { text: 'Tài khoản ChatGPT…', act: () => showAccount(desk) },

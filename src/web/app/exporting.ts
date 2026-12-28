@@ -49,7 +49,7 @@ export function createExporting({ state, api, pictures }: { state: State; api: A
         // The thing as large as it is in the file, without the border of its square: the overview compares the things.
         const scale = Math.min(1, (line.longest * share) / Math.max(variant.width, variant.height));
         if (overview) entries[at] = { png, label, width: Math.round(variant.width * scale), height: Math.round(variant.height * scale) };
-      } catch (error) { throw refusal(`Chưa xuất xong, dừng ở ${line.file} (${label}). ${sentence(error)}`); }
+      } catch (error) { throw refusal(`Chưa xuất xong, dừng ở ${line.file} (${label}). ${sentence(error)}`, error); }
     }
     async function worker(): Promise<void> {
       while (next < lines.length && !failed) {

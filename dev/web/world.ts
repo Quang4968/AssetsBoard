@@ -5,7 +5,7 @@ import { withPlaces } from '../../src/core/places.ts';
 import { between, byRank } from '../../src/core/rank.ts';
 import { byNumber } from '../../src/core/request.ts';
 import { FORMAT } from '../../src/shared/types.ts';
-import type { Artist, Board, BoardFull, Id, InboxFile, Item, Layout, Painter, Request, ServerEvent, Shot, StyleSet, Variant } from '../../src/shared/types.ts';
+import type { Artist, Board, BoardFull, Id, InboxFile, Item, Layout, Painter, Report, Reports, Request, ServerEvent, Shot, StyleSet, Variant } from '../../src/shared/types.ts';
 import { ApiError, type Connection } from '../../src/web/app/api.ts';
 
 export const NOW = '2026-12-23T09:00:00.000Z';
@@ -20,7 +20,7 @@ export const shot = (file: string, items: Id[], patch: Partial<Shot> = {}): Shot
 });
 export const request = (id: Id, shots: Shot[], patch: Partial<Request> = {}): Request => ({ format: FORMAT, id, mode: 'sheet', styleId: null, createdAt: NOW, shots, ...patch });
 export const painter = (patch: Partial<Painter> = {}): Painter =>
-  ({ state: 'ready', account: 'lan@example.test', plan: 'plus', pays: 'plan', used: 21, back: null, drawing: [], waits: null, ...patch });
+  ({ state: 'ready', account: 'lan@example.test', plan: 'plus', company: null, who: 'lan@example.test plus -', pays: 'plan', used: 21, back: null, drawing: [], waits: null, ...patch });
 export const style = (id: Id, patch: Partial<StyleSet> = {}): StyleSet => ({ format: FORMAT, id, name: id, rules: 'soft', refs: [], ...patch });
 
 interface Folder {
@@ -51,6 +51,9 @@ export interface World {
   /** ChatGPT on this machine. Null: this server does not ask it. */
   painter: Painter | null;
   usual: Artist;
+  /** Null: nobody would get any. `told`: every row that came here. */
+  reports: Reports | null;
+  told: Report[];
   /** Whether a new line is greeted at once. */
   greets: boolean;
   /** Every call that reached the server, in order. */
@@ -157,7 +160,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
         const reads = reading('styles');
         const usable = [...it.styles.values()].filter((one) => reads(`styles/${one.id}`, one));
         return {
-          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, usual: it.usual, styles: structuredClone(usable),
+          root: '/du-an/game', name: 'game', writer: it.writer, readKey: 'k', opens: true, paints: it.painter !== null, usual: it.usual, reports: structuredClone(it.reports), styles: structuredClone(usable),
           boards: [...it.boards].map(([slug, { board, items }]) => ({ slug, name: board.name, items: items.size })),
         };
       }),
@@ -234,10 +237,12 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
       }),
       putRef: (styleId, file, png) => call(`putRef ${styleId}`, true, () => { it.refs.set(`${styleId}/${file}`, png); }),
       openFolder: (path) => call(`openFolder ${path}`, false, () => undefined),
+      report: (rows) => call('report', false, () => { it.told.push(...structuredClone(rows)); }),
+      agree: (isOn) => call(`agree ${isOn}`, false, () => { if (it.reports) it.reports.isOn = isOn; }),
       painter: () => call('painter', false, () => structuredClone(it.painter!)),
       signIn: () => call('signIn', false, () => structuredClone(it.painter = { ...it.painter!, state: 'signing' })),
       getApp: () => call('getApp', false, () => undefined),
-      draw: (slug, ids, pays) => call(`draw ${slug} ${ids.join()} ${pays}`, true, () => {
+      draw: (slug, ids, { pays }) => call(`draw ${slug} ${ids.join()} ${pays}`, true, () => {
         const shots = ids.flatMap((id) => at(slug).requests.get(id)?.request.shots ?? []).filter(({ state }) => state === 'waiting');
         it.painter = { ...it.painter!, drawing: [...new Set([...it.painter!.drawing, ...shots.map(({ file }) => file)])] };
         return structuredClone(it.painter);
@@ -259,7 +264,7 @@ export function world(boards: Start[] = [], styles: StyleSet[] = []): World {
 
   const it: World = {
     boards: new Map(boards.map(folder)), styles: new Map(styles.map((one) => [one.id, one])), refs: new Map(), exports: new Map(), singles: new Map(), origins: new Map(), torn: new Set(),
-    writer: true, painter: null, usual: 'chatgpt', greets: true, log: [], before: () => undefined, after: () => undefined, api,
+    writer: true, painter: null, usual: 'chatgpt', reports: null, told: [], greets: true, log: [], before: () => undefined, after: () => undefined, api,
     emit(event) { for (const listen of [...lines.keys()]) listen(event); },
     tell() { for (const [listen, { news }] of [...lines]) for (const slug of news) { news.delete(slug); listen({ type: 'changed', slug }); } },
     lose() { for (const { lost } of [...lines.values()]) lost?.(); },

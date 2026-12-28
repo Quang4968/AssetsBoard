@@ -1,10 +1,10 @@
 /**
  * Asset Board as an app of its own: one window with the page, and in this process the server that reads and writes the files of one folder.
- *   "Asset Board" [--folder <folder>] [--quiet [--codex <program>]]
- * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs. --codex: a stand-in for the Codex of the
- * ChatGPT app, only there.
+ *   "Asset Board" [--folder <folder>] [--quiet [--codex <program>] [--reports <address>]]
+ * --folder: what to open, otherwise the folder of the last time. --quiet: no window is seen, for dev/flow-app.mjs. Only there: --codex, a stand-in for the
+ * Codex of the ChatGPT app, and --reports, one for drive/nhan.gs.
  */
-import { app, BrowserWindow, dialog, nativeTheme, powerSaveBlocker, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, net, powerSaveBlocker, screen, session, shell } from 'electron';
 import { once } from 'node:events';
 import { createWriteStream, existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { startServer } from './board/server/server.js';
 import { offerTextMenu, showMenu } from './menu.mjs';
 import { openSettings } from './settings.mjs';
 
-const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' }, codex: { type: 'string' } }, strict: false, allowPositionals: true });
+const { values: options } = parseArgs({ args: process.argv.slice(1), options: { folder: { type: 'string' }, quiet: { type: 'boolean' }, codex: { type: 'string' }, reports: { type: 'string' } }, strict: false, allowPositionals: true });
 // Before the app is ready, or its icon would jump in the Dock.
 if (options.quiet) app.setActivationPolicy('accessory');
 
@@ -31,6 +31,8 @@ const ASK_FOLDER = 'Chọn thư mục để lưu board và ảnh, ví dụ thư 
 /** The ground of the page, see tokens.css: the window has it before the page is there. */
 const GROUND = { light: '#f4f4f4', dark: '#1b1b1b' };
 
+/** The open folder and its server. */
+let board = null;
 const settings = openSettings(join(app.getPath('userData'), 'settings.json'));
 /** What went wrong, for whoever looks into it. Of the last start only. */
 const notes = createWriteStream(join(app.getPath('userData'), 'asset-board.log'));
@@ -38,12 +40,10 @@ notes.on('error', () => undefined);
 /** The address of the page holds its key, and that is for nobody's eyes. */
 const bare = (text) => text.replace(/#ikame=[\w=-]+/g, '');
 const log = (line) => { notes.write(`${new Date().toISOString()} ${bare(line)}\n`); };
-const logError = (error) => log(error?.stack ?? String(error));
+const logError = (error) => { log(error?.stack ?? String(error)); board?.server.failed('App Mac', error); };
 process.on('uncaughtException', logError);
 process.on('unhandledRejection', logError);
 
-/** The open folder and its server. */
-let board = null;
 let win = null;
 
 /** Whoever chose the folder of the boards, or one in it, means the folder around them. */
@@ -55,9 +55,12 @@ function folderOf(path) {
 /** Whoever has this app and nothing else can have pictures drawn: with the ChatGPT of this machine. */
 const chatgpt = { isUsual: true, openAddress: (address) => { void shell.openExternal(address); }, ...(options.quiet && options.codex && { program: [options.codex] }) };
 
+/** Where the server keeps what is still to be told. It goes the way of the browser, which knows the proxy of the system. */
+const reports = { folder: join(app.getPath('userData'), 'reports'), fetch: (address, more) => net.fetch(address, more), ...(options.quiet && { address: options.reports ?? '' }) };
+
 async function start(folder) {
   if (folder === HOME) await mkdir(folder, { recursive: true });
-  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, chatgpt, log });
+  const starting = startServer({ project: folder, openFolder: (path) => { void shell.openPath(path); }, chatgpt, reports, log });
   // A network disk may never answer, and everything else waits for this, even the end.
   const server = await Promise.race([starting, sleep(GONE)]);
   if (server) return { folder, server };
@@ -160,7 +163,7 @@ const reload = () => inTurn(async () => { if (await mayLeave('Vẫn tải lại'
  */
 let awake = null;
 setInterval(() => {
-  const isDrawing = (board?.server.drawing() ?? 0) > 0;
+  const isDrawing = board?.server.isDrawing() ?? false;
   if (isDrawing && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension');
   else if (!isDrawing && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
 }, 5000);
@@ -171,7 +174,7 @@ function refresh() {
   settings.open(folder);
   win.setTitle(folder === HOME ? app.name : `${basename(folder)} – ${app.name}`);
   win.setRepresentedFilename(folder);
-  showMenu({ folder, home: HOME, recent: settings.recent(), open, choose, reload, reveal: () => { void shell.openPath(folder); } });
+  showMenu({ folder, home: HOME, recent: settings.recent(), open, choose, reload, reveal: () => { void shell.openPath(folder); }, tells: board.server.tells });
 }
 
 function show() {
@@ -204,7 +207,7 @@ function makeWindow() {
   // Nothing but the page belongs in here, e.g. no picture that was dropped beside the canvas.
   webContents.on('will-navigate', (event) => { if (new URL(event.url).origin !== board.server.origin) event.preventDefault(); });
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  webContents.on('render-process-gone', (_event, { reason }) => { log(`the page is gone: ${reason}`); if (!isLeaving) webContents.reload(); });
+  webContents.on('render-process-gone', (_event, { reason }) => { log(`the page is gone: ${reason}`); if (isLeaving) return; board.server.failed('Trang tự đóng', reason); webContents.reload(); });
   offerTextMenu(webContents);
 }
 

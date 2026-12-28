@@ -170,9 +170,9 @@ export function sentence(error: unknown, advice = 'Hãy đóng Asset Board rồi
 /** Only what happened, for a part that says itself what comes next, or has something in hand that would be gone with the page. */
 export const cause = (error: unknown): string => (isSilent(error) ? 'Không kết nối được với Asset Board.' : sentence(error, ''));
 
-/** What a rejected action carries: the screens show the message of an ApiError as it is. */
-export const refusal = (why: unknown): ApiError =>
-  (why instanceof ApiError ? why : new ApiError(400, typeof why === 'string' ? why : sentence(why), why));
+/** What a rejected action carries: the screens show the message of an ApiError as it is. `cause`: what was behind a sentence. */
+export const refusal = (why: unknown, cause: unknown = why): ApiError =>
+  (why instanceof ApiError ? why : new ApiError(400, typeof why === 'string' ? why : sentence(why), cause));
 
 /** `view` without pictures and items that are gone or hidden; the very same object when nothing differs from `before`. */
 function stillThere(view: ViewState, before: ViewState, open: BoardFull): ViewState {

@@ -8,6 +8,9 @@ export class ApiError extends Error {
   constructor(status: number, message: string, cause?: unknown) { super(message, { cause }); this.name = 'ApiError'; this.status = status; }
 }
 
+/** The person thought better of it. Nothing was made, and there is nothing to tell. */
+export class NeverMind extends ApiError { constructor() { super(400, 'never mind'); this.name = 'NeverMind'; } }
+
 /** The server did not answer. */
 export const isSilent = (error: unknown): boolean => error instanceof ApiError && error.status === 0;
 /** There is no such file any more. */
@@ -128,7 +131,9 @@ export function createApi(token: string): Connection {
     painter: () => get<Painter>('painter'),
     signIn: async () => read((await call('POST', ['painter', 'signin'])).json()),
     getApp: () => send('POST', ['painter', 'app']),
-    draw: async (slug, requests, pays) => read((await call('POST', ['boards', slug, 'draw'], { requests, pays })).json()),
+    report: (rows) => send('PUT', ['reports'], rows),
+    agree: (isOn) => send('PUT', ['reports', 'on'], { isOn }),
+    draw: async (slug, requests, terms) => read((await call('POST', ['boards', slug, 'draw'], { requests, terms })).json()),
     pictureUrl: (slug, folder, file) => picture('boards', slug, folder, file),
     refUrl: (styleId, file) => picture('styles', styleId, 'refs', file),
     events,
