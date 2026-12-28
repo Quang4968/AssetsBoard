@@ -73,10 +73,24 @@ Dành cho Windows 10 và 11 loại 64-bit. Máy dùng chip ARM thì cần Window
 
 1. Tải [Asset-Board-0.4.0-windows.exe](release/Asset-Board-0.4.0-windows.exe) rồi bấm đúp. Trình duyệt hỏi có giữ file không thì chọn giữ (Keep).
 2. Windows hiện khung xanh **Windows protected your PC** (Windows đã bảo vệ PC của bạn), vì app nội bộ chưa đăng ký với Microsoft. Bấm **More info**
-   (Thông tin thêm), rồi bấm **Run anyway** (Vẫn chạy). Khung chỉ có nút đóng thì máy đang bật Smart App Control, nhờ người quản lý máy xem giúp.
+   (Thông tin thêm), rồi bấm **Run anyway** (Vẫn chạy). Khung ghi **Smart App Control blocked an app that may be unsafe** thì không có nút đó, xem
+   [Khi Smart App Control chặn](#khi-smart-app-control-chặn).
 3. Đợi khoảng một phút, Asset Board tự mở, không cần quyền quản trị. Từ lần sau mở bằng biểu tượng ngoài Desktop hoặc trong menu Start.
 
 Gỡ app: Cài đặt > Ứng dụng > Ứng dụng đã cài đặt, bấm **…** cạnh Asset Board rồi chọn **Gỡ cài đặt**. Board, ảnh, khoá API và cài đặt vẫn còn trên máy.
+
+#### Khi Smart App Control chặn
+
+Smart App Control là lớp bảo vệ của Windows 11, chặn app chưa có chữ ký số mà Microsoft chưa biết tới. Bộ cài Asset Board chưa có chữ ký số nên bị chặn,
+tải lại file cũng vậy. Windows không cho phép riêng một app, nên chọn một trong hai cách:
+
+- **Dùng trong trình duyệt**, không phải tắt bảo vệ, nên thử trước. Cài [Node](https://nodejs.org) từ bản 24.21, chép thư mục của tool về máy. Mở thư mục đó,
+  bấm chuột phải vào chỗ trống, chọn **Open in Terminal** (Mở trong Terminal), gõ `node mo-board.mjs` rồi nhấn Enter. Giữ cửa sổ đó mở trong lúc làm.
+  Cách này chưa được thử trên máy bật Smart App Control. Board nằm ở đâu thì xem [Dùng trong trình duyệt](#dùng-trong-trình-duyệt).
+- **Tắt Smart App Control** rồi chạy lại bộ cài. Máy công ty thì hỏi người quản lý máy trước. Mở Settings > Privacy & security > Windows Security >
+  App & browser control > Smart App Control settings, chọn **Off**. Tắt là mất lớp bảo vệ này với mọi app, không riêng Asset Board. Windows cập nhật gần đây
+  cho bật lại ở cùng chỗ đó, nhưng bật lại thì Asset Board có thể bị chặn. Có máy phải cài lại Windows mới bật lại được, xem
+  [giải thích của Microsoft](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003).
 
 ### Trên Mac
 
