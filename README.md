@@ -63,7 +63,7 @@ Trong bản chạy trên trình duyệt cũng chọn được ChatGPT ở **Ngư
 
 ## Nhờ AI viết mô tả
 
-Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT viết thành câu mô tả đủ dáng, chất liệu và màu, rồi ChatGPT vẽ theo câu đó.
+Gõ ý ngắn như “gấu bông đeo nơ”, Gemini, Claude hoặc ChatGPT viết thành câu mô tả đủ dáng và màu, hợp với bộ phong cách của board, rồi ChatGPT vẽ theo câu đó.
 
 1. Mở khung mô tả, gõ ý của bạn rồi bấm **Nhờ ChatGPT viết rõ hơn**. Nút ghi tên AI đang chọn, bấm mũi tên bên cạnh để đổi. ChatGPT dùng
    luôn tài khoản đang vẽ. Lần đầu chọn Gemini hoặc Claude, một cửa sổ dẫn bạn nối từng bước bằng tài khoản của bạn, không cần khoá, gói miễn

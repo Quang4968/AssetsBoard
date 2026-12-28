@@ -3,10 +3,11 @@ import type { AppState } from '../../shared/types.ts';
 import { h, icon, iconButton, setText } from '../app/dom.ts';
 import type { Desk } from '../app/desk.ts';
 import type { MenuLine } from '../app/menu.ts';
+import { styleOf } from '../app/state.ts';
 import { writerOf } from '../app/way.ts';
 import { attempt } from './kit.ts';
 import { openLore } from './lore.ts';
-import { doing, lentWords, WHO, withWay } from './promptwords.ts';
+import { doing, lacksStyle, lentWords, WHO, withWay, wroteIn } from './promptwords.ts';
 import type { Writing } from './promptwriting.ts';
 
 export interface WriterRow {
@@ -59,7 +60,9 @@ export function writerRow(desk: Desk, writing: Writing, { stop, sendAsIs }: Ways
     el: h('div', { class: 'prompt-writer', role: 'group', 'aria-label': 'Nhờ AI viết' }, both, spin, says, halt, swap, lent, wrong),
     update(state, items, isEmpty) {
       const by = WHO[writerOf(state)];
-      const writer = state.project!.writer;
+      const { writer, styles } = state.project!;
+      const style = styleOf(state);
+      const lacks = (items === null ? isEmpty : !items) ? '' : lacksStyle(writerOf(state), style);
       const [job, draft, problem] = [writing.job(), writing.draft(), writing.problem()];
       both.hidden = job !== null;
       spin.hidden = halt.hidden = job === null;
@@ -69,7 +72,7 @@ export function writerRow(desk: Desk, writing: Writing, { stop, sendAsIs }: Ways
       again.hidden = !job?.app;
       // There the person has something to do.
       says.classList.toggle('muted', job?.app !== 'sent');
-      setText(says, job ? doing(job) : !draft ? '' : draft.isOwn ? 'Đây là câu của bạn.' : `${WHO[draft.by]} đã viết lại.`);
+      setText(says, job ? doing(job) : !draft ? lacks : draft.isOwn ? 'Đây là câu của bạn.' : wroteIn(draft, style, styles));
       swap.hidden = !draft || job !== null;
       setText(swap, draft?.isOwn ? `Dùng câu của ${WHO[draft.by]}` : 'Lấy lại câu của tôi');
       wrong.hidden = !problem;

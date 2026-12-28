@@ -14,10 +14,19 @@ const words = (text: string, pictures: string[] = [], together = false): Wish =>
 test('something new: the words, the style and its pictures', () => {
   const job = jobFor(full, style, words('bình sữa\nem bé'), [])!;
   assert.deepEqual(job.pictures, { about: [], outlined: null, style: ['a.png', 'b.png'] });
-  assert.match(job.text, /^The board: Đồ chơi\nWhat is added behind your words about the style: soft pastel, ?brown outline\nThe 2 pictures show the style\.\nThe words of the artist:\nbình sữa\nem bé$/);
+  assert.match(job.text, /^The board: Đồ chơi\nWhat is added behind your words: Casual mobile game item sprite in exactly the same art style as the reference images: soft pastel, brown outline\. Three-quarter view from slightly above\.\nThe 2 pictures show the style\.\nThe words of the artist:\nbình sữa\nem bé$/);
   assert.doesNotMatch(job.blind, /pictures/, 'without them nothing speaks of them');
   assert.doesNotMatch(job.system, /@\[|<lent>|has chosen pictures/, 'only the rules that are needed');
   assert.doesNotMatch(jobFor(full, null, words('voi'), [])!.text, /style|picture/);
+});
+
+test('what an AI makes up has to belong to the style that was set up, and without one it leaves open what would depend on it', () => {
+  const [FITS, OPEN] = [/what you fill in has to belong to them/, /leave open what depends on it/];
+  const told = (one: Partial<StyleSet> | null, wish: Wish) => jobFor(full, one && { ...style, ...one }, wish, [])!.system;
+  for (const wish of [words('voi'), words('đỏ', ['v1']), { kind: 'notes' as const, items: ['la'] }]) {
+    for (const one of [{}, { refs: [] }, { rules: '' }]) { assert.match(told(one, wish), FITS); assert.doesNotMatch(told(one, wish), OPEN); }
+    for (const one of [null, { rules: ' ', refs: [] }]) { assert.match(told(one, wish), OPEN); assert.doesNotMatch(told(one, wish), FITS); }
+  }
 });
 
 test('new versions: which pictures it is about, a few of many, and whether each is drawn by itself', () => {

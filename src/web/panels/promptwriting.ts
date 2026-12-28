@@ -14,8 +14,8 @@ import { WHO, type Doing } from './promptwords.ts';
 type By = Writer['id'];
 /** `sends`: what comes of it is sent at once. `isAsked`: the AI is at it, and nobody has to agree to anything any more. */
 interface Job extends Doing { sends: boolean; stop: AbortController; isAsked: boolean }
-/** The person's own words, and what was made of them. `isOwn`: they have taken theirs back. */
-interface Draft { by: By; own: string; made: string; isOwn: boolean }
+/** The person's own words, and what was made of them. `styleId`: that of the board then. `isOwn`: they have taken theirs back. */
+interface Draft { by: By; own: string; made: string; styleId: Id | null; isOwn: boolean }
 /** Why nothing was written. `isOfLink`: the AI cannot be asked the way it is connected. */
 export interface Problem { by: By; sends: boolean; text: string; isOfLink: boolean }
 
@@ -100,10 +100,11 @@ export function createWriting(desk: Desk, box: Box): Writing {
     box.changed();
     // Asked once more it begins with what the person has said, and not with what became of it.
     const own = draft?.own ?? wish.words;
+    const { styleId } = store.get().open!.board;
     const came = await ask(mine, { ...wish, words: own }, terms);
     signal.throwIfAborted();
     if (came.kind !== 'words') return;
-    draft = { by: mine.by, own, made: box.say(came.text), isOwn: false };
+    draft = { by: mine.by, own, made: box.say(came.text), styleId, isOwn: false };
     written.set(draft.made, draft);
   }
 

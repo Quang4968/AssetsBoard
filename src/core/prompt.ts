@@ -119,8 +119,8 @@ export function sheetPrompt(texts: string[], { columns, rows }: Pick<Layout, 'co
   ]);
 }
 
-/** `isGiven`: the picture it starts from says how it is looked at. */
-function look(what: string, style: StyleSet | null, images: number, isGiven = false): string {
+/** What every picture of a board has in common. `isGiven`: the picture it starts from says how it is looked at. */
+export function look(what: string, style: StyleSet | null, images: number, isGiven = false): string {
   const rules = unstopped(plain(style?.rules ?? ''));
   const like = images ? ` in exactly the same art style as the reference ${images > 1 ? 'images' : 'image'}` : '';
   const hasView = VIEWS.some((view) => view.test(rules));

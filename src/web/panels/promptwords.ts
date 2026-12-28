@@ -1,6 +1,6 @@
 /** What the box at the bottom says. */
-import { MOST_ITEMS } from '../../core/writing.ts';
-import type { Ask, Lore, RequestPlan, Writer } from '../../shared/types.ts';
+import { isSetUp, MOST_ITEMS } from '../../core/writing.ts';
+import type { Ask, Id, Lore, RequestPlan, StyleSet, Writer } from '../../shared/types.ts';
 import type { InApp } from './promptapp.ts';
 import { minutes } from './words.ts';
 
@@ -38,6 +38,18 @@ export function doing({ by, app, done, all }: Doing): string {
   }
   const what = `${WHO[by]} ${all ? `đang tả, ${done}/${all}` : 'đang viết…'}`;
   return app === 'late' ? `${what}${all ? '.' : ''} Lâu quá thì xem app Claude, có thể nó đang hỏi bạn.` : what;
+}
+
+/** Before an AI writes: that it has no style to go by. Nothing when it has one. */
+export function lacksStyle(by: Writer['id'], style: StyleSet | null): string {
+  if (isSetUp(style)) return '';
+  return `${style ? `Bộ ${style.name} chưa có quy tắc hay ảnh mẫu` : 'Chưa chọn phong cách'} nên ${WHO[by]} chưa biết game trông thế nào.`;
+}
+/** Once it has written: in which style that was. `styleId`: that of the board then. */
+export function wroteIn({ by, styleId }: { by: Writer['id']; styleId: Id | null }, style: StyleSet | null, styles: readonly StyleSet[]): string {
+  const then = styles.find(({ id }) => id === styleId) ?? null;
+  if (!isSetUp(then)) return `${WHO[by]} đã viết lại, chưa theo bộ phong cách nào.`;
+  return `${WHO[by]} đã viết theo bộ ${then!.name}${style && style.id !== styleId ? `, chưa theo ${style.name}` : ''}.`;
 }
 
 /** What is lent to them: "Kèm 2 skill, ghi nhớ" */

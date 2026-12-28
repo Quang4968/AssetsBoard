@@ -5,7 +5,7 @@ Bạn gõ một ý ngắn, một AI viết thành câu mô tả đầy đủ, r�
 | | Ví dụ |
 | --- | --- |
 | Bạn gõ | gấu bông đeo nơ |
-| Gemini viết | Gấu bông nhỏ đang ngồi, đầu to, thân tròn, lông nhung ngắn màu nâu mật ong, mõm và bụng màu kem. Cổ đeo nơ vải xanh dương thắt to. Một miếng vá hình tim ở bụng để dễ nhận ra khi ảnh thu nhỏ. |
+| Gemini viết | Gấu bông đang ngồi, đầu to tròn, tai nhỏ, tay chân ngắn, một màu nâu mật ong nhạt với mõm và bụng màu kem. Cổ đeo một chiếc nơ to bản màu xanh dương. |
 | ChatGPT vẽ | Ảnh theo câu trên, kèm bộ phong cách của board như mọi lần |
 
 Đây chỉ là ví dụ, mỗi lần AI viết một khác. Nó giữ những gì bạn đã nói và thêm những gì bạn chưa nói: dáng, chất liệu, màu, một hai chi tiết dễ nhận ra.
@@ -26,6 +26,10 @@ Bấm mũi tên bên cạnh nút đó thì có menu:
 
 **Tả cả loạt món:** bấm **Tạo cả loạt**, đánh dấu các món rồi bấm **Nhờ Gemini tả 12 món** (số món là số bạn đánh dấu). AI viết mô tả cho từng món,
 nhiều hơn 40 món thì chia thành từng đợt. Mô tả bạn đã gõ cho món nào thì AI giữ ý đó.
+
+**Theo phong cách của game:** AI đọc quy tắc và xem ảnh mẫu của bộ phong cách mà board đang dùng, rồi chỉ thêm những hình khối, màu và chi tiết mà phong cách đó vẽ được. Viết xong,
+hàng nút ghi câu đó theo bộ nào. Đổi sang bộ khác thì nhờ viết lại. Board chưa chọn phong cách, hoặc bộ phong cách còn trống, thì AI không biết game trông thế nào và hàng nút báo trước
+điều đó. Muốn câu viết sát hơn thì thêm ảnh mẫu, và ghi rõ trong quy tắc những gì phong cách không dùng, ví dụ “không vẽ lông, không vân gỗ”.
 
 **Tên món mới** lấy từ câu bạn gõ, không lấy từ câu AI viết. Câu AI viết nằm ở phần mô tả của món.
 

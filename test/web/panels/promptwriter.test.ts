@@ -48,7 +48,7 @@ act('one press and better words stand in the field; the own ones are a press awa
   await page.key('Enter');
   await answer();
   await written();
-  assert.deepEqual([await says(), await isLocked(), await text(), await isWriting()], [['Gemini đã viết lại.'], false, 'đổi nơ, tròn và bóng', true]);
+  assert.deepEqual([await says(), await isLocked(), await text(), await isWriting()], [['Gemini đã viết theo bộ TidySort.'], false, 'đổi nơ, tròn và bóng', true]);
   assert.deepEqual((await wishes()).map(({ by, wish }) => [by, wish]), [['gemini', { kind: 'words', words: 'đổi nơ', pictures: ['v1x0'], together: false, area: null }]]);
   await press('Lấy lại câu của tôi');
   assert.deepEqual([await text(), await says()], ['đổi nơ', ['Đây là câu của bạn.']]);
@@ -56,6 +56,27 @@ act('one press and better words stand in the field; the own ones are a press awa
   assert.equal(await text(), 'đổi nơ, tròn và bóng');
   await page.type('!');
   assert.deepEqual([await says(), await words(`${ROW} .prompt-ask`)], [[], ['Nhờ Gemini viết rõ hơn']]);
+}, KEYS);
+
+act('it says whose style the words follow, and beforehand when there is none to follow', async () => {
+  const NONE = 'Chưa chọn phong cách nên Gemini chưa biết game trông thế nào.';
+  const [ONE, OTHER] = ['mem-abcd', 'phang-abcd'];
+  await js(`store.setBoard({ styleId: null })`);
+  await begin();
+  assert.deepEqual(await says(), [], 'nobody has asked for anything yet');
+  await page.type(MINE);
+  assert.deepEqual(await says(), [NONE]);
+  await press('Nhờ Gemini viết rõ hơn');
+  await written();
+  assert.deepEqual(await says(), ['Gemini đã viết lại, chưa theo bộ phong cách nào.']);
+  await js(`store.setBoard({ styleId: '${ONE}' })`);
+  await press('Nhờ Gemini viết bản khác');
+  await see(`document.querySelector('${ROW}').innerText.includes('theo bộ TidySort.')`, 'words that follow it');
+  await js(`store.setBoard({ styleId: '${OTHER}' }); store.editStyle('${OTHER}', { name: 'Phẳng' })`);
+  assert.deepEqual(await says(), ['Gemini đã viết theo bộ TidySort, chưa theo Phẳng.']);
+  await js(`store.editStyle('${OTHER}', { rules: ' ' })`);
+  await page.type('!');
+  assert.deepEqual(await says(), ['Bộ Phẳng chưa có quy tắc hay ảnh mẫu nên Gemini chưa biết game trông thế nào.']);
 }, KEYS);
 
 act('asked once more it begins with what the person has said, not with what became of it', async () => {
@@ -79,7 +100,7 @@ act('the own words are still a press away after a look at another board or at th
   await js('desk.prompt.many()');
   await page.key('Escape');
   await begin();
-  assert.deepEqual([await text(), await says()], [`${MINE}, tròn và bóng`, ['Gemini đã viết lại.']]);
+  assert.deepEqual([await text(), await says()], [`${MINE}, tròn và bóng`, ['Gemini đã viết theo bộ TidySort.']]);
   await press('Lấy lại câu của tôi');
   assert.equal(await text(), MINE);
 }, KEYS);
@@ -227,7 +248,7 @@ act('while Claude writes in its own app the row says what to do there, then that
   await row('Claude đang viết… Lâu quá thì xem app Claude, có thể nó đang hỏi bạn.');
   await answer();
   await written();
-  assert.deepEqual([await says(), await halt()], [['Claude đã viết lại.'], []]);
+  assert.deepEqual([await says(), await halt()], [['Claude đã viết theo bộ TidySort.'], []]);
   const looks = () => js<number>(`disk.log.filter((call) => call === 'local claude').length`);
   const last = await looks();
   await page.sleep(2100);
